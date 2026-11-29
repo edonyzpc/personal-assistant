@@ -45,6 +45,7 @@ import { pageletT, type PageletLocale } from "../../locales/pagelet";
 import { clearChildren, el, renderEmptyCard } from "../dom-utils";
 import {
     restorePageletReadingPosition,
+    restorePageletSourceDisclosures,
     renderPageletReadingControls,
     renderPageletFindingActions,
     renderDiscoveryLayout,
@@ -495,14 +496,7 @@ export class TabView {
                 } else this.listPosition = snapshot;
             },
             onUserIntent: () => this.ui.getState().setSavedInsightRestoreTargetId(null),
-            restoreDisclosures: ids => {
-                for (const toggle of Array.from(body.querySelectorAll<HTMLElement>('.pa-pagelet-panel-source-toggle'))) {
-                    const expanded = ids.includes(toggle.getAttribute('data-pa-source-disclosure') ?? 'sources');
-                    toggle.setAttribute('aria-expanded', String(expanded));
-                    const chips = toggle.parentElement?.querySelector('.pa-pagelet-panel-source-chips');
-                    if (expanded) chips?.removeAttribute('hidden'); else chips?.setAttribute('hidden', '');
-                }
-            },
+            restoreDisclosures: ids => restorePageletSourceDisclosures(body, ids),
         });
 
         return root;

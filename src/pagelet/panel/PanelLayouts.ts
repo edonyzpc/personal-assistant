@@ -61,12 +61,22 @@ export function capturePageletReadingPosition(body: HTMLElement): PageletReading
 
 export function restorePageletReadingPosition(body: HTMLElement, position: PageletReadingPosition): void {
     Array.from(body.querySelectorAll(".pa-pagelet-panel-source-toggle")).forEach((toggle, index) => {
-        const expanded = position.sourcesExpanded[index] === true;
-        toggle.setAttribute("aria-expanded", String(expanded));
-        const chips = toggle.parentElement?.querySelector(".pa-pagelet-panel-source-chips");
-        if (expanded) chips?.removeAttribute("hidden");
-        else chips?.setAttribute("hidden", "");
+        setPageletSourceDisclosureExpanded(toggle, position.sourcesExpanded[index] === true);
     });
+}
+
+export function restorePageletSourceDisclosures(body: HTMLElement, disclosures: readonly string[]): void {
+    for (const toggle of Array.from(body.querySelectorAll<HTMLElement>(".pa-pagelet-panel-source-toggle"))) {
+        const disclosure = toggle.getAttribute("data-pa-source-disclosure") ?? "sources";
+        setPageletSourceDisclosureExpanded(toggle, disclosures.includes(disclosure));
+    }
+}
+
+function setPageletSourceDisclosureExpanded(toggle: Element, expanded: boolean): void {
+    toggle.setAttribute("aria-expanded", String(expanded));
+    const chips = toggle.parentElement?.querySelector(".pa-pagelet-panel-source-chips");
+    if (expanded) chips?.removeAttribute("hidden");
+    else chips?.setAttribute("hidden", "");
 }
 
 export function pageletReadingAnchors(body: HTMLElement): ReadingAnchor[] {

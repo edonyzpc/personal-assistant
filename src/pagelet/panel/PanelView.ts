@@ -35,6 +35,7 @@ import {
     renderDiscoveryLayout,
     renderReviewTimeline,
     renderSummaryPreview,
+    restorePageletSourceDisclosures,
     restorePageletReadingPosition,
     renderPageletReadingControls,
     pageletReadingAnchors,
@@ -287,14 +288,7 @@ export class PanelView {
                 isReady: () => this.nativeBodies.every(native => native.isReady()),
                 onSnapshot: snapshot => { this.lastPosition = pageletReadingPosition(body, snapshot); },
                 onUserIntent: () => undefined,
-                restoreDisclosures: ids => {
-                    for (const toggle of Array.from(body.querySelectorAll<HTMLElement>('.pa-pagelet-panel-source-toggle'))) {
-                        const expanded = ids.includes(toggle.getAttribute('data-pa-source-disclosure') ?? 'sources');
-                        toggle.setAttribute('aria-expanded', String(expanded));
-                        const chips = toggle.parentElement?.querySelector('.pa-pagelet-panel-source-chips');
-                        if (expanded) chips?.removeAttribute('hidden'); else chips?.setAttribute('hidden', '');
-                    }
-                },
+                restoreDisclosures: ids => restorePageletSourceDisclosures(body, ids),
             });
         }
         if (!this.displayLifecycle) {
