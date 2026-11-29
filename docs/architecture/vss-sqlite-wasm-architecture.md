@@ -1,6 +1,6 @@
 # VSS SQLite/WASM Current Architecture
 
-Updated: 2026-11-13
+Updated: 2026-11-29
 
 Status: Current runtime contract. The SQLite/WASM baseline was verified against `src/vss/`, `src/plugin.ts`, `src/memory-manager.ts`, the current package manifest, and VSS tests during the documentation restructure; DEC-028/B-126 owns silent first-use Memory, while DEC-031 is the dated B-125 amendment for the platform-scoped retrieval shipping default and tracks its current implementation/validation in the [B-125 最终验证](../archive/2026/b125-retrieval-shipping-default-validation.md).
 
@@ -336,10 +336,8 @@ Additional lifecycle rules:
 
 ## Durable And Fallback Behavior
 
-- `SqliteVectorIndex` is the durable automatic-maintenance backend.
-- The fallback `MemoryVectorIndex` is read-only for automatic maintenance.
-- A lexical failure is never promoted to a vector/backend failure. Search returns
-  vector-only results with an explicit content-free lexical reason.
+- `SqliteVectorIndex` is the only index backend constructed by [VSSCore](../../src/vss/vss-core.ts). When opening SQLite fails, the foreground path clears the index and reports `disabled`. An OPFS SAH-pool lock schedules recovery. A manual open outside marker recovery records `error` and propagates the failure.
+- With an open index, lexical search can degrade to vector-only retrieval on that same backend and record a content-free reason. The old `MemoryVectorIndex` belonged to an earlier implementation.
 - Background status must not claim updates are running when the durable mutation path is unavailable.
 - OPFS loss after a previously prepared index or an incompatible profile leads to explicit prepare/rebuild UX, not silent provider work. Only a genuinely uninitialized first-use Chat is eligible for the DEC-028 silent path.
 - Old vault-visible JSON cache/state files are historical user-owned artifacts and are not the active fallback.
