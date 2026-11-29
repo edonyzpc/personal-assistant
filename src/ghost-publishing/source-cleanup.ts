@@ -1,7 +1,12 @@
 import type { Token } from "markdown-it";
 import { GhostExportError } from "./errors";
 import { createGhostMarkdownIt, parseGhostMarkdown } from "./markdown-parser";
-import { getTokenSourceRange, mapInlineRangeToSource } from "./source-position";
+import {
+    countPhysicalNewlines,
+    getTokenSourceRange,
+    mapInlineRangeToSource,
+    physicalLineStarts,
+} from "./source-position";
 import type { GhostPublishingFields, SourceMapSpan } from "./types";
 
 const markdownIt = createGhostMarkdownIt();
@@ -206,7 +211,7 @@ function sourceOriginAt(options: {
     if (!span) return undefined;
     return {
         path: span.path,
-        line: span.sourceLine + countRawNewlines(options.markdown.slice(span.start, offset)),
+        line: span.sourceLine + countPhysicalNewlines(options.markdown.slice(span.start, offset)),
     };
 }
 
@@ -264,14 +269,6 @@ function maskLines(text: string, startLine: number, endLine: number): string {
         + text.slice(end);
 }
 
-function physicalLineStarts(text: string): number[] {
-    const result = [0];
-    for (let index = 0; index < text.length; index += 1) {
-        if (isRawNewlineStart(text, index)) result.push(index + 1);
-    }
-    return result;
-}
-
 function lineStartOffset(text: string, line: number): number {
     return physicalLineStarts(text)[Math.max(0, line)] ?? text.length;
 }
@@ -283,17 +280,5 @@ function isMainSource(options: { sourceMap: SourceMapSpan[]; sourcePath: string 
 }
 
 function lineOf(text: string, offset: number): number {
-    return countRawNewlines(text.slice(0, offset));
-}
-
-function isRawNewlineStart(text: string, index: number): boolean {
-    return text[index] === "\n" || (text[index] === "\r" && text[index + 1] !== "\n");
-}
-
-function countRawNewlines(value: string): number {
-    let count = 0;
-    for (let index = 0; index < value.length; index += 1) {
-        if (isRawNewlineStart(value, index)) count += 1;
-    }
-    return count;
+    return countPhysicalNewlines(text.slice(0, offset));
 }

@@ -2,7 +2,7 @@ import { GhostExportError } from "./errors";
 import { getPlatformCrypto } from "../platform-dom";
 import { createGhostMarkdownIt, GHOST_EMBED_TOKEN, parseGhostMarkdown } from "./markdown-parser";
 import { cleanObsidianComments } from "./source-cleanup";
-import { mapInlineRangeToSource } from "./source-position";
+import { countPhysicalNewlines, mapInlineRangeToSource, physicalLineStarts } from "./source-position";
 import type {
     GhostPublishingHost,
     GhostPublishingSourceFile,
@@ -79,16 +79,8 @@ function isImagePath(path: string): boolean {
     return IMAGE_EXTENSIONS.has(extensionOf(path));
 }
 
-function lineOffsets(value: string): number[] {
-    const offsets = [0];
-    for (let index = 0; index < value.length; index += 1) {
-        if (isRawNewlineStart(value, index)) offsets.push(index + 1);
-    }
-    return offsets;
-}
-
 function offsetAtLine(value: string, line: number): number {
-    const offsets = lineOffsets(value);
+    const offsets = physicalLineStarts(value);
     return offsets[Math.max(0, Math.min(line, offsets.length - 1))] ?? 0;
 }
 
@@ -96,7 +88,7 @@ function sourceLineAt(text: string, spans: SourceMapSpan[], position: number): n
     const span = spans.find((candidate) => position >= candidate.start && position < candidate.end)
         ?? [...spans].reverse().find((candidate) => candidate.start <= position);
     if (!span) return 0;
-    return span.sourceLine + countRawNewlines(text.slice(span.start, position));
+    return span.sourceLine + countPhysicalNewlines(text.slice(span.start, position));
 }
 
 function assertGuardCurrent(
@@ -209,28 +201,8 @@ async function loadFile(
     };
 }
 
-function lineStarts(value: string): number[] {
-    const result = [0];
-    for (let index = 0; index < value.length; index += 1) {
-        if (isRawNewlineStart(value, index)) result.push(index + 1);
-    }
-    return result;
-}
-
-function isRawNewlineStart(value: string, index: number): boolean {
-    return value[index] === "\n" || (value[index] === "\r" && value[index + 1] !== "\n");
-}
-
-function countRawNewlines(value: string): number {
-    let count = 0;
-    for (let index = 0; index < value.length; index += 1) {
-        if (isRawNewlineStart(value, index)) count += 1;
-    }
-    return count;
-}
-
 function lineAtOffset(value: string, offset: number): number {
-    const starts = lineStarts(value);
+    const starts = physicalLineStarts(value);
     let result = 0;
     while (result + 1 < starts.length && starts[result + 1] <= offset) result += 1;
     return result;
@@ -250,7 +222,7 @@ function cleanOffsetForRawOffset(loaded: LoadedFile, rawOffset: number): number 
 }
 
 function cleanLineForRawLine(loaded: LoadedFile, rawLine: number): number {
-    const starts = lineStarts(loaded.cleanBody);
+    const starts = physicalLineStarts(loaded.cleanBody);
     let result = 0;
     while (result + 1 < starts.length) {
         const nextRawLine = lineAtOffset(loaded.body, loaded.cleanOffsets[starts[result + 1]] ?? loaded.body.length);

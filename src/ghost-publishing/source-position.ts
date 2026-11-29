@@ -10,6 +10,26 @@ interface InlineSourceMapMeta {
     sourceCandidates?: number[];
 }
 
+export function physicalLineStarts(text: string): number[] {
+    const result = [0];
+    for (let index = 0; index < text.length; index += 1) {
+        if (isPhysicalNewlineStart(text, index)) result.push(index + 1);
+    }
+    return result;
+}
+
+export function countPhysicalNewlines(text: string): number {
+    let count = 0;
+    for (let index = 0; index < text.length; index += 1) {
+        if (isPhysicalNewlineStart(text, index)) count += 1;
+    }
+    return count;
+}
+
+function isPhysicalNewlineStart(text: string, index: number): boolean {
+    return text[index] === "\n" || (text[index] === "\r" && text[index + 1] !== "\n");
+}
+
 export function getTokenSourceRange(token: Token): InlineSourceRange | null {
     const meta = token.meta as Partial<InlineSourceRange> | null | undefined;
     if (typeof meta?.rawStart !== "number" || typeof meta.rawEnd !== "number") return null;
