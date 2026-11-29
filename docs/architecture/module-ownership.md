@@ -60,7 +60,19 @@ flowchart TD
 
 运行 `npm run check:architecture` 可检查所有 `src` 源码入口。仓内 ESM 导入、重导出或可静态解析的同步 CommonJS `require` 构成闭环时，命令打印完整环路并以非零状态退出。`npm run --silent check:architecture -- --json` 输出每个模块的导入、类别与最终路径，便于从维护目标反查调用者。`npm run lint` 会执行同一约束。构建器擦除的类型引用、延迟加载与单独启动的 Worker/guest 有各自生命周期。运行时的事件注册与注入身份仍需查装配及领域契约。[依赖检查](../../scripts/check-module-dependencies.mjs) · [构建入口](../../esbuild.config.mjs)
 
+AI 凭据服务与 Memory 设备状态允许引用设置型别。旧预设值由连接域提供，确认记忆计数由[信任规则](../../src/pa/memory-trust-level.ts)读取；这两个服务从设置界面导入运行时值会在现有 ESLint 门禁失败。Settings 与 Pagelet 使用的记忆操作结果由[宿主操作适配器](../../src/memory/plugin-governance-actions.ts)提供，界面各自拥有提示文字的呈现和等待状态。
+
 **分派并行修改。** 改模型历史或预算先从上下文管理器进入；改持久化投影从 Chat 历史层进入；组装这些服务的文件只在改变宿主接线时修改。图快照持有其预算和图版本，PageRank 持有求解状态。SQLite worker 是经源码嵌入启动的独立程序，统计其普通入边不能判断是否可删除。私有宿主字段也可能由生命周期测试制造延迟和失败，删除桥接时须保留这些可观察场景。[上下文](../../src/ai-services/context/PaAgentContextManager.ts) · [历史](../../src/chat/chat-history-store.ts) · [图快照](../../src/graph/graph-boundary-snapshot.ts) · [PageRank](../../src/graph/personalized-pagerank.ts) · [SQLite Worker](../../src/vss/sqlite-worker.ts)
+
+## 共用规则的修改位置
+
+| 要修改的行为 | 标准入口以及需要分别保留的规则 |
+| --- | --- |
+| 旧设备如何找到自己的数据 | [Obsidian 路径](../../src/obsidian-paths.ts)提供可用的宿主本地路径及 Chat/VSS/Profile 共用的四字段输入。各库拥有自己的前缀、编码与回退，Stats 仍用三字段，Profile 沿用旧 DJB2。通用 UTF-16 FNV 编码来自[已有哈希函数](../../src/pa/helpers.ts)。 |
+| 历史元数据如何跨会话保存或进入模型 | [历史存储](../../src/chat/chat-history-store.ts)负责持久化投影，模型历史持有其来源准入。两者共用[持久 trace 契约](../../src/pa/contracts/context-trace.ts)复制可保存的嵌套数据及 reduction 回执。 |
+| 确认的记忆变更、撤销与旧版本核验 | [治理状态](../../src/pa/memory-governance-persistence.ts)管理同一 claim 的旧 Undo 失效与状态复制。[回滚投影](../../src/pa/memory-governance-rollback.ts)生成迁移、最终核验与回滚共同使用的指纹。调用协调器分别决定事务开始、写入与恢复时点。 |
+| 修改旧连接预设或设置保存时序 | [旧预设目录](../../src/ai-services/legacy-provider-presets.ts)管理旧字段及下拉选择的解释，新建连接由 [ProviderDefinition](../../src/ai-services/provider-definitions.ts)管理。[SettingsPersistence](../../src/plugin/settings-persistence.ts)拥有写入队列、订阅者、迁移和恢复状态；宿主通过读写接口取得已提交的结果。 |
+| 修改共享 UI、文件 I/O 或计算机制 | Pagelet 详情共用[路由卡片](../../src/pagelet/tab/sections/routed-review-card.ts)与[展开区布局](../../src/pagelet/panel/PanelLayouts.ts)，各 view 持有其阅读位置。Stats 的同步导入共用[读文件与错误收集](../../src/stats/stats-store.ts)，调用方提供带行号的诊断路径。图快照与求解器共用[稳定归并排序](../../src/graph/cooperative-sort.ts)，各自提供取消或预算检查。 |
 
 ## 判断哪些实现需要分别保留
 
