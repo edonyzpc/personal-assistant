@@ -1,11 +1,12 @@
 /* Copyright 2023 edonyzpc */
 
-import type { MaintenanceMoveApplyResult, MaintenanceMoveUndoResult, MaintenanceProposal, ReviewQueueItem } from "../../../pa";
+import type { MaintenanceMoveApplyResult, MaintenanceMoveUndoResult, MaintenanceProposal } from "../../../pa";
 import type { PanelMaintenanceReviewState } from "../../panel/types";
 import type { PageletLocale } from "../../../locales/pagelet";
 import { pageletT } from "../../../locales/pagelet";
 import { clearChildren, el, renderEmptyCard } from "../../dom-utils";
 import type { TabSectionRenderer, TabSectionCallbacks, MaintenanceActionUiState } from "./types";
+import { renderRoutedReviewCard } from "./routed-review-card";
 
 export interface MaintenanceReviewCallbacks {
     onApply?: (proposal: MaintenanceProposal) => Promise<MaintenanceMoveApplyResult>;
@@ -123,50 +124,12 @@ export class MaintenanceReviewSection implements TabSectionRenderer {
             const suggestionsGroup = el("div", "pa-pagelet-tab-review-queue-group pa-pagelet-tab-maintenance-suggestions");
             suggestionsGroup.appendChild(el("h3", undefined, pageletT("pagelet.tab.maintenance.suggestionsTitle", this.locale)));
             for (const item of routedItems) {
-                suggestionsGroup.appendChild(this.renderRoutedItem(item));
+                suggestionsGroup.appendChild(renderRoutedReviewCard(item, this.locale));
             }
             section.appendChild(suggestionsGroup);
         }
 
         this.containerEl.appendChild(section);
-    }
-
-    private renderRoutedItem(item: ReviewQueueItem): HTMLElement {
-        const isAiCallout = item.metadata?.renderStyle === "ai_callout";
-        const cardEl = el(
-            "div",
-            isAiCallout
-                ? "pa-pagelet-tab-insight-card pa-pagelet-tab-review-queue-card pa-pagelet-tab-review-queue-card--ai-callout"
-                : "pa-pagelet-tab-insight-card pa-pagelet-tab-review-queue-card",
-        );
-        cardEl.appendChild(el("h4", undefined, item.title));
-        const bodyP = el("p");
-        if (isAiCallout) {
-            bodyP.appendChild(el(
-                "span",
-                "pa-pagelet-tab-review-queue-callout-label",
-                pageletT("pagelet.tab.reviewQueue.aiGenerated", this.locale),
-            ));
-            bodyP.appendChild(el("span", undefined, item.claim));
-        } else {
-            bodyP.textContent = item.claim;
-        }
-        cardEl.appendChild(bodyP);
-
-        const tagRow = el("div", "pa-pagelet-tab-tag-row");
-        tagRow.appendChild(el("span", "pa-pagelet-tab-tag-chip",
-            pageletT(`pagelet.tab.reviewQueue.type.${item.type}`, this.locale)));
-        tagRow.appendChild(el("span", "pa-pagelet-tab-tag-chip",
-            pageletT(`pagelet.tab.reviewQueue.status.${item.status}`, this.locale)));
-        const source = item.sourceRefs[0]?.path;
-        if (source) tagRow.appendChild(el("span", "pa-pagelet-tab-tag-chip", source));
-        cardEl.appendChild(tagRow);
-
-        if (item.whyShown.length > 0) {
-            cardEl.appendChild(el("p", "pa-pagelet-tab-review-queue-why",
-                pageletT("pagelet.tab.common.whyNow", this.locale, { reason: item.whyShown.slice(0, 2).join("; ") })));
-        }
-        return cardEl;
     }
 
     private renderProposalActions(cardEl: HTMLElement, proposal: MaintenanceProposal): void {

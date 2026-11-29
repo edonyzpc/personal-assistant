@@ -24,6 +24,7 @@ import type {
     TabSectionRenderer,
 } from "./types";
 import { getMemoryTrustLevel } from "../../../pa/memory-trust-level";
+import { renderRoutedReviewCard } from "./routed-review-card";
 
 export interface MemoryGovernanceCallbacks {
     onConfirm?: (item: ReviewQueueItem) => Promise<MemoryCandidateActionResult>;
@@ -253,7 +254,7 @@ export class MemoryGovernanceSection implements TabSectionRenderer {
             const suggestionsGroup = el("div", "pa-pagelet-tab-review-queue-group pa-pagelet-tab-memory-suggestions");
             suggestionsGroup.appendChild(el("h3", undefined, pageletT("pagelet.tab.memory.suggestionsTitle", this.locale)));
             for (const item of routedItems) {
-                suggestionsGroup.appendChild(this.renderRoutedItem(item));
+                suggestionsGroup.appendChild(renderRoutedReviewCard(item, this.locale));
             }
             section.appendChild(suggestionsGroup);
         }
@@ -859,44 +860,6 @@ export class MemoryGovernanceSection implements TabSectionRenderer {
         if (trustLevel !== 2 || item.type !== "memory_candidate" || item.status !== "applied") return false;
         const memoryCandidate = memoryCandidateFromQueueItem(item);
         return memoryCandidate.ok && canAutoConfirmMemoryCandidate(memoryCandidate.value);
-    }
-
-    private renderRoutedItem(item: ReviewQueueItem): HTMLElement {
-        const isAiCallout = item.metadata?.renderStyle === "ai_callout";
-        const cardEl = el(
-            "div",
-            isAiCallout
-                ? "pa-pagelet-tab-insight-card pa-pagelet-tab-review-queue-card pa-pagelet-tab-review-queue-card--ai-callout"
-                : "pa-pagelet-tab-insight-card pa-pagelet-tab-review-queue-card",
-        );
-        cardEl.appendChild(el("h4", undefined, item.title));
-        const bodyP = el("p");
-        if (isAiCallout) {
-            bodyP.appendChild(el(
-                "span",
-                "pa-pagelet-tab-review-queue-callout-label",
-                pageletT("pagelet.tab.reviewQueue.aiGenerated", this.locale),
-            ));
-            bodyP.appendChild(el("span", undefined, item.claim));
-        } else {
-            bodyP.textContent = item.claim;
-        }
-        cardEl.appendChild(bodyP);
-
-        const tagRow = el("div", "pa-pagelet-tab-tag-row");
-        tagRow.appendChild(el("span", "pa-pagelet-tab-tag-chip",
-            pageletT(`pagelet.tab.reviewQueue.type.${item.type}`, this.locale)));
-        tagRow.appendChild(el("span", "pa-pagelet-tab-tag-chip",
-            pageletT(`pagelet.tab.reviewQueue.status.${item.status}`, this.locale)));
-        const source = item.sourceRefs[0]?.path;
-        if (source) tagRow.appendChild(el("span", "pa-pagelet-tab-tag-chip", source));
-        cardEl.appendChild(tagRow);
-
-        if (item.whyShown.length > 0) {
-            cardEl.appendChild(el("p", "pa-pagelet-tab-review-queue-why",
-                pageletT("pagelet.tab.common.whyNow", this.locale, { reason: item.whyShown.slice(0, 2).join("; ") })));
-        }
-        return cardEl;
     }
 
     private async confirmAll(items: readonly ReviewQueueItem[]): Promise<void> {
