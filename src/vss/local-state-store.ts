@@ -1,6 +1,7 @@
 import { type Vault } from "obsidian";
 import type { DirtyTimestamps } from "../vss-helpers";
-import { getVaultConfigDirStorageScope } from "../obsidian-paths";
+import { getVaultStorageScopeSource } from "../obsidian-paths";
+import { stableHashBase36 } from "../pa/helpers";
 import { getPlatformIndexedDB } from "../platform-dom";
 import type { VSSIndexMarker } from "./types";
 import { cloneMemoryProfileCatalog, type MemoryProfileCatalog } from './profile-catalog';
@@ -401,31 +402,7 @@ export function createVSSIndexStateStore(vault: Vault, vaultId: string, pluginId
 }
 
 export function getVSSLocalStateDbName(vault: Vault, vaultId: string, pluginId: string): string {
-    const scopeSource = [
-        pluginId || "personal-assistant",
-        vaultId || "default-vault",
-        getVaultConfigDirStorageScope(vault),
-        getVaultLocalPath(vault) ?? "",
-    ].join("\n");
-    return `${PLUGIN_STORAGE_SCOPE}-${hashScope(scopeSource)}`;
-}
-
-function getVaultLocalPath(vault: Vault): string | undefined {
-    const adapter = vault.adapter as {
-        getBasePath?: () => string;
-        getFullPath?: (path: string) => string;
-    };
-    try {
-        if (typeof adapter.getBasePath === "function") {
-            return adapter.getBasePath();
-        }
-        if (typeof adapter.getFullPath === "function") {
-            return adapter.getFullPath("");
-        }
-    } catch {
-        return undefined;
-    }
-    return undefined;
+    return `${PLUGIN_STORAGE_SCOPE}-${stableHashBase36(getVaultStorageScopeSource(vault, vaultId, pluginId))}`;
 }
 
 function cloneDirtyMap(dirty: Map<string, DirtyTimestamps>): Map<string, DirtyTimestamps> {
@@ -468,13 +445,4 @@ function transactionDone(transaction: IDBTransaction): Promise<void> {
         transaction.onerror = () => reject(transaction.error ?? new Error("Memory local state store transaction failed."));
         transaction.onabort = () => reject(transaction.error ?? new Error("Memory local state store transaction aborted."));
     });
-}
-
-function hashScope(value: string): string {
-    let hash = 0x811c9dc5;
-    for (let i = 0; i < value.length; i++) {
-        hash ^= value.charCodeAt(i);
-        hash = Math.imul(hash, 0x01000193);
-    }
-    return (hash >>> 0).toString(36);
 }

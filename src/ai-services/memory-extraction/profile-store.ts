@@ -1,5 +1,5 @@
 import type { Vault } from "obsidian";
-import { getVaultConfigDirStorageScope } from "../../obsidian-paths";
+import { getVaultStorageScopeSource } from "../../obsidian-paths";
 import {
     clearPlatformTimeout,
     getPlatformIndexedDB,
@@ -370,31 +370,7 @@ export function getUserProfileDbName(vault: Vault, vaultId: string, pluginId: st
 }
 
 function getProfileScopeHash(vault: Vault, vaultId: string, pluginId: string): string {
-    const scopeSource = [
-        pluginId || "personal-assistant",
-        vaultId || "default-vault",
-        getVaultConfigDirStorageScope(vault),
-        getVaultLocalPath(vault) ?? "",
-    ].join("\n");
-    return hashScope(scopeSource);
-}
-
-function getVaultLocalPath(vault: Vault): string | undefined {
-    const adapter = vault.adapter as {
-        getBasePath?: () => string;
-        getFullPath?: (path: string) => string;
-    };
-    try {
-        if (typeof adapter.getBasePath === "function") {
-            return adapter.getBasePath();
-        }
-        if (typeof adapter.getFullPath === "function") {
-            return adapter.getFullPath("");
-        }
-    } catch {
-        return undefined;
-    }
-    return undefined;
+    return hashScope(getVaultStorageScopeSource(vault, vaultId, pluginId));
 }
 
 export function cloneUserProfileSnapshot(snapshot: UserProfileSnapshot): UserProfileSnapshot {

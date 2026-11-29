@@ -88,7 +88,7 @@ import {
     type MemoryPreparationStatus,
     type MemoryPreparationOutcome,
 } from './memory-manager';
-import { getVaultConfigDirStorageScope } from './obsidian-paths';
+import { getVaultConfigDirStorageScope, getVaultLocalPath } from './obsidian-paths';
 import { confirmUserAction } from './confirm';
 import { createVSSIndexStateStore, type VSSIndexStateStore } from './vss/local-state-store';
 import type { ChatHistoryStore } from './chat/chat-history-store';
@@ -5881,20 +5881,7 @@ export class PluginManager extends Plugin {
     /** Stable device-local identity prevents same-name vaults sharing quotas or watermarks. */
     private pageletVaultStorageScope(): string | null {
         const vault = this.app.vault;
-        const adapter = vault.adapter as {
-            getBasePath?: () => string;
-            getFullPath?: (path: string) => string;
-        };
-        let localPath: string | undefined;
-        try {
-            if (typeof adapter.getBasePath === "function") {
-                localPath = adapter.getBasePath();
-            } else if (typeof adapter.getFullPath === "function") {
-                localPath = adapter.getFullPath("");
-            }
-        } catch {
-            return null;
-        }
+        const localPath = getVaultLocalPath(vault);
         if (!localPath?.trim()) return null;
         const vaultName = typeof vault.getName === "function" ? vault.getName() : "vault";
         return stableHash([

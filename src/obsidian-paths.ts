@@ -23,6 +23,33 @@ export function getVaultConfigDirStorageScope(vault: { configDir?: string } | un
     return vault?.configDir?.trim() || LEGACY_CONFIG_DIR;
 }
 
+export function getVaultLocalPath(vault: { adapter?: unknown }): string | undefined {
+    const adapter = vault.adapter as {
+        getBasePath?: () => string;
+        getFullPath?: (path: string) => string;
+    } | undefined;
+    try {
+        if (typeof adapter?.getBasePath === "function") return adapter.getBasePath();
+        if (typeof adapter?.getFullPath === "function") return adapter.getFullPath("");
+    } catch {
+        return undefined;
+    }
+    return undefined;
+}
+
+export function getVaultStorageScopeSource(
+    vault: { adapter?: unknown; configDir?: string },
+    vaultId: string,
+    pluginId: string,
+): string {
+    return [
+        pluginId || "personal-assistant",
+        vaultId || "default-vault",
+        getVaultConfigDirStorageScope(vault),
+        getVaultLocalPath(vault) ?? "",
+    ].join("\n");
+}
+
 export function joinVaultConfigPath(configDir: string, childPath: string): string {
     return normalizeVaultPath(`${configDir}/${childPath}`);
 }

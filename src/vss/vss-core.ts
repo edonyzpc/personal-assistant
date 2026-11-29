@@ -77,7 +77,8 @@ import {
 import { createAbortError, isAbortError, throwIfAborted } from '../ai-services/chat-utils';
 import { getPluginUiLanguage, pluginT } from '../locales/plugin';
 import { createHeadingAwareMarkdownChunks } from './markdown-chunker';
-import { normalizeVaultPath, stableHash } from '../pa/helpers';
+import { normalizeVaultPath, stableHash, stableHashBase36 } from '../pa/helpers';
+import { getVaultLocalPath } from '../obsidian-paths';
 import { errorMessage } from "../ai-services/agent-utils";
 import { resolveB125RetrievalOptimizationFlags } from '../retrieval-optimization-platform-policy';
 import {
@@ -5408,25 +5409,7 @@ export class VSS {
     }
 
     private getVaultStorageScope(): VaultStorageScope {
-        return getVaultStorageScope(this.host.app.vault.getName(), this.getVaultLocalPath());
-    }
-
-    private getVaultLocalPath(): string | undefined {
-        const adapter = this.host.app.vault.adapter as {
-            getBasePath?: () => string;
-            getFullPath?: (path: string) => string;
-        };
-        try {
-            if (typeof adapter.getBasePath === "function") {
-                return adapter.getBasePath();
-            }
-            if (typeof adapter.getFullPath === "function") {
-                return adapter.getFullPath("");
-            }
-        } catch {
-            return undefined;
-        }
-        return undefined;
+        return getVaultStorageScope(this.host.app.vault.getName(), getVaultLocalPath(this.host.app.vault));
     }
 
     private showMissingIndexNotice(): void {
@@ -5614,7 +5597,7 @@ interface VaultStorageScope {
 function getVaultStorageScope(vaultName: string, vaultLocalPath?: string): VaultStorageScope {
     const normalizedName = vaultName.trim() || "vault";
     const scopeSource = `${normalizedName}\n${vaultLocalPath?.trim() ?? ""}`;
-    const hash = hashStorageScope(scopeSource);
+    const hash = stableHashBase36(scopeSource);
     const encodedName = encodeURIComponent(normalizedName).replace(/%/g, "_");
     const safeName = `${encodedName.replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 80) || "vault"}-${hash}`;
     return { safeName };
@@ -5624,14 +5607,6 @@ function getVaultScopedDatabaseName(scope: VaultStorageScope): string {
     return `personal-assistant-vss-${scope.safeName}.sqlite3`;
 }
 
-function hashStorageScope(value: string): string {
-    let hash = 0x811c9dc5;
-    for (let i = 0; i < value.length; i++) {
-        hash ^= value.charCodeAt(i);
-        hash = Math.imul(hash, 0x01000193);
-    }
-    return (hash >>> 0).toString(36);
-}
 
 
 export { buildFtsQuery } from './fts-query-builder';

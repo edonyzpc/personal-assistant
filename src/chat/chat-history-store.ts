@@ -1,5 +1,5 @@
 import type { Vault } from "obsidian";
-import { getVaultConfigDirStorageScope } from "../obsidian-paths";
+import { getVaultStorageScopeSource } from "../obsidian-paths";
 import { getPlatformIDBKeyRange, getPlatformIndexedDB } from "../platform-dom";
 import { cloneContextReductionReceipt } from "../pa/contracts/context-trace";
 import { parseConversationSourceSelection, parseRunSourceSelection,
@@ -27,7 +27,7 @@ import {
     parseMemoryManagementEvidence,
 } from "../ai-services/memory-management-evidence";
 import { hasForbiddenPersistedTextFields, validateSourceRefPathShape, type PersistedSourceRef } from '../pa/contracts/source-ref';
-import { stableHash } from '../pa/helpers';
+import { stableHash, stableHashBase36 } from '../pa/helpers';
 import { cloneImageAsset, cloneImageRef, cloneImageVariant, cloneMessageImages, imageTurnOwnerId, validateImagePath,
     type ImageAsset, type ImageAssetOwner, type ImageRef, type ImageVariantRecord,
     type MessageImage } from "./image-types";
@@ -1675,31 +1675,7 @@ export function createChatHistoryStore(
 }
 
 export function getChatHistoryDbName(vault: Vault, vaultId: string, pluginId: string): string {
-    const scopeSource = [
-        pluginId || "personal-assistant",
-        vaultId || "default-vault",
-        getVaultConfigDirStorageScope(vault),
-        getVaultLocalPath(vault) ?? "",
-    ].join("\n");
-    return `${PLUGIN_STORAGE_SCOPE}-${hashScope(scopeSource)}`;
-}
-
-function getVaultLocalPath(vault: Vault): string | undefined {
-    const adapter = vault.adapter as {
-        getBasePath?: () => string;
-        getFullPath?: (path: string) => string;
-    };
-    try {
-        if (typeof adapter.getBasePath === "function") {
-            return adapter.getBasePath();
-        }
-        if (typeof adapter.getFullPath === "function") {
-            return adapter.getFullPath("");
-        }
-    } catch {
-        return undefined;
-    }
-    return undefined;
+    return `${PLUGIN_STORAGE_SCOPE}-${stableHashBase36(getVaultStorageScopeSource(vault, vaultId, pluginId))}`;
 }
 
 function makeIDBKeyRange(): typeof IDBKeyRange {
@@ -2164,13 +2140,4 @@ function transactionDone(transaction: IDBTransaction): Promise<void> {
         transaction.onabort = () =>
             reject(transaction.error ?? new Error("Chat history store transaction aborted."));
     });
-}
-
-function hashScope(value: string): string {
-    let hash = 0x811c9dc5;
-    for (let i = 0; i < value.length; i++) {
-        hash ^= value.charCodeAt(i);
-        hash = Math.imul(hash, 0x01000193);
-    }
-    return (hash >>> 0).toString(36);
 }

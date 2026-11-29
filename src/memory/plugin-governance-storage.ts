@@ -1,4 +1,5 @@
 import type { PluginManagerSettings } from "../settings";
+import { getVaultLocalPath } from "../obsidian-paths";
 import { normalizeConfirmedMemoryCount } from "../settings";
 import { stableHash } from "../pa/helpers";
 import { LegacyMemoryCompatibilityBarrier } from "../pa/memory-governance-compatibility";
@@ -125,18 +126,8 @@ export function createMemoryGovernanceOpaqueVaultKey(
 export function getMemoryGovernanceVaultDeviceScope(vault: {
     adapter?: unknown;
 }): string | null {
-    let localPath = "";
-    const adapter = vault.adapter as {
-        getBasePath?: () => string;
-        getFullPath?: (path: string) => string;
-    } | undefined;
-    try {
-        if (typeof adapter?.getBasePath === "function") localPath = adapter.getBasePath();
-        else if (typeof adapter?.getFullPath === "function") localPath = adapter.getFullPath("");
-    } catch {
-        // A guessed name/config-dir identity could collide after a vault copy.
-    }
-    return localPath.trim() || null;
+    const localPath = getVaultLocalPath(vault);
+    return localPath?.trim() || null;
 }
 
 export class PluginGovernanceStorage {

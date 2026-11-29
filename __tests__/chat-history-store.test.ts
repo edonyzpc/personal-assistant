@@ -377,7 +377,7 @@ describe("buildTurnRecordKey", () => {
 describe("getChatHistoryDbName", () => {
     it("scopes the IndexedDB name by plugin id, vault id, config dir, and base path", () => {
         const base = getChatHistoryDbName(createVault("/vaults/work"), "vault-id", "personal-assistant");
-        expect(base).toMatch(/^personal-assistant-chat-history-v1-/);
+        expect(base).toBe("personal-assistant-chat-history-v1-j3req1");
         expect(getChatHistoryDbName(createVault("/vaults/work"), "other-vault", "personal-assistant")).not.toBe(base);
         expect(getChatHistoryDbName(createVault("/vaults/work", ".config"), "vault-id", "personal-assistant")).not.toBe(base);
         expect(getChatHistoryDbName(createVault("/vaults/other"), "vault-id", "personal-assistant")).not.toBe(base);

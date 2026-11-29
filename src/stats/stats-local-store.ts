@@ -1,5 +1,6 @@
 import type { Vault } from "obsidian";
-import { getVaultConfigDirStorageScope } from "../obsidian-paths";
+import { getVaultConfigDirStorageScope, getVaultLocalPath } from "../obsidian-paths";
+import { stableHashBase36 } from "../pa/helpers";
 import { getPlatformIndexedDB } from "../platform-dom";
 import type { ActivityCounts, SnapshotCounts } from "./stats-types";
 
@@ -431,25 +432,7 @@ const REQUIRED_STORES = [DAILY_RECORDS_STORE, METADATA_STORE];
 
 export function getStatsLocalDbName(vault: Vault, vaultId: string): string {
     const scopeSource = `${vaultId}\n${getVaultConfigDirStorageScope(vault)}\n${getVaultLocalPath(vault) ?? ""}`;
-    return `${PLUGIN_STORAGE_SCOPE}-${hashScope(scopeSource)}`;
-}
-
-function getVaultLocalPath(vault: Vault): string | undefined {
-    const adapter = vault.adapter as {
-        getBasePath?: () => string;
-        getFullPath?: (path: string) => string;
-    };
-    try {
-        if (typeof adapter.getBasePath === "function") {
-            return adapter.getBasePath();
-        }
-        if (typeof adapter.getFullPath === "function") {
-            return adapter.getFullPath("");
-        }
-    } catch {
-        return undefined;
-    }
-    return undefined;
+    return `${PLUGIN_STORAGE_SCOPE}-${stableHashBase36(scopeSource)}`;
 }
 
 function cloneRecord(record: StatsDailyDeviceRecord): StatsDailyDeviceRecord {
@@ -487,13 +470,4 @@ function transactionDone(transaction: IDBTransaction): Promise<void> {
         transaction.onerror = () => reject(transaction.error ?? new Error("Statistics local store transaction failed."));
         transaction.onabort = () => reject(transaction.error ?? new Error("Statistics local store transaction aborted."));
     });
-}
-
-function hashScope(value: string): string {
-    let hash = 0x811c9dc5;
-    for (let i = 0; i < value.length; i++) {
-        hash ^= value.charCodeAt(i);
-        hash = Math.imul(hash, 0x01000193);
-    }
-    return (hash >>> 0).toString(36);
 }
