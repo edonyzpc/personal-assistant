@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import process from "node:process";
+import { collectRuntimeDependencyPaths } from "./lib/runtime-dependency-paths.mjs";
 import { parseShareCardFontCodePoints } from "./share-card-font-coverage.mjs";
 import { shareCardFontManifest } from "./share-card-font-manifest.mjs";
 
@@ -201,66 +202,23 @@ if (!rootPackage) {
   throw new Error("package-lock.json is missing the root package entry.");
 }
 
-function resolveDependencyPath(fromPackagePath, dependencyName) {
-  let base = fromPackagePath;
-  while (base) {
-    const nested = `${base}/node_modules/${dependencyName}`;
-    if (packages[nested]) return nested;
-    const index = base.lastIndexOf("/node_modules/");
-    if (index < 0) break;
-    base = base.slice(0, index);
-  }
-
-  const root = `node_modules/${dependencyName}`;
-  return packages[root] ? root : "";
-}
-
 function collectRuntimePackages() {
-  const queue = Object.keys(rootPackage.dependencies ?? {})
-    .map((dependencyName) => ({
-      requestedBy: "root package",
-      dependencyName,
-      packagePath: resolveDependencyPath("", dependencyName),
-    }));
-  const seen = new Set();
-  const inventory = [];
-  const missing = [];
-
-  for (let index = 0; index < queue.length; index++) {
-    const { requestedBy, dependencyName, packagePath } = queue[index];
-    if (!packagePath) {
-      missing.push(`${dependencyName} required by ${requestedBy}`);
-      continue;
-    }
-    if (seen.has(packagePath)) continue;
-    seen.add(packagePath);
-
+  const { dependencyPaths, missingDependencies } = collectRuntimeDependencyPaths({
+    packages,
+    rootDependencies: rootPackage.dependencies,
+  });
+  const inventory = dependencyPaths.map((packagePath) => {
     const packageEntry = packages[packagePath];
-    if (!packageEntry) {
-      missing.push(packagePath);
-      continue;
-    }
-
-    const packageName = packagePath.split("node_modules/").pop();
-    inventory.push({
-      name: packageName,
+    return {
+      name: packagePath.split("node_modules/").pop(),
       version: packageEntry.version ?? "",
       license: packageEntry.license ?? "",
       path: packagePath,
-    });
-
-    for (const dependencyName of Object.keys(packageEntry.dependencies ?? {})) {
-      const dependencyPath = resolveDependencyPath(packagePath, dependencyName);
-      queue.push({
-        requestedBy: packagePath,
-        dependencyName,
-        packagePath: dependencyPath,
-      });
-    }
-  }
+    };
+  });
 
   inventory.sort((a, b) => a.name.localeCompare(b.name) || a.path.localeCompare(b.path));
-  return { inventory, missing };
+  return { inventory, missingDependencies };
 }
 
 function collectBundledResourcePaths() {
@@ -319,7 +277,7 @@ function parseBundledResourceRows(markdown) {
   return { rows, duplicates };
 }
 
-const { inventory, missing } = collectRuntimePackages();
+const { inventory, missingDependencies } = collectRuntimePackages();
 const bundledResourcePaths = collectBundledResourcePaths();
 const { rows: noticeRows, duplicates: duplicateNoticeRows } = parseNoticeRows(notices);
 const { rows: bundledResourceRows, duplicates: duplicateBundledResourceRows } = parseBundledResourceRows(notices);
@@ -488,8 +446,8 @@ if (bundledResourcePaths.length === 0) {
   errors.push("Could not derive bundled skill resource paths from src/ai-services/bundled-skills.ts.");
 }
 
-for (const missingDependency of missing) {
-  errors.push(`Could not resolve runtime dependency: ${missingDependency}`);
+for (const { dependencyName, requestedBy } of missingDependencies) {
+  errors.push(`Could not resolve runtime dependency: ${dependencyName} required by ${requestedBy}`);
 }
 
 for (const duplicateNoticeRow of duplicateNoticeRows) {

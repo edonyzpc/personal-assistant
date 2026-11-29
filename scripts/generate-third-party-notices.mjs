@@ -1,4 +1,5 @@
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { collectRuntimeDependencyPaths } from "./lib/runtime-dependency-paths.mjs";
 import { shareCardFontManifest } from "./share-card-font-manifest.mjs";
 
 const lock = JSON.parse(readFileSync("package-lock.json", "utf8"));
@@ -70,66 +71,27 @@ const externalRuntimeNoticeSources = new Map([
   ],
 ]);
 
-function resolveDependencyPath(fromPackagePath, dependencyName) {
-  let base = fromPackagePath;
-  while (base) {
-    const nested = `${base}/node_modules/${dependencyName}`;
-    if (packages[nested]) return nested;
-    const index = base.lastIndexOf("/node_modules/");
-    if (index < 0) break;
-    base = base.slice(0, index);
-  }
-
-  const root = `node_modules/${dependencyName}`;
-  return packages[root] ? root : "";
-}
-
 function collectRuntimePackages() {
-  const queue = Object.keys(rootPackage.dependencies ?? {})
-    .map((dependencyName) => ({
-      requestedBy: "root package",
-      dependencyName,
-      packagePath: resolveDependencyPath("", dependencyName),
-    }));
-  const seen = new Set();
-  const inventory = [];
-  const missing = [];
-
-  for (let index = 0; index < queue.length; index++) {
-    const { requestedBy, dependencyName, packagePath } = queue[index];
-    if (!packagePath) {
-      missing.push(`${dependencyName} required by ${requestedBy}`);
-      continue;
-    }
-    if (seen.has(packagePath)) continue;
-    seen.add(packagePath);
-
-    const packageEntry = packages[packagePath];
-    if (!packageEntry) {
-      missing.push(packagePath);
-      continue;
-    }
-
+  const { dependencyPaths, missingDependencies } = collectRuntimeDependencyPaths({
+    packages,
+    rootDependencies: rootPackage.dependencies,
+  });
+  const inventory = dependencyPaths.map((packagePath) => {
     const packageJson = JSON.parse(readFileSync(`${packagePath}/package.json`, "utf8"));
     const packageName = packageJson.name ?? packagePath.split("node_modules/").pop();
-    inventory.push({
+    const packageEntry = packages[packagePath];
+    return {
       name: packageName,
       version: packageEntry.version ?? packageJson.version ?? "",
       license: packageEntry.license ?? packageJson.license ?? "",
       path: packagePath,
-    });
+    };
+  });
 
-    for (const dependencyName of Object.keys(packageEntry.dependencies ?? {})) {
-      const dependencyPath = resolveDependencyPath(packagePath, dependencyName);
-      queue.push({
-        requestedBy: packagePath,
-        dependencyName,
-        packagePath: dependencyPath,
-      });
-    }
-  }
-
-  if (missing.length > 0) {
+  if (missingDependencies.length > 0) {
+    const missing = missingDependencies.map(
+      ({ dependencyName, requestedBy }) => `${dependencyName} required by ${requestedBy}`,
+    );
     throw new Error(`Could not resolve runtime dependencies:\n${missing.join("\n")}`);
   }
 
