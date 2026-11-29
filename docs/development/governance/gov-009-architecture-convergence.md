@@ -25,10 +25,10 @@ Bootstrap source: 用户于 2026-11-29 授权按实际业务治理整个仓库�
 
 ## Authority And Change Boundary
 
-执行进度、候选、取舍与证据在 B-198 的 Tracker。工程验收遵循[已有重构流程](../workflows/refactor-workflow.md)及[GOV-001](./gov-001-agent-managed-project-lifecycle.md)。规模、覆盖比例、减少行数或目录数量不作为成功门槛。构建图的自动约束描述模块依赖；DOM、持久化、业务效果等行为仍须在对应边界取得证据。
+各批次的迁移、验证结果和结束条件见 [B-198 最终记录](../../archive/2026/b198-architecture-convergence-validation.md)。后续编译边界选择见 [B-105](../../backlog.md#已延期的产品与工程工作)。工程验收遵循[已有重构流程](../workflows/refactor-workflow.md)及[GOV-001](./gov-001-agent-managed-project-lifecycle.md)。规模、覆盖比例、减少行数或目录数量不作为成功门槛。构建图的自动约束描述模块依赖；DOM、持久化、业务效果等行为仍须在对应边界取得证据。
 
 遇到新的产品能力、重大架构选择、持久化格式迁移或隐私边界变化，记录当前选择、依据、影响与回退，再交用户决定。同时可继续独立的兼容性修复。不同批次可由不同开发者执行，但每个变更面只保留一个写入者，复审基于实际 diff 和原始结果。发布授权仍遵循[发布流程](../../operations/release-process.md)。
 
 ## Terminal Disposition
 
-闭环后，将稳定的接口和检查保留在所属代码、测试、当前契约和地图；仍有明确重启条件的工作进入 Backlog。记录的保留与删除沿用[文档工作流](../documentation-workflow.md#5-closeoutarchive-与删除)。
+模块所有权地图和自动约束随源码维护。B-198 的逐批进度和取舍已压缩进最终记录，仍有启动条件的类型检查拆分留在 Backlog。原 Active Package 已关闭。

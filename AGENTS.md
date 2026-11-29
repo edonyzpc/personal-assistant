@@ -223,6 +223,9 @@ production build first. Docs-only follows Testing Instructions above.
 
 ## Architecture Rules
 
+- For cross-module work, use the [module ownership map](docs/architecture/module-ownership.md)
+  to find the state owner, existing interface and callers. To inspect current
+  source imports, run `npm run --silent check:architecture -- --json`.
 - Before designing, dispatching, implementing or reviewing PA Agent/runtime/
   command work, apply the [Command Architecture Contract](docs/architecture/pa-agent-architecture-plan.md#command-architecture-contract).
   In the existing SDD/task record, map material decisions, admission conditions,

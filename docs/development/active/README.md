@@ -8,7 +8,6 @@ Authority: 当前正在执行的 L2/L3 Product track 与 L2G engineering governa
 
 | Track | Work item | Feature Home | Tracker |
 | --- | --- | --- | --- |
-| 架构收敛 | B-198 | [Feature Home](./architecture-convergence/README.md) | [Tracker](./architecture-convergence/tracker.md) |
 | Legacy Surface Cleanup | B-189 | [Feature Home](./legacy-surface-cleanup/README.md) | [Tracker](./legacy-surface-cleanup/tracker.md) |
 
 已完成任务的稳定契约留在 Product/Governance/Architecture，

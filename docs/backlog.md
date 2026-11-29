@@ -1,6 +1,6 @@
 # Project Backlog
 
-Updated: 2026-11-15
+Updated: 2026-11-29
 
 这里是被用户明确要求持久记录，或达到产品决策、版本候选、跨会话研究/执行条件，但尚未开始或仍未完成的项目事项清单；随口 PA idea 留在当前对话，不自动制造低信号条目。已完成的版本、feature、SDD 和验证记录不在此重复；需要历史依据时进入 [Archive](./archive/README.md)。需要跨会话研究或讨论时先创建 [Discovery Brief](./development/discovery/README.md)；获批进入开发后按 [Documentation Workflow](./development/documentation-workflow.md) 建立活跃开发包。
 
@@ -30,7 +30,7 @@ Updated: 2026-11-15
 | B-102 | Obsidian Operations CLI adapter (v1B) | Desktop CLI reads 的用户价值足以覆盖 probe、allowlist、timeout、argv execution 与 vault confinement 成本时，重新开启 SPEC-05 | [Architecture plan](./architecture/obsidian-operations-agent-plan.md) |
 | B-103 | 用户自定义 Skills | 先确认产品价值、工具权限、Settings UX 与 vault-side discovery 边界，再写 SDD | [Historical tracker](./archive/v2-post-release-spec-driven-development.md) |
 | B-104 | PA Agent latency levers | 必须先有同口径 p50/p95 样本；再评估 read-only batch、compact final-answer 与 direct route | [Historical plan](./archive/pa-agent-latency-optimization-plan.md) |
-| B-105 | Architecture quality pass | 以行为保持为前提，按独立 slice 处理 prompt/classifier builder、Chat lifecycle、VSS method extraction 与 DOM/WebWorker tsconfig | [Historical tracker](./archive/architecture-refactor-development-tracker.md) |
+| B-105 | DOM / WebWorker 类型检查边界 | B-198 已核对旧 classifier、Chat 生命周期与 VSS 所有者。独立遗留是无 `-skipLibCheck` 编译同时加载 DOM、Worker 及 vendored 声明，当前构建按已接受契约跳过库声明检查。决定分开编译主程序、worker 与直接导入 worker 的测试后启动；需保持同一嵌入资源与实际行为验证。 | [现行约束](./development/governance/gov-009-architecture-convergence.md) · [原先选择](./archive/architecture-refactor-development-tracker.md) |
 | B-107 | UI/UX 延后项 | Community submission 前复议 Settings collapse 的 `localStorage`；出现并发 confirm caller 时处理 count atomicity；仅在高级 diagnostics 进入普通 UI 时做 jargon 清理 | [Historical UI tracker](./archive/pa-ui-ux-optimization-tracker.md) |
 | B-109 | Memory Control Center 扩展 | Cross-vault understanding、自动同步、独立 Memory UI、import/export 或更大 action authority 都需要新的产品批准，不是当前迭代漏项 | [Current product spec](./product/specs/pa-memory-control-center-product-spec.md) |
 | B-110 | Statistics 历史清理与 JSONL compaction | v2 文件只能通过单独审核的显式用户操作清理；只有观测到 JSONL 增长问题后才设计 compaction | [Statistics contract](./architecture/statistics-v3-plan.md) |
@@ -61,7 +61,6 @@ Updated: 2026-11-15
 | T-005 | 图片系统选择器的入口诊断 | 正常受支持图片也稳定复现无法提交，或用户明确要求排查该入口时重启；先区分系统选择器、夹具和 PA 导入链路。当前只观察到故意损坏 PNG 的 Open 禁用，原因未知，不作为已确认 PA 缺陷 | [图片体验验证与限制](./archive/2026/chat-image-experience-validation.md#limits-and-disposition) |
 | T-006 | 图片管理修订的旧应用状态兼容验证 | 2026-09-09 closeout 保留 NOT TESTED：旧 HEIC registry/cache、旧已写 JPEG/缺输出 receipt、未完成迁出在真实应用中未建立独立夹具；相关源码回归已通过。用户要求补齐、兼容/恢复代码改变或拿到独立旧状态时重启；只用合成旧状态，不改真实用户历史，不重复相册/Files/粘贴与共享布局矩阵 | [图片管理修订验证](./archive/2026/chat-image-management-validation.md), [当前恢复契约](./architecture/multimodal-chat-architecture.md#图片管理与保存恢复) |
 | T-007 | Pagelet 取消与临时额度 reservation | admission 接口的人工异步 reserve 反例已显示 abort 后 lease 未被捕获，rollback 未执行；当前默认同步 localStorage 与私有 timer 路径未证实际可达。新增异步存储/调用方、出现真实取消耗额度，或 Owner 单独授权生产修复时，先补真实 caller 反例，再决定最小修复 | [B-150 独立追溯](./archive/2026/b150-test-audit/final-report.md#production-follow-ups), [admission owner](../src/pagelet/provider-call-admission.ts) |
-| T-008 | 已退役 append 与测试专用生产入口清理 | 在单独授权生产清理后，完整核对导出、历史和非测试调用；不得删除仍被 Quick Capture 使用的 confinement，或被生产入口调用的 WithHost renderer。B-150 仅纠正测试证据，不执行此清理 | [B-150 候选边界](./archive/2026/b150-test-audit/final-report.md#production-follow-ups), [GOV-004](./development/governance/gov-004-test-audit-quality-preservation.md) |
 | T-009 | 全量Jest异步清理提示定位 | 下次测试基础设施维护、自然退出失败或测试进程持续存活时，以`--detectOpenHandles`定位受影响suite；当前357 suites/8655 tests自然exit0，本次3个tooling suites的92 tests诊断无未释放资源报告。保留真实退出证据，不用forceExit或弱化测试消除提示 | [B-156验证与限制](./development/governance/gov-006-lean-delivery-and-beta-validation.md#final-validation-and-limits) |
 | T-010 | Ghost 来源变化的历史观察 | B-153/F-28 的具体事件仍未复现且根因未知，不用源码机制推断改写历史结论；当前来源时效精简由 B-163 承接。真实双桌面补验已由 DEC-053 取消，只有新的明确需求才重开 | [B-153 原观察与限制](./archive/2026/b153-ghost-blog-publishing-validation.md)、[DEC-053](./product/decisions/dec-053-lean-ghost-publishing.md) |
 | T-011 | Agent 历史解释精度与重复动作提示体验 | B-157 按 Owner 判读为非阻塞：没有实际执行的纯重做邀请、无依据的过程/UI细节不改记成重放；用户明确要求优化，或新的可复现输出影响效果判断/当前授权时再启动。先用已有回答/工具事实核对，不自动扩展Host语义门、自检模型或重跑全矩阵 | [B-157 原判读及限制](./archive/2026/b157-context-action-continuity-validation.md#residual-and-later-continuity) |
