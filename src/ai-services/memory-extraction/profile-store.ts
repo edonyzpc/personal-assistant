@@ -68,12 +68,12 @@ export class MemoryUserProfileStore implements UserProfileStore {
     }
 
     async getProfile(): Promise<UserProfileSnapshot | null> {
-        return this.snapshot ? cloneSnapshot(this.snapshot) : null;
+        return this.snapshot ? cloneUserProfileSnapshot(this.snapshot) : null;
     }
 
     async setProfile(snapshot: UserProfileSnapshot, guard?: ProfileWriteGuard): Promise<void> {
         assertProfileWriteCurrent(guard);
-        const next = cloneSnapshot(snapshot);
+        const next = cloneUserProfileSnapshot(snapshot);
         assertProfileWriteCurrent(guard);
         this.snapshot = next;
     }
@@ -109,7 +109,7 @@ export class IndexedDbUserProfileStore implements UserProfileStore {
         const entry = await requestToPromise<{ key: string; value: UserProfileSnapshot } | undefined>(
             store.get(PROFILE_KEY),
         );
-        return entry ? cloneSnapshot(entry.value) : null;
+        return entry ? cloneUserProfileSnapshot(entry.value) : null;
     }
 
     async setProfile(snapshot: UserProfileSnapshot, guard?: ProfileWriteGuard): Promise<void> {
@@ -121,7 +121,7 @@ export class IndexedDbUserProfileStore implements UserProfileStore {
         };
         guard?.signal?.addEventListener("abort", abort, { once: true });
         try {
-            const value = cloneSnapshot(snapshot);
+            const value = cloneUserProfileSnapshot(snapshot);
             assertProfileWriteCurrent(guard);
             transaction.objectStore(PROFILE_STORE).put({ key: PROFILE_KEY, value });
             await completion;
@@ -250,7 +250,7 @@ export class IndexedDbExistingUserProfileReader implements ExistingUserProfileRe
                     if (!active) return;
                     try {
                         const entry = request.result as { value: UserProfileSnapshot } | undefined;
-                        const result: UserProfileReadResult = { state: "ready", snapshot: entry ? cloneSnapshot(entry.value) : null };
+                        const result: UserProfileReadResult = { state: "ready", snapshot: entry ? cloneUserProfileSnapshot(entry.value) : null };
                         keepAlive();
                         settled = true;
                         resolve({ result, signal: invalidated.signal, isCurrent: () => active && !options.signal?.aborted, release });
@@ -305,7 +305,7 @@ export class IndexedDbExistingUserProfileReader implements ExistingUserProfileRe
             ]);
             return {
                 state: "ready",
-                snapshot: entry ? cloneSnapshot(entry.value) : null,
+                snapshot: entry ? cloneUserProfileSnapshot(entry.value) : null,
             };
         } catch {
             return { state: "error", errorCode: "profile_read_failed" };
@@ -397,15 +397,15 @@ function getVaultLocalPath(vault: Vault): string | undefined {
     return undefined;
 }
 
-function cloneSnapshot(snapshot: UserProfileSnapshot): UserProfileSnapshot {
+export function cloneUserProfileSnapshot(snapshot: UserProfileSnapshot): UserProfileSnapshot {
     return {
         updatedAt: snapshot.updatedAt,
         markdown: snapshot.markdown,
-        records: snapshot.records.map(cloneRecord),
+        records: snapshot.records.map(cloneUserProfileRecord),
     };
 }
 
-function cloneRecord(record: UserProfileRecord): UserProfileRecord {
+function cloneUserProfileRecord(record: UserProfileRecord): UserProfileRecord {
     return {
         ...record,
         ...(record.chatEvidence ? { chatEvidence: cloneChatMemoryCandidateEvidence(record.chatEvidence) } : {}),

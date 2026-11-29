@@ -2,7 +2,13 @@ import type { App, TAbstractFile } from "obsidian";
 import { TFile, normalizePath } from "obsidian";
 import type { ChatHistoryManager } from "../../chat/chat-history-manager";
 import { clearPlatformInterval, clearPlatformTimeout, setPlatformInterval, setPlatformTimeout, type PlatformIntervalHandle, type PlatformTimeoutHandle } from "../../platform-dom";
-import { MemoryUserProfileStore, assertProfileWriteCurrent, type ProfileWriteGuard, type UserProfileStore } from "./profile-store";
+import {
+    MemoryUserProfileStore,
+    assertProfileWriteCurrent,
+    cloneUserProfileSnapshot,
+    type ProfileWriteGuard,
+    type UserProfileStore,
+} from "./profile-store";
 import {
     SerializedProfileGovernancePort,
     type ProfileGovernancePort,
@@ -640,18 +646,6 @@ export class MemoryExtractionScheduler {
         }
         await this.userProfileStoreReady;
     }
-}
-
-function cloneUserProfileSnapshot(snapshot: UserProfileSnapshot): UserProfileSnapshot {
-    return {
-        updatedAt: snapshot.updatedAt,
-        markdown: snapshot.markdown,
-        records: snapshot.records.map((record) => ({
-            ...record,
-            ...(record.chatEvidence ? { chatEvidence: cloneChatMemoryCandidateEvidence(record.chatEvidence) } : {}),
-            conversationIds: [...record.conversationIds],
-        })),
-    };
 }
 
 function cloneVaultMetacognitionSnapshot(snapshot: VaultMetacognitionSnapshot): VaultMetacognitionSnapshot {

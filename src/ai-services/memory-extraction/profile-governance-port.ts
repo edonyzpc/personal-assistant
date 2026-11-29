@@ -2,8 +2,12 @@ import {
     sanitizeUserProfileSnapshot,
     type UserProfileSnapshot,
 } from "./type-a-extractor";
-import { assertProfileWriteCurrent, type ProfileWriteGuard, type UserProfileStore } from "./profile-store";
-import { cloneChatMemoryCandidateEvidence } from "../../pa/chat-memory-admission";
+import {
+    assertProfileWriteCurrent,
+    cloneUserProfileSnapshot,
+    type ProfileWriteGuard,
+    type UserProfileStore,
+} from "./profile-store";
 
 export type ProfileGovernanceMutation = (
     current: UserProfileSnapshot | null,
@@ -63,11 +67,11 @@ export class SerializedProfileGovernancePort implements ProfileGovernancePort {
             const next = sanitizeUserProfileSnapshot(proposed, this.now());
             if (!next) throw new Error("Profile governance mutation returned an empty snapshot.");
             assertImmutableProfileRecordIds(current, next);
-            await this.store.setProfile(cloneSnapshot(next), guard);
+            await this.store.setProfile(cloneUserProfileSnapshot(next), guard);
             this.assertActive();
             assertProfileWriteCurrent(guard);
-            this.snapshot = cloneSnapshot(next);
-            return cloneSnapshot(next);
+            this.snapshot = cloneUserProfileSnapshot(next);
+            return cloneUserProfileSnapshot(next);
         });
         this.mutationTail = run.then(() => undefined, () => undefined);
         return run;
@@ -95,7 +99,7 @@ export class SerializedProfileGovernancePort implements ProfileGovernancePort {
         this.assertActive();
         const normalized = sanitizeUserProfileSnapshot(stored, this.now());
         if (stored && normalized && snapshotFingerprint(stored) !== snapshotFingerprint(normalized)) {
-            await this.store.setProfile(cloneSnapshot(normalized));
+            await this.store.setProfile(cloneUserProfileSnapshot(normalized));
             this.assertActive();
         }
         this.snapshot = cloneSnapshotOrNull(normalized);
@@ -108,19 +112,7 @@ export class SerializedProfileGovernancePort implements ProfileGovernancePort {
 }
 
 function cloneSnapshotOrNull(snapshot: UserProfileSnapshot | null): UserProfileSnapshot | null {
-    return snapshot ? cloneSnapshot(snapshot) : null;
-}
-
-function cloneSnapshot(snapshot: UserProfileSnapshot): UserProfileSnapshot {
-    return {
-        updatedAt: snapshot.updatedAt,
-        markdown: snapshot.markdown,
-        records: snapshot.records.map((record) => ({
-            ...record,
-            ...(record.chatEvidence ? { chatEvidence: cloneChatMemoryCandidateEvidence(record.chatEvidence) } : {}),
-            conversationIds: [...record.conversationIds],
-        })),
-    };
+    return snapshot ? cloneUserProfileSnapshot(snapshot) : null;
 }
 
 function snapshotFingerprint(snapshot: UserProfileSnapshot): string {
