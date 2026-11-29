@@ -3,11 +3,13 @@ import { getVaultConfigDir, joinVaultConfigPath } from "../obsidian-paths";
 import { isRecord, stableHash, stableHashBase36 } from "../pa/helpers";
 import type { ActivityCounts, SnapshotCounts, StatsStoreError } from "./stats-types";
 import {
+    cloneStatsSyncState,
     compareRecordFreshness,
     getStatsRecordKey,
     type StatsDailyDeviceRecord,
     type StatsSyncState,
 } from "./stats-local-store";
+import { parseJson, safeList, safeRead } from "./stats-store";
 
 const SYNC_CHILD_PATH = "plugins/personal-assistant/stats/devices";
 
@@ -84,7 +86,7 @@ export class StatsSyncStore {
     }
 
     async checkpoint(records: StatsDailyDeviceRecord[], state: StatsSyncState | null): Promise<StatsSyncCheckpointResult> {
-        const nextState: StatsSyncState = state ? cloneSyncState(state) : { version: 1, records: {} };
+        const nextState: StatsSyncState = state ? cloneStatsSyncState(state) : { version: 1, records: {} };
         const ownRecords = records
             .filter((record) => record.vaultId === this.vaultId && record.deviceId === this.deviceId)
             .sort((left, right) => left.recordKey.localeCompare(right.recordKey));
@@ -250,18 +252,6 @@ function getStatsSyncRecordHashBase36(record: StatsDailyDeviceRecord): string {
     }));
 }
 
-function parseJson(content: string, path: string, errors: StatsStoreError[]): unknown {
-    try {
-        return JSON.parse(content);
-    } catch (error) {
-        errors.push({
-            path,
-            message: error instanceof Error ? error.message : String(error),
-        });
-        return undefined;
-    }
-}
-
 function isConflictMarker(line: string): boolean {
     return line.startsWith("<<<<<<<") || line.startsWith("=======") || line.startsWith(">>>>>>>");
 }
@@ -317,41 +307,6 @@ async function safeExists(vault: Vault, path: string, errors: StatsStoreError[])
     }
 }
 
-async function safeList(vault: Vault, path: string, errors: StatsStoreError[]): Promise<{ files: string[]; folders: string[] } | null> {
-    try {
-        return await vault.adapter.list(normalizePath(path));
-    } catch (error) {
-        errors.push({
-            path,
-            message: error instanceof Error ? error.message : String(error),
-        });
-        return null;
-    }
-}
-
-async function safeRead(vault: Vault, path: string, errors: StatsStoreError[]): Promise<string | null> {
-    try {
-        return await vault.adapter.read(normalizePath(path));
-    } catch (error) {
-        errors.push({
-            path,
-            message: error instanceof Error ? error.message : String(error),
-        });
-        return null;
-    }
-}
-
-function cloneSyncState(state: StatsSyncState): StatsSyncState {
-    return {
-        version: state.version,
-        records: Object.fromEntries(Object.entries(state.records).map(([key, value]) => [
-            key,
-            { ...value },
-        ])),
-    };
-}
-
 function sanitizeFileName(value: string): string {
     return value.replace(/[^A-Za-z0-9._-]/g, "_") || "device";
 }
-

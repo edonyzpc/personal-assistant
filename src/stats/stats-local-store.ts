@@ -129,11 +129,11 @@ export class MemoryStatsLocalStore implements StatsLocalStore {
     private syncState: StatsSyncState | null = null;
 
     async getSyncState(): Promise<StatsSyncState | null> {
-        return this.syncState ? cloneSyncState(this.syncState) : null;
+        return this.syncState ? cloneStatsSyncState(this.syncState) : null;
     }
 
     async setSyncState(state: StatsSyncState): Promise<void> {
-        this.syncState = cloneSyncState(state);
+        this.syncState = cloneStatsSyncState(state);
     }
 
     async getAllFileCountEntries(): Promise<FileCountCacheEntry[]> {
@@ -309,14 +309,14 @@ export class IndexedDbStatsLocalStore implements StatsLocalStore {
         const entry = await requestToPromise<{ key: string; value: StatsSyncState } | undefined>(
             store.get(SYNC_STATE_KEY),
         );
-        return entry ? cloneSyncState(entry.value) : null;
+        return entry ? cloneStatsSyncState(entry.value) : null;
     }
 
     async setSyncState(state: StatsSyncState): Promise<void> {
         const transaction = this.getTransaction(METADATA_STORE, "readwrite");
         transaction.objectStore(METADATA_STORE).put({
             key: SYNC_STATE_KEY,
-            value: cloneSyncState(state),
+            value: cloneStatsSyncState(state),
         });
         await transactionDone(transaction);
     }
@@ -443,7 +443,7 @@ function cloneRecord(record: StatsDailyDeviceRecord): StatsDailyDeviceRecord {
     };
 }
 
-function cloneSyncState(state: StatsSyncState): StatsSyncState {
+export function cloneStatsSyncState(state: StatsSyncState): StatsSyncState {
     return {
         version: state.version,
         records: Object.fromEntries(Object.entries(state.records).map(([key, value]) => [

@@ -6,6 +6,9 @@ import {
     getStatsDailyRoot,
     LEGACY_STATS_PATH,
     legacyStatsDayToShard,
+    parseJson,
+    safeList,
+    safeRead,
     parseStatsShard,
 } from "./stats-store";
 import {
@@ -231,18 +234,6 @@ function isLegacyStats(value: unknown): value is VaultStatistics {
 }
 
 
-function parseJson(content: string, path: string, errors: StatsStoreError[]): unknown {
-    try {
-        return JSON.parse(content);
-    } catch (error) {
-        errors.push({
-            path,
-            message: error instanceof Error ? error.message : String(error),
-        });
-        return undefined;
-    }
-}
-
 function parseValidV2Shard(value: unknown): StatsDeviceShard | null {
     if (!isRecord(value) || !isRecord(value.activity) || !isRecord(value.snapshot)) {
         return null;
@@ -308,34 +299,6 @@ async function safeExists(
             message: error instanceof Error ? error.message : String(error),
         });
         return "error";
-    }
-}
-
-async function safeRead(vault: Vault, path: string, errors: StatsStoreError[]): Promise<string | null> {
-    try {
-        return await vault.adapter.read(normalizePath(path));
-    } catch (error) {
-        errors.push({
-            path,
-            message: error instanceof Error ? error.message : String(error),
-        });
-        return null;
-    }
-}
-
-async function safeList(
-    vault: Vault,
-    path: string,
-    errors: StatsStoreError[],
-): Promise<{ files: string[]; folders: string[] } | null> {
-    try {
-        return await vault.adapter.list(normalizePath(path));
-    } catch (error) {
-        errors.push({
-            path,
-            message: error instanceof Error ? error.message : String(error),
-        });
-        return null;
     }
 }
 

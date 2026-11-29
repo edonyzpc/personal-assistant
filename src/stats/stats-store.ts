@@ -1,9 +1,10 @@
-import { normalizePath } from "obsidian";
+import { normalizePath, type Vault } from "obsidian";
 import type {
     ActivityCounts,
     SnapshotCounts,
     StatsDashboardData,
     StatsDeviceShard,
+    StatsStoreError,
 } from "./stats-types";
 import { joinVaultConfigPath, LEGACY_CONFIG_DIR } from "../obsidian-paths";
 import { isRecord } from "../pa/helpers";
@@ -32,6 +33,50 @@ export function getStatsStoreRoot(configDir = LEGACY_CONFIG_DIR): string {
 
 export function getStatsDailyRoot(configDir = LEGACY_CONFIG_DIR): string {
     return normalizePath(`${getStatsStoreRoot(configDir)}/daily`);
+}
+
+export async function safeRead(
+    vault: Vault,
+    path: string,
+    errors: StatsStoreError[],
+): Promise<string | null> {
+    try {
+        return await vault.adapter.read(normalizePath(path));
+    } catch (error) {
+        errors.push({
+            path,
+            message: error instanceof Error ? error.message : String(error),
+        });
+        return null;
+    }
+}
+
+export async function safeList(
+    vault: Vault,
+    path: string,
+    errors: StatsStoreError[],
+): Promise<{ files: string[]; folders: string[] } | null> {
+    try {
+        return await vault.adapter.list(normalizePath(path));
+    } catch (error) {
+        errors.push({
+            path,
+            message: error instanceof Error ? error.message : String(error),
+        });
+        return null;
+    }
+}
+
+export function parseJson(content: string, path: string, errors: StatsStoreError[]): unknown {
+    try {
+        return JSON.parse(content);
+    } catch (error) {
+        errors.push({
+            path,
+            message: error instanceof Error ? error.message : String(error),
+        });
+        return undefined;
+    }
 }
 
 export function emptyActivityCounts(): ActivityCounts {
