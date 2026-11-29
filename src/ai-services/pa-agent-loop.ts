@@ -32,6 +32,7 @@ import { ModelChunkConsumer, appendTextPart } from "./pa-agent-chunk-consumer";
 import { createCooperativeTask } from './cooperative-task';
 import { cloneInputLineage } from './input-lineage';
 import { cloneActionStates } from './pa-agent-result-facts';
+import { isPreflightOnlyToolResult } from './pa-agent-preflight-facts';
 import {
     ToolExecutionDispatcher,
     defaultIncludeInNextPrompt,
@@ -2364,14 +2365,6 @@ function moreConservativeTerminalStatus(
         aborted: 5,
     };
     return priority[decision] > priority[fallback] ? decision : fallback;
-}
-
-function isPreflightOnlyToolResult(result: PaAgentToolExecutionResult): boolean {
-    if (result.metadata?.preflightOnly === true) return true;
-    return result.outcome === "schema_invalid"
-        || result.outcome === "budget_exceeded"
-        || result.outcome === "duplicate_skipped"
-        || result.outcome === "control_applied";
 }
 
 function elapsedSince(startedAt: number, endedAt: number): number {

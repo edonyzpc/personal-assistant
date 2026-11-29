@@ -1,5 +1,5 @@
 import { stableStringify } from "./agent-utils";
-import { createHostBatchPreflightRejection } from './pa-agent-preflight-facts';
+import { createHostBatchPreflightRejection, isPreflightOnlyToolResult } from './pa-agent-preflight-facts';
 import { assertTaskSourceReadCurrent, checkpointTaskSourceRead, type TaskSourceReadGuard } from "./task-source-read-guard";
 import { isOperationsResultObservation } from './operations-status-tool';
 import { clearPlatformTimeout, setPlatformTimeout, type PlatformTimeoutHandle } from "../platform-dom";
@@ -1419,14 +1419,6 @@ function delay(ms: number): Promise<void> {
 
 function isReadGuardCurrent(guard: TaskSourceReadGuard | undefined): boolean {
     try { assertTaskSourceReadCurrent(guard); return true; } catch { return false; }
-}
-
-function isPreflightOnlyToolResult(result: PaAgentToolExecutionResult): boolean {
-    if (result.metadata?.preflightOnly === true) return true;
-    return result.outcome === "schema_invalid"
-        || result.outcome === "budget_exceeded"
-        || result.outcome === "duplicate_skipped"
-        || result.outcome === "control_applied";
 }
 
 function isInterruptedToolExecutionResult(result: PaAgentToolExecutionResult): boolean {

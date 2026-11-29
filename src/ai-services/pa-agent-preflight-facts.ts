@@ -1,4 +1,5 @@
 import type { PaAgentMessage } from './chat-types';
+import type { PaAgentToolExecutionResult } from './pa-agent-types';
 
 type ToolResult = Extract<PaAgentMessage, { role: 'toolResult' }>;
 const REASONS = [
@@ -47,4 +48,12 @@ export function isLiveHostBatchPreflightRejection(message: ToolResult): boolean 
     const receipt = message.content.metadata?.hostBatchPreflightRejection;
     return !!receipt && typeof receipt === 'object' && liveReceipts.has(receipt)
         && projectHostBatchPreflightRejection(message) !== undefined;
+}
+
+export function isPreflightOnlyToolResult(result: PaAgentToolExecutionResult): boolean {
+    if (result.metadata?.preflightOnly === true) return true;
+    return result.outcome === "schema_invalid"
+        || result.outcome === "budget_exceeded"
+        || result.outcome === "duplicate_skipped"
+        || result.outcome === "control_applied";
 }
