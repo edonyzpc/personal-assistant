@@ -5,21 +5,12 @@ import { readFile } from "node:fs/promises";
 import process, { stdin as input, stdout as output } from "node:process";
 import { createInterface } from "node:readline/promises";
 import semver from "semver";
+import { GENERATED_PACKAGING_FILES } from "./lib/generated-release-paths.mjs";
 import { findVerifiedMasterCi } from "./lib/release-ci-evidence.mjs";
 import {
   generateChangelog,
   upsertChangelogSection,
 } from "./changelog.mjs";
-
-const releaseFiles = [
-  "package.json",
-  "package-lock.json",
-  "manifest.json",
-  "manifest-beta.json",
-  "versions.json",
-  "CHANGELOG.md",
-  "NOTICE",
-];
 
 const versionPattern = "\\d+\\.\\d+\\.\\d+(?:[-+][0-9A-Za-z.-]+)?";
 
@@ -300,7 +291,7 @@ async function main() {
   run("npm", ["version", targetVersion, "--no-git-tag-version"]);
   updateNoticeForRelease(targetVersion);
   run("git", ["diff", "--check"]);
-  run("git", ["add", ...releaseFiles]);
+  run("git", ["add", ...GENERATED_PACKAGING_FILES]);
 
   const releaseMessage = `[release] v${targetVersion}, check the CHANGELOG.md for details`;
   run("git", ["commit", "-s", "-m", releaseMessage]);

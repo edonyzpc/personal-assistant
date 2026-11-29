@@ -60,15 +60,18 @@ jobs:
           packaging_files=(package.json package-lock.json manifest.json manifest-beta.json versions.json CHANGELOG.md NOTICE)
           declare -A seen_packaging_files=()
           while IFS= read -r changed_file; do
-            case "${changed_file}" in
-              package.json|package-lock.json|manifest.json|manifest-beta.json|versions.json|CHANGELOG.md|NOTICE)
+            is_packaging_file=0
+            for expected_file in "${packaging_files[@]}"; do
+              if [[ "${changed_file}" == "${expected_file}" ]]; then
                 seen_packaging_files["${changed_file}"]=1
-                ;;
-              *)
-                echo "::error::Prerelease release commit contains non-packaging file: ${changed_file}."
-                exit 1
-                ;;
-            esac
+                is_packaging_file=1
+                break
+              fi
+            done
+            if [[ "${is_packaging_file}" -eq 0 ]]; then
+              echo "::error::Prerelease release commit contains non-packaging file: ${changed_file}."
+              exit 1
+            fi
           done < <(git diff-tree --no-commit-id --name-only -r "${release_commit}")
 
           for packaging_file in "${packaging_files[@]}"; do

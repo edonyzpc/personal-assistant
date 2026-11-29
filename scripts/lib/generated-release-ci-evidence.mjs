@@ -1,11 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import semver from 'semver';
+import { GENERATED_PACKAGING_FILES } from './generated-release-paths.mjs';
 import { findVerifiedMasterCi } from './release-ci-evidence.mjs';
-
-const PACKAGING_FILES = [
-  'CHANGELOG.md', 'NOTICE', 'manifest-beta.json', 'manifest.json',
-  'package-lock.json', 'package.json', 'versions.json',
-];
 
 function readObject(capture, commit, file) {
   const value = JSON.parse(capture('git', ['show', `${commit}:${file}`]));
@@ -87,7 +83,9 @@ export function findVerifiedGeneratedReleaseCi({
     }
     const changed = capture('git', ['diff-tree', '--no-commit-id', '--name-only', '-r', releaseCommit])
       .trim().split('\n').sort();
-    if (!isDeepStrictEqual(changed, PACKAGING_FILES)) return fallback('Release commit is not the complete packaging-only change');
+    if (!isDeepStrictEqual(changed, [...GENERATED_PACKAGING_FILES].sort())) {
+      return fallback('Release commit is not the complete packaging-only change');
+    }
     if (!onlyGeneratedVersions(capture, parent, releaseCommit, tag)) {
       return fallback('Release metadata changes more than generated version fields');
     }

@@ -3,16 +3,9 @@ import { readFileSync } from "node:fs";
 import console from "node:console";
 import process from "node:process";
 import semver from "semver";
+import { GENERATED_PACKAGING_FILES } from "./lib/generated-release-paths.mjs";
 
-const prereleasePackagingFiles = new Set([
-  "package.json",
-  "package-lock.json",
-  "manifest.json",
-  "manifest-beta.json",
-  "versions.json",
-  "CHANGELOG.md",
-  "NOTICE",
-]);
+const prereleasePackagingFiles = new Set(GENERATED_PACKAGING_FILES);
 
 function run(command, args, options = {}) {
   return execFileSync(command, args, {
