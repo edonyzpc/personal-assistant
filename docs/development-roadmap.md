@@ -1,14 +1,14 @@
 # Development Roadmap
 
-> Last updated: 2026-10-06. The previous v2.7 release-prep roadmap is archived
+> Last updated: 2026-11-29. The previous v2.7 release-prep roadmap is archived
 > at [development-roadmap-v2.7.md](./archive/development-roadmap-v2.7.md).
 
 ## Current Baseline
 
 | Field | Value |
 | --- | --- |
-| Current version in this worktree | `2.9.2`, from [package.json](../package.json) and [manifest.json](../manifest.json) |
-| Latest stable version recorded in Changelog | `2.9.2` (2026-08-09), from [Changelog](../CHANGELOG.md); this is not a live remote-release check |
+| Current plugin version in this worktree | See the version field in the [plugin manifest](../manifest.json). |
+| Latest release recorded in this repository | See the first release entry in the [Changelog](../CHANGELOG.md). |
 | Worktree / release boundary | Current contracts also describe later accepted local development; the version field alone does not prove those changes were published |
 | Runtime shape | PA Agent + Memory + Pagelet + Statistics + Obsidian read tools + approved bounded Operations with delivered Pagelet integration |
 | Operations Agent availability | Build availability and the live controller/policy remain factual gates. The persisted legacy `operationsAgentEnabled` field no longer gates admission; a current explicit modification request can execute through the same main Agent under [DEC-051](./product/decisions/dec-051-proportionate-confirmation-and-contract-alignment.md) and the [current architecture](./architecture/pa-agent-architecture-plan.md#operations-agent-providers) |
@@ -21,7 +21,7 @@
 | v2.7 consolidated feature release | Complete, historical | [archived roadmap](./archive/development-roadmap-v2.7.md) and release tags |
 | v2.8.0 license migration | Complete, historical one-time migration | [license migration sign-off](./archive/license-migration-2.8.0.md) |
 | v2.8.1-v2.8.4 patch line | Historical recorded releases | [changelog](../CHANGELOG.md) and release metadata |
-| v2.9.0-v2.9.2 release line | Latest stable releases recorded in Changelog | [changelog](../CHANGELOG.md); later worktree acceptance is separate from publication |
+| v2.9.0-v2.9.2 release line | Historical releases | [Changelog](../CHANGELOG.md) |
 
 ## Current Product Baseline
 
