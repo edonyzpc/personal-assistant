@@ -13,8 +13,8 @@ import {
 import type { AISetupInput, AISetupResult } from "../chat/ChatHost";
 import {
     PROVIDER_PRESETS,
-    type PluginManagerSettings,
-} from "../settings";
+} from "./legacy-provider-presets";
+import type { PluginManagerSettings } from "../settings";
 import { KEYCHAIN_API_TOKEN_ID, getVaultApiTokenId } from "../utils";
 import { getPlatformCrypto } from "../platform-dom";
 import { createConnectionDefaults, getProviderDefinition } from "./provider-definitions";

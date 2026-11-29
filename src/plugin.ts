@@ -40,7 +40,8 @@ import {
 } from "./ai-services/operations";
 import { createObsidianNoteImageHost } from "./ai-services/operations/obsidian-note-image-host";
 import { VSS } from './vss'
-import { SettingTab, type PluginManagerSettings, DEFAULT_SETTINGS, PROVIDER_PRESETS, normalizeConfirmedMemoryCount, isMemoryExtractionConsentConfirmed } from './settings'
+import { SettingTab, type PluginManagerSettings, DEFAULT_SETTINGS, normalizeConfirmedMemoryCount, isMemoryExtractionConsentConfirmed } from './settings'
+import { PROVIDER_PRESETS } from './ai-services/legacy-provider-presets'
 import { LocalGraph } from './local-graph';
 import { GraphOptionsModal, type GraphOptionsPatch } from './settings/graph-options-modal';
 import type { FeaturedImageDefaultsPatch } from './settings/featured-image-options-modal';
