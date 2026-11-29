@@ -196,60 +196,8 @@ export class SettingsPersistence {
         this.persistedSourceEpoch = settings.dataBoundary?.sourceRevocationEpoch;
     }
 
-    getSettingsSaveTailForCompatibility(): Promise<void> | null {
-        return this.settingsSaveTail;
-    }
-
-    setSettingsSaveTailForCompatibility(value: Promise<void> | null): void {
-        this.settingsSaveTail = value;
-    }
-
-    getSettingsChangeListenersForCompatibility(): Set<() => void | Promise<void>> {
-        return this.settingsChangeListeners;
-    }
-
-    setSettingsChangeListenersForCompatibility(value: Set<() => void | Promise<void>>): void {
-        this.settingsChangeListeners = value;
-    }
-
-    getSettingsMigrationBaselineFingerprintForCompatibility(): string | null {
-        return this.settingsMigrationBaselineFingerprint;
-    }
-
-    setSettingsMigrationBaselineFingerprintForCompatibility(value: string | null): void {
-        this.settingsMigrationBaselineFingerprint = value;
-    }
-
-    getPendingLearningPreferencesMigrationForCompatibility(): boolean {
-        return this.pendingLearningPreferencesMigration;
-    }
-
-    setPendingLearningPreferencesMigrationForCompatibility(value: boolean): void {
-        this.pendingLearningPreferencesMigration = value;
-    }
-
-    getPendingSimpleSettingsCanonicalizationForCompatibility(): boolean {
-        return this.pendingSimpleSettingsCanonicalization;
-    }
-
-    setPendingSimpleSettingsCanonicalizationForCompatibility(value: boolean): void {
-        this.pendingSimpleSettingsCanonicalization = value;
-    }
-
     getBackgroundDiscoveryEpoch(): number {
         return this.backgroundDiscoveryEpoch;
-    }
-
-    setBackgroundDiscoveryEpochForCompatibility(value: number): void {
-        this.backgroundDiscoveryEpoch = value;
-    }
-
-    getBackgroundDiscoveryPersistenceUncertainForCompatibility(): boolean {
-        return this.backgroundDiscoveryPersistenceUncertain;
-    }
-
-    setBackgroundDiscoveryPersistenceUncertainForCompatibility(value: boolean): void {
-        this.backgroundDiscoveryPersistenceUncertain = value;
     }
 
     async loadSettings(): Promise<void> {

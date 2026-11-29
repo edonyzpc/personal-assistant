@@ -235,9 +235,6 @@ export function createPluginHarness(options: PluginHarnessOptions = {}): PluginH
         persistedText = JSON.stringify(next);
     });
     plugin.log = jest.fn();
-    plugin.settingsSaveTail = null;
-    plugin.settingsChangeListeners = new Set();
-    plugin.settingsMigrationBaselineFingerprint = null;
     plugin.token = "";
     plugin.tokenCacheState = "unknown";
     plugin.unloading = false;
@@ -318,7 +315,7 @@ export function createPluginHarness(options: PluginHarnessOptions = {}): PluginH
         isPageletEnabled: () => plugin.settings.pagelet?.enabled === true,
         getBackgroundDiscoveryState: () => ({
             enabled: plugin.isBackgroundDiscoveryEnabled(),
-            epoch: plugin.backgroundDiscoveryEpoch ?? 0,
+            epoch: plugin.settingsPersistence.getBackgroundDiscoveryEpoch(),
         }),
         ensureAIConfigured: () => plugin.ensureAIConfigured(),
         getAISetupIssue: () => plugin.getAISetupIssue(),

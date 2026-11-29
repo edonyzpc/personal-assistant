@@ -918,61 +918,6 @@ export class PluginManager extends Plugin {
         this.aiConfiguration.setNotificationDeferredForCompatibility(value);
     }
 
-    private get settingsSaveTail(): Promise<void> | null {
-        return this.settingsPersistence.getSettingsSaveTailForCompatibility();
-    }
-
-    private set settingsSaveTail(value: Promise<void> | null) {
-        this.settingsPersistence.setSettingsSaveTailForCompatibility(value);
-    }
-
-    private get settingsChangeListeners(): Set<() => void | Promise<void>> {
-        return this.settingsPersistence.getSettingsChangeListenersForCompatibility();
-    }
-
-    private set settingsChangeListeners(value: Set<() => void | Promise<void>>) {
-        this.settingsPersistence.setSettingsChangeListenersForCompatibility(value);
-    }
-
-    private get settingsMigrationBaselineFingerprint(): string | null {
-        return this.settingsPersistence.getSettingsMigrationBaselineFingerprintForCompatibility();
-    }
-
-    private set settingsMigrationBaselineFingerprint(value: string | null) {
-        this.settingsPersistence.setSettingsMigrationBaselineFingerprintForCompatibility(value);
-    }
-
-    private get pendingLearningPreferencesMigration(): boolean {
-        return this.settingsPersistence.getPendingLearningPreferencesMigrationForCompatibility();
-    }
-
-    private set pendingLearningPreferencesMigration(value: boolean) {
-        this.settingsPersistence.setPendingLearningPreferencesMigrationForCompatibility(value);
-    }
-
-    private get pendingSimpleSettingsCanonicalization(): boolean {
-        return this.settingsPersistence.getPendingSimpleSettingsCanonicalizationForCompatibility();
-    }
-
-    private set pendingSimpleSettingsCanonicalization(value: boolean) {
-        this.settingsPersistence.setPendingSimpleSettingsCanonicalizationForCompatibility(value);
-    }
-
-    private get backgroundDiscoveryEpoch(): number {
-        return this.settingsPersistence.getBackgroundDiscoveryEpoch();
-    }
-
-    private set backgroundDiscoveryEpoch(value: number) {
-        this.settingsPersistence.setBackgroundDiscoveryEpochForCompatibility(value);
-    }
-
-    private get backgroundDiscoveryPersistenceUncertain(): boolean {
-        return this.settingsPersistence.getBackgroundDiscoveryPersistenceUncertainForCompatibility();
-    }
-
-    private set backgroundDiscoveryPersistenceUncertain(value: boolean) {
-        this.settingsPersistence.setBackgroundDiscoveryPersistenceUncertainForCompatibility(value);
-    }
     private readonly recordActions = new RecordActions({ app: this.app });
     private readonly calloutIntegration = new CalloutIntegration({
         pluginId: 'callout-manager',
@@ -1269,7 +1214,7 @@ export class PluginManager extends Plugin {
         isPageletEnabled: () => this.settings.pagelet?.enabled === true,
         getBackgroundDiscoveryState: () => ({
             enabled: this.isBackgroundDiscoveryEnabled(),
-            epoch: this.backgroundDiscoveryEpoch ?? 0,
+            epoch: this.settingsPersistence.getBackgroundDiscoveryEpoch(),
         }),
         ensureAIConfigured: () => this.ensureAIConfigured(),
         getAISetupIssue: () => this.getAISetupIssue(),

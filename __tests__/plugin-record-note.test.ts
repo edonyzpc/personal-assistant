@@ -547,7 +547,7 @@ const installPluginShellOwners = (plugin: any) => { // eslint-disable-line @type
         isPageletEnabled: () => plugin.settings?.pagelet?.enabled === true,
         getBackgroundDiscoveryState: () => ({
             enabled: plugin.isBackgroundDiscoveryEnabled?.() ?? false,
-            epoch: plugin.backgroundDiscoveryEpoch ?? 0,
+            epoch: plugin.settingsPersistence.getBackgroundDiscoveryEpoch(),
         }),
         ensureAIConfigured: () => plugin.ensureAIConfigured?.() ?? false,
         getAISetupIssue: () => plugin.getAISetupIssue?.() ?? null,
@@ -1815,8 +1815,6 @@ describe('Memory governance plugin bootstrap', () => {
         plugin.currentLocalMemoryAutoAcceptPaused = null;
         plugin.reviewQueueStore = null;
         plugin.memoryGovernanceStore = null;
-        plugin.settingsSaveTail = null;
-        plugin.settingsChangeListeners = new Set();
         plugin.unloading = false;
         plugin.manifest = { id: 'personal-assistant' };
         plugin.quickCaptureIntegration = { reset: jest.fn() };
@@ -2011,8 +2009,6 @@ describe('Memory governance plugin bootstrap', () => {
             persistedText = JSON.stringify(next);
         });
         plugin.log = jest.fn();
-        plugin.settingsSaveTail = null;
-        plugin.settingsChangeListeners = new Set();
         plugin.unloading = false;
         return {
             plugin,
@@ -2367,8 +2363,6 @@ describe('Memory governance plugin bootstrap', () => {
         plugin.loadData = jest.fn(async () => JSON.parse(JSON.stringify(persisted)));
         plugin.saveData = jest.fn(async (next: unknown) => { persisted = JSON.parse(JSON.stringify(next)); });
         plugin.log = jest.fn();
-        plugin.settingsSaveTail = null;
-        plugin.settingsChangeListeners = new Set();
         plugin.unloading = false;
 
         await plugin.loadSettings();
@@ -7680,7 +7674,6 @@ describe('Retrieval optimization policy snapshot lifecycle', () => {
         const plugin = createPolicyHarness();
         plugin.settings.focusMode = true;
         plugin.unloading = false;
-        plugin.settingsSaveTail = null;
         plugin.legacyMemoryCompatibilityBarrier = null;
         let persisted: Record<string, unknown> | undefined;
         plugin.saveData = jest.fn(async (payload: Record<string, unknown>) => {
@@ -9830,7 +9823,6 @@ describe('Pagelet Memory auto-confirm pipeline', () => {
         plugin.reviewQueueStore = null;
         plugin.memoryGovernanceStore = null;
         plugin.savedInsightStore = null;
-        plugin.settingsSaveTail = null;
         plugin.saveData = jest.fn(async () => undefined);
         plugin.saveSettings = jest.fn(async () => undefined);
         plugin.log = jest.fn();

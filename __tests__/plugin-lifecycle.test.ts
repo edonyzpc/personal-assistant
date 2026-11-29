@@ -195,7 +195,6 @@ describe("B-135 learning preferences migration", () => {
     const base = { aiProvider: "openai", statisticsVaultId: "learning-test" };
     type LearningInternals = SettingsNotificationOwner & {
         migrateSettings(): Promise<void>;
-        pendingLearningPreferencesMigration: boolean;
         canRunMemoryExtractionRuntime(): boolean;
     };
 
@@ -206,10 +205,9 @@ describe("B-135 learning preferences migration", () => {
         } });
         const state = plugin as unknown as LearningInternals;
         await plugin.loadSettings();
-        expect(state.pendingLearningPreferencesMigration).toBe(true);
+        expect(readPersisted()?.learningPreferences).toBeUndefined();
         expect(state.canRunMemoryExtractionRuntime()).toBe(true);
         await state.migrateSettings();
-        expect(state.pendingLearningPreferencesMigration).toBe(false);
         expect(readPersisted()).toMatchObject({ memoryExtractionEnabled: true,
             memoryExtractionConsent: { state: "unconfirmed", version: 1 },
             memoryExtractionIncludeVaultInsights: false,
@@ -249,10 +247,13 @@ describe("B-135 learning preferences migration", () => {
         const state = plugin as unknown as LearningInternals;
         adapter.process.mockRejectedValueOnce(new Error("disk unavailable"));
         await expect(state.migrateSettings()).rejects.toThrow("disk unavailable");
-        expect(state.pendingLearningPreferencesMigration).toBe(true);
         expect(readPersisted()?.learningPreferences).toBeUndefined();
         await state.migrateSettings();
-        expect(state.pendingLearningPreferencesMigration).toBe(false);
+        expect(readPersisted()?.learningPreferences).toEqual({
+            version: 1,
+            memoryExtraction: "default",
+            habitLearning: "default",
+        });
         adapter.process.mockRejectedValueOnce(new Error("disk unavailable"));
         await expect(plugin.saveSettingsPermissions({ memoryExtractionEnabled: false,
             retrievalHabitProfile: { enabled: false } })).rejects.toThrow("disk unavailable");
@@ -372,7 +373,6 @@ describe("B-106 settings lifecycle", () => {
     type Internals = SettingsNotificationOwner & {
         migrateSettings(): Promise<void>;
         saveSettingsData(snapshot?: unknown): Promise<void>;
-        pendingSimpleSettingsCanonicalization: boolean;
         deepDiscoverIntegration: {
             scheduler: { setAutomaticEnabled: jest.Mock };
             captureAnchorSnapshot(): Promise<unknown>;
@@ -396,11 +396,15 @@ describe("B-106 settings lifecycle", () => {
         const { plugin, readPersisted, secretStorage } = createPluginHarness({ initialData: raw });
         const state = plugin as unknown as Internals;
         await plugin.loadSettings();
-        expect(state.pendingSimpleSettingsCanonicalization).toBe(true);
+        expect(readPersisted()).toMatchObject({
+            memoryAutoCheckBeforeChat: false,
+            skillContextEnabled: false,
+            enabledSkillIds: [],
+            operationsAgentEnabled: false,
+        });
         expect(hasDeprecatedSimpleSettingsFields(plugin.settings)).toBe(false);
         expect(plugin.settings.pagelet.backgroundDiscoveryEnabled).toBe(true);
         await state.migrateSettings();
-        expect(state.pendingSimpleSettingsCanonicalization).toBe(false);
         expect(hasDeprecatedSimpleSettingsFields(readPersisted())).toBe(false);
         for (const key of ["memoryGovernance", "reviewQueue", "confirmedMemoryCount", "memoryAutoAcceptPaused"] as const) {
             expect(readPersisted()?.[key]).toEqual(raw[key]);
@@ -423,13 +427,11 @@ describe("B-106 settings lifecycle", () => {
 
         await plugin.loadSettings();
 
-        expect(state.pendingSimpleSettingsCanonicalization).toBe(true);
         expect(plugin.settings).not.toHaveProperty("operationsAgentEnabled");
         expect(readPersisted()).toHaveProperty("operationsAgentEnabled", value);
 
         await state.migrateSettings();
 
-        expect(state.pendingSimpleSettingsCanonicalization).toBe(false);
         expect(readPersisted()).not.toHaveProperty("operationsAgentEnabled");
         await state.saveSettingsData({ ...plugin.settings, operationsAgentEnabled: !value });
         expect(readPersisted()).not.toHaveProperty("operationsAgentEnabled");
@@ -445,11 +447,12 @@ describe("B-106 settings lifecycle", () => {
         } });
         const state = plugin as unknown as Internals;
         await plugin.loadSettings();
+        expect(readPersisted()).toHaveProperty("operationsAgentEnabled", false);
         adapter.process.mockRejectedValueOnce(new Error("disk unavailable"));
         await expect(state.migrateSettings()).rejects.toThrow("disk unavailable");
-        expect(state.pendingSimpleSettingsCanonicalization).toBe(true);
+        expect(readPersisted()).toHaveProperty("operationsAgentEnabled", false);
         await state.migrateSettings();
-        expect(state.pendingSimpleSettingsCanonicalization).toBe(false);
+        expect(readPersisted()).not.toHaveProperty("operationsAgentEnabled");
         expect(hasDeprecatedSimpleSettingsFields(readPersisted())).toBe(false);
     });
 
@@ -601,7 +604,7 @@ describe("B-106 settings lifecycle", () => {
 describe('B-106 feature and permission Plugin integration', () => {
     type State = SettingsNotificationOwner & {
         unloading: boolean;
-        settingsSaveTail: Promise<void> | null;
+        enqueueSettingsWrite<T>(operation: () => Promise<T>): Promise<T>;
         aiProviderConfigurationRevision: number;
         aiTokenRevision: number;
         aiProviderCredentialTransitionCount: number;
@@ -685,7 +688,7 @@ describe('B-106 feature and permission Plugin integration', () => {
         const queued = deferred();
         const entered = deferred();
         const writing = deferred();
-        state.settingsSaveTail = queued.promise;
+        const queuedWrite = state.enqueueSettingsWrite(() => queued.promise);
         const process = adapter.process.getMockImplementation()!;
         adapter.process.mockImplementationOnce(async (...args: unknown[]) => {
             entered.resolve();
@@ -698,6 +701,7 @@ describe('B-106 feature and permission Plugin integration', () => {
         plugin.settings.retrievalHabitProfile.state = { aggregates: [], clearedAt: '2026-09-08T01:00:00.000Z' };
         plugin.settings.quickCapture.inboxPath = 'custom/inbox.md';
         queued.resolve();
+        await queuedWrite;
         await entered.promise;
         expect(plugin.settings.webSearchEnabled).toBe(false);
         expect(plugin.settings.retrievalHabitProfile.enabled).toBe(false);
@@ -716,13 +720,14 @@ describe('B-106 feature and permission Plugin integration', () => {
     it('does not publish failed permission saves and keeps the requested patch independent of caller edits', async () => {
         const { plugin, state, adapter } = await fixture();
         const queued = deferred();
-        state.settingsSaveTail = queued.promise;
+        const queuedWrite = state.enqueueSettingsWrite(() => queued.promise);
         const requested = { webSearchEnabled: true, retrievalHabitProfile: { enabled: true } };
         const saving = plugin.saveSettingsPermissions(requested);
         requested.retrievalHabitProfile.enabled = false;
         adapter.process.mockRejectedValueOnce(new Error('disk unavailable'));
         const rejected = expect(saving).rejects.toThrow('disk unavailable');
         queued.resolve();
+        await queuedWrite;
         await rejected;
         expect(plugin.settings.webSearchEnabled).toBe(false);
         expect(plugin.settings.retrievalHabitProfile.enabled).toBe(false);
@@ -740,13 +745,14 @@ describe('B-106 feature and permission Plugin integration', () => {
         const queued = deferred();
         const entered = deferred();
         const writing = deferred();
-        state.settingsSaveTail = queued.promise;
+        const queuedWrite = state.enqueueSettingsWrite(() => queued.promise);
         const process = adapter.process.getMockImplementation()!;
         adapter.process.mockImplementationOnce(async (...args: unknown[]) => { entered.resolve(); await writing.promise; return process(...args); });
         const previous = plugin.settings.dataBoundary.generatedNotePolicy;
         const saving = plugin.saveSettingsPermissions({ dataBoundary: { generatedNotePolicy: 'include-generated' } });
         plugin.settings.dataBoundary.excludedFolders = ['private'];
         queued.resolve();
+        await queuedWrite;
         await entered.promise;
         expect(plugin.settings.dataBoundary.generatedNotePolicy).toBe(previous);
         plugin.settings.dataBoundary.excludedTags = ['confidential'];
@@ -789,7 +795,7 @@ describe('B-106 feature and permission Plugin integration', () => {
         const queued = deferred();
         const retryEntered = deferred();
         const retryWriting = deferred();
-        state.settingsSaveTail = queued.promise;
+        const queuedWrite = state.enqueueSettingsWrite(() => queued.promise);
         const process = adapter.process.getMockImplementation()!;
         adapter.process.mockImplementationOnce(async (...args: unknown[]) => {
             retryEntered.resolve(); await retryWriting.promise; return process(...args);
@@ -801,6 +807,7 @@ describe('B-106 feature and permission Plugin integration', () => {
         const disclosure = plugin.settings.dataBoundary.providerDisclosureReasons.slice(0, 1);
         plugin.settings.dataBoundary.providerDisclosureReasons = disclosure;
         queued.resolve();
+        await queuedWrite;
         await retryEntered.promise;
         expect(readScopes()).toEqual(scopePatch(['private']));
         plugin.settings.pagelet.petVisible = !plugin.settings.pagelet.petVisible;
@@ -892,7 +899,7 @@ describe('B-106 feature and permission Plugin integration', () => {
     it('rejects newly queued feature and permission writes during unload', async () => {
         const { plugin, state, adapter } = await fixture();
         const queued = deferred();
-        state.settingsSaveTail = queued.promise;
+        const queuedWrite = state.enqueueSettingsWrite(() => queued.promise);
         const saves = [
             plugin.saveSettingsPermissions({ webSearchEnabled: true }),
             plugin.setStatisticsSyncEnabled(true),
@@ -904,6 +911,7 @@ describe('B-106 feature and permission Plugin integration', () => {
         state.unloading = true;
         const writesBeforeRelease = adapter.process.mock.calls.length;
         queued.resolve();
+        await queuedWrite;
         await rejected;
         expect(adapter.process).toHaveBeenCalledTimes(writesBeforeRelease);
         expect(state.settingsPersistence.notifySettingsChanged).not.toHaveBeenCalled();
@@ -2977,7 +2985,6 @@ describe("inline AI setup coordinator", () => {
         const { plugin } = harness;
         await plugin.loadSettings();
         (plugin as unknown as { legacyMemoryCompatibilityBarrier: null }).legacyMemoryCompatibilityBarrier = null;
-        (plugin as unknown as { settingsMigrationBaselineFingerprint: null }).settingsMigrationBaselineFingerprint = null;
         let saveAttempt = 0;
         plugin.saveData = jest.fn(async (next: unknown) => {
             harness.writePersisted(next as Record<string, unknown>);
