@@ -60,6 +60,22 @@ Governance contract: [GOV-009 架构收敛与依赖约束](../../governance/gov-
 
 **需产品或架构决定才可改变的范围。** [命令职责契约](../../../architecture/pa-agent-architecture-plan.md#roles-and-ownership)留有移除 Host 的讨论，现有所有权仍有效。[B-189 行为契约](../../../product/specs/pa-bounded-code-cleanup-product-spec.md)保留模拟权益；启用真实授权服务会改变当前能力。修改历史库名或同步范围涉及设备已有数据，须先提出兼容与回退方案。以上问题均不阻挡不改变其语义的工程迁移。
 
+### 全库重复实现盘点
+
+以 TypeScript AST 中完整函数体的有序 token 做跨文件比对，保留运算符、标识符和字面值，再人工检查调用者与数据语义。起点含 559 个源码文件的 17,952 个函数体和 66 个 JS/TS 工具脚本的 2,672 个函数体。以 40 tokens 为人工逐组核对下限，基线分别发现 33 组与 6 组。部分迁移后的独立复扫得到 27 组与 5 组。缩短到 20 tokens 则有 70 组源码、17 组工具和 1 组跨两者匹配。重命名、部分重叠、Shell/YAML、生成物和跨进程协议还需要结合调用图与专门检查。
+
+| 复扫后 32 组的处置 | 涉及规则与依据 |
+| --- | --- |
+| 4 组算法和数据规则 | 图快照与 PageRank 的可中断稳定归并排序；Chat 模型历史与持久化历史的 trace 子对象复制；治理迁移、回滚与最终确认的旧格式投影指纹；准入和治理对同一 claim 旧 Undo 的失效。rollback 中另有一份指纹，仅变量名不同，经人工确认属于同一持久契约。 |
+| 3 组治理复制 | 两个治理协调器复制来源数组的外层与内层各计一组，另有 admission 和治理协调器复制同种 claim。明确挑选可公开字段的投影仍由其域负责。 |
+| 7 组较小的同域操作 | Pagelet Panel/Tab 展开状态恢复、Review 写入的目录创建、Ghost UTF-8 文本摘要、Stats 的安全读/列/JSON 解析与同步状态快照。核对调用时点、错误路径、截断与不同的生命周期。 |
+| 3 组设备存储身份 | 可选 adapter 路径、共享 FNV 计算、旧库名的四段原始输入。Stats 的三段输入、Profile 的 DJB2 和 Pagelet 的路径空白有真实旧数据约束。 |
+| 3 组各自拥有资源 | Graph checkpoint 捕获各自预算/epoch；Bubble/Panel 释放各自的卸载定时器；Profile/VSS 的 IDB timeout 关闭各自正在打开的库。共享控制器会跨越资源所有权。 |
+| 7 组局部相似 | Note/Snippet 的宿主 stat、Memory/VSS 错误码、AI/Plugin Notice 样式、Share Card 转义位置、Chat/Pagelet 的 Memory 文档诊断、两个消息目录插值及 XML 属性转义。当前相同局部转换没有共同领域事务；对应模块变更时重查。 |
+| 5 组独立工件 | 独立 retrieval runner/verifier 的 canonical JSON、desktop/iOS 校验的 case ID 集合，及研究脚本里的 SQLite 版本、去重断言、探针摘要。独立验证或独立运行环境需保留自身边界。 |
+
+另按声明与生产入口核对 AI 连接用途、发布路径清单、工具回执身份以及嵌入资源。它们不一定构成同一完整函数体，故上表不包含这些迁移。静态循环、普通 lint 的纸纹解析栈溢出和原有文档的存储归属漂移分别由依赖图、原始命令与历史源码验证。
+
 ## Validation Log
 
 | 日期 | 检查 | 结果与适用范围 |
@@ -69,9 +85,11 @@ Governance contract: [GOV-009 架构收敛与依赖约束](../../governance/gov-
 | 2026-11-29 | 基线 `npm run check:third-party-notices` | 44 个运行时包、19 个打包资源。此结果只证明迁移前的清单通过检查，产物一致性和独立负例仍需验证。 |
 | 2026-11-29 | GLM 上下文迁移自查 | 限定材料的 worker 提交源码 diff，完整树检查由主控承接。 |
 | 2026-11-29 | `cda2d139` 上下文迁移 | 迁移前后均为 4 suites / 134 tests；迁移后 B-157 真实 bundle 55 项通过。独立 reviewer 确认函数体、取消检查点和全部消费者，迁移后同步环数为零。 |
-
 | 2026-11-29 | Agent 预检、Chat 历史和 Profile 三个独立切片 | 原接口 5 suites / 213 tests 通过，迁移后含来源准入与损坏观察证据共 7 suites / 235 tests 通过。独立复审逐项核对活体凭证、证据版本与来源、嵌套数组隔离。提交 `14589953`、`434413ed`、`76f79bf8`。 |
 | 2026-11-29 | Pagelet、Stats、Ghost | 迁移前后相同 4 suites / 191 tests 通过，另外实测混合 CRLF / CR / LF 行起点为 0、3、5、7。独立审查确认 Pagelet 遗留一个无用类型导入，纳入修订。 |
+
+| 2026-11-29 | 工具链与设置 | release 包装路径共用通过 5 suites / 143 tests；用途绑定通过 5 suites / 84 tests。notices 对实际 44 个包、19 个资源重新生成得到同一字节序列，嵌套、提升、循环和缺项 fixture 验算通过。提交 `817c5fbd`、`28ae9d40`、`a9cdb2f9`。 |
+| 2026-11-29 | 第二轮重构前基线 | 9 suites / 245 tests 通过，覆盖图排序、Memory 治理的回滚/迁移/最终确认/Undo、Chat 模型与持久化历史。独立检查在首版路径归一中复现两类 adapter getter 的异常传播漂移，已退回修复。 |
 
 ## Closeout Readiness
 

@@ -56,6 +56,12 @@ flowchart TD
 | 改书写统计或跨设备汇总 | 编辑器采集交给统计管理器，`StatsRepository` 隔离设备本地统计、可选同步快照和旧数据导入。默认本机 IndexedDB 与主动启用后的按日 JSONL 有不同的生命周期；统计视图消费仓库结果。[编辑采集](../../src/stats/editor-plugin.ts) · [统计管理器](../../src/stats/stats-manager.ts) · [仓库](../../src/stats/stats-repository.ts) · [统计契约](statistics-v3-plan.md) |
 | 改设置、样式、多语言或宿主交互 | `PluginManagerSettings`、默认值和加载归一化位于 settings；`SettingsPersistence` 实施持久化与旧数据迁移。页面草稿和视图级 Zustand store 保管交互状态，宿主原生 Markdown bridge 管正文节点。PA 样式由 Tailwind 从 `src/custom.pcss` 生成。宿主语言检测共用，插件与 Pagelet 有各自消息目录。Callout 和局部图谱分别通过功能接线调用宿主。[设置](../../src/settings.ts) · [持久化](../../src/plugin/settings-persistence.ts) · [UI 生命周期](pa-ui-state-rendering.md) · [样式源](../../src/custom.pcss) · [语言检测](../../src/locales/language.ts) · [插件消息](../../src/locales/plugin/index.ts) · [Pagelet 消息](../../src/locales/pagelet/index.ts) · [Callout](../../src/plugin/callout-integration.ts) · [局部图谱](../../src/plugin/local-graph-integration.ts) |
 
+## 查询模块的实际依赖
+
+运行 `npm run check:architecture` 可检查所有 `src` 源码入口。发现仓内同步 ESM 导入或重导出构成闭环时，命令打印完整环路并以非零状态退出。`npm run --silent check:architecture -- --json` 输出每个模块的导入、类别与最终路径，便于从维护目标反查调用者。`npm run lint` 会执行同一约束。构建器擦除的类型引用、延迟加载与单独启动的 Worker/guest 有各自生命周期。运行时的事件注册与注入身份仍需查装配及领域契约。[依赖检查](../../scripts/check-module-dependencies.mjs) · [构建入口](../../esbuild.config.mjs)
+
+**分派并行修改。** 改模型历史或预算先从上下文管理器进入；改持久化投影从 Chat 历史层进入；组装这些服务的文件只在改变宿主接线时修改。图快照持有其预算和图版本，PageRank 持有求解状态。SQLite worker 是经源码嵌入启动的独立程序，统计其普通入边不能判断是否可删除。私有宿主字段也可能由生命周期测试制造延迟和失败，删除桥接时须保留这些可观察场景。[上下文](../../src/ai-services/context/PaAgentContextManager.ts) · [历史](../../src/chat/chat-history-store.ts) · [图快照](../../src/graph/graph-boundary-snapshot.ts) · [PageRank](../../src/graph/personalized-pagerank.ts) · [SQLite Worker](../../src/vss/sqlite-worker.ts)
+
 ## 判断哪些实现需要分别保留
 
 - **相同数据库技术，不同数据寿命。** Chat 的会话历史、Memory 治理的确认记录、VSS 的索引准备标记、Statistics 的设备统计和 Agent Debug 的限期记录各有 schema、删除条件和恢复含义。调整共享的 IndexedDB 基础操作时，逐个核对库名派生、事务完成点和错误契约。[Chat 历史](../../src/chat/chat-history-store.ts) · [治理库](../../src/pa/memory-governance-persistence.ts) · [VSS 状态库](../../src/vss/local-state-store.ts) · [统计本地库](../../src/stats/stats-local-store.ts) · [调试库](../../src/agent-debug/store.ts)
