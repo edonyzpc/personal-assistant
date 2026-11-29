@@ -22,13 +22,11 @@ import { obsidianFetch, type ProviderRequestScope } from "./obsidian-fetch";
 import { clearPlatformTimeout, setPlatformTimeout, type PlatformTimeoutHandle } from "../platform-dom";
 import { normalizeSourceRecord } from "./source-store";
 import {
-    deepEqualJson,
+    buildPrepareRepairInfo,
     readFirstPositiveNumber,
     readFirstString,
-    summarizeRawInput,
     toInputRecord,
 } from "./chat-tool-prepare-helpers";
-import type { PrepareCapabilityArgumentsRepair } from "./capability-types";
 
 export const BUILTIN_WEB_SEARCH_PROVIDER_ID = "builtin-web-search";
 export const BUILTIN_WEB_SEARCH_TOOL_NAME = "webSearch";
@@ -248,7 +246,7 @@ export class BuiltinWebSearchProvider implements CapabilityProvider {
                         error: new Error("webSearch input.query must be a non-empty string."),
                     };
                 }
-                const repaired = buildWebSearchRepairInfo(raw, prepared);
+                const repaired = buildPrepareRepairInfo(raw, prepared);
                 return repaired ? { ok: true, input: prepared, repaired } : { ok: true, input: prepared };
             },
             execute: (input, context) => this.executeSearch(input, context),
@@ -783,22 +781,6 @@ const WEB_SEARCH_LIMIT_ALIASES = [
     "topK",
     "top_k",
 ] as const;
-
-/**
- * SPEC-TCR-04 fail-loud variant of the old `normalizeWebSearchInput` in pa-agent-host-tools.ts.
- * Alias mapping only — no userInput fallback. Empty args → return raw → parseWebSearchInput
- * fails → prepareAndValidate returns ok:false → executor emits schema_invalid.
- */
-function buildWebSearchRepairInfo(raw: unknown, prepared: unknown): PrepareCapabilityArgumentsRepair | undefined {
-    if (deepEqualJson(raw, prepared)) return undefined;
-    const rawRecord = toInputRecord(raw);
-    const originalKeys = rawRecord ? Object.keys(rawRecord).join(",") : typeof raw;
-    return {
-        originalKeys,
-        originalInputSummary: summarizeRawInput(raw),
-        reason: "alias mapping or normalization applied",
-    };
-}
 
 function prepareWebSearchArguments(raw: unknown): unknown {
     if (typeof raw === "string") {

@@ -234,26 +234,7 @@ export interface CreateImageHostBinding {
     resolveRequestLineage?(input: CreateImageToolInput, agentRequestLineage: InputLineage | undefined): InputLineage | undefined;
 }
 
-/**
- * Phase 4 preflight metadata for capability prepareAndValidate.
- * Mirrors `PrepareCapabilityArgumentsRepair` in capability-types.ts so the same
- * audit shape flows through ChatToolCapability bridge into Capability layer.
- */
-export interface PrepareAndValidateRepair {
-    originalKeys: string;
-    originalInputSummary: string;
-    reason: string;
-}
-
-/**
- * Result of registry.prepareAndValidate — used by PA executor to validate
- * tool input BEFORE registry.execute. Failure → schema_invalid outcome.
- * On success, `repaired` is populated when prepareArguments mutated the input
- * (Phase 4 preflight metadata for audit / Phase B alias-usage analytics).
- */
-export type PrepareAndValidateResult =
-    | { ok: true; input: unknown; repaired?: PrepareAndValidateRepair }
-    | { ok: false; error: Error };
+export type { PrepareCapabilityArgumentsRepair as PrepareAndValidateRepair, PrepareCapabilityArgumentsResult as PrepareAndValidateResult } from './capability-types';
 
 export interface SearchMemoryInput {
     query: string;

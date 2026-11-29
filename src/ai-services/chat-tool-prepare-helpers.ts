@@ -10,6 +10,8 @@
  * helpers previously in pa-agent-host-tools.ts:263-295.
  */
 
+import type { PrepareCapabilityArgumentsRepair } from "./capability-types";
+
 /**
  * Walk a list of candidate keys, returning the first trimmed non-empty string.
  * Recurses one level into a nested `value.input` field when no top-level match
@@ -109,6 +111,25 @@ export function summarizeRawInput(raw: unknown, maxChars = 200): string {
     }
     if (serialized.length <= maxChars) return serialized;
     return `${serialized.slice(0, maxChars - 3)}...`;
+}
+
+/**
+ * Build audit metadata when a tool's prepareArguments changed its JSON-like input.
+ * The capability layer owns the field contract; this type-only import keeps the
+ * runtime helper free of capability-layer dependencies.
+ */
+export function buildPrepareRepairInfo(
+    raw: unknown,
+    prepared: unknown,
+): PrepareCapabilityArgumentsRepair | undefined {
+    if (deepEqualJson(raw, prepared)) return undefined;
+    const rawRecord = toInputRecord(raw);
+    const originalKeys = rawRecord ? Object.keys(rawRecord).join(",") : typeof raw;
+    return {
+        originalKeys,
+        originalInputSummary: summarizeRawInput(raw),
+        reason: "alias mapping or normalization applied",
+    };
 }
 
 /** Heuristic used by Memory extraction request classification. */

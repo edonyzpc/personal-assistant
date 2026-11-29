@@ -1,12 +1,10 @@
 /**
- * V1A policy assertion + output-budget enforcement + Phase 4 preflight metadata
- * builder + tool-error sanitizers.
+ * V1A policy assertion + output-budget enforcement + tool-error sanitizers.
  *
  * Originally hosted the `ToolRegistry` class; SPEC-A5 collapsed that class away
  * — the canonical replacement is `CapabilityRegistry` (kind: "tool" capabilities
  * built via `createChatToolCapability`). The helpers below are still used by
- * `capability-adapter.ts` (validateInput parity, output budget enforcement,
- * prepareArguments repair detection).
+ * `capability-adapter.ts` (validateInput parity and output budget enforcement).
  *
  * Module C in the chat-tools split (docs/archive/sdd-chat-tools-split.md). Depends on Module
  * A (types), Module B (constants), Module E (createToolFailureResult, truncate),
@@ -19,7 +17,6 @@ import type {
     ChatToolResult,
     InspectObsidianNoteOutput,
     ObsidianOperationsV1AToolName,
-    PrepareAndValidateRepair,
     ReadCanvasSummaryOutput,
     VaultSnippetSearchOutput,
     VaultTagsOutput,
@@ -33,11 +30,8 @@ import {
 import { TOOL_VALIDATION_INPUT_SUMMARY_CHARS } from "./chat-tool-constants";
 import { truncate } from "./chat-tool-execution-helpers";
 import { errorMessage } from "./agent-utils";
-import {
-    deepEqualJson,
-    summarizeRawInput,
-    toInputRecord,
-} from "./chat-tool-prepare-helpers";
+
+export { buildPrepareRepairInfo } from './chat-tool-prepare-helpers';
 
 export function assertObsidianOperationsV1AToolPolicy<Input, Output>(
     definition: ChatToolDefinition<Input, Output>,
@@ -269,23 +263,6 @@ function createMinimalBudgetedV1AContent(tool: ObsidianOperationsV1AToolName, co
         truncated: true,
         omittedCount,
     } satisfies VaultTagsOutput;
-}
-
-/**
- * Phase 4 preflight metadata detector. Returns repair info if prepareArguments
- * mutated raw input (deepEqual compare), else undefined. The reason field is
- * intentionally generic in path B — Phase B analytics use originalKeys to identify
- * which alias keys triggered, not a per-tool reason string.
- */
-export function buildPrepareRepairInfo(raw: unknown, prepared: unknown): PrepareAndValidateRepair | undefined {
-    if (deepEqualJson(raw, prepared)) return undefined;
-    const rawRecord = toInputRecord(raw);
-    const originalKeys = rawRecord ? Object.keys(rawRecord).join(",") : typeof raw;
-    return {
-        originalKeys,
-        originalInputSummary: summarizeRawInput(raw),
-        reason: "alias mapping or normalization applied",
-    };
 }
 
 export function sanitizeToolErrorMessage(error: unknown, fallback: string): string {

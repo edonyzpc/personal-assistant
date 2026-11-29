@@ -23,11 +23,11 @@ import type {
 } from "./chat-tools";
 import {
     assertObsidianOperationsV1AToolPolicy,
-    buildPrepareRepairInfo,
     enforceToolOutputBudget,
     sanitizeToolErrorMessage,
     summarizeInvalidToolInput,
 } from "./chat-tool-registry";
+import { buildPrepareRepairInfo } from "./chat-tool-prepare-helpers";
 import { ChatToolFailureError, createToolFailureResult } from "./chat-tool-execution-helpers";
 import { createAbortError, isAbortError, throwIfAborted } from "./chat-utils";
 import { getErrorType } from "./agent-utils";
