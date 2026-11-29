@@ -51,6 +51,19 @@ export const loadTarget = async () => import("./dynamic-target");
         expect(delayedEdge?.external).not.toBe(true);
         expect(cycleAImports.some((edge) => edge.path === "src/shared.ts")).toBe(false);
     });
+
+    it("detects a top-level CommonJS require cycle", () => {
+        const root = createCommonJsCycleFixture();
+
+        const result = runScript(root);
+        const report = JSON.parse(result.stdout) as ScriptReport;
+
+        expect(result.status).toBe(1);
+        expect([
+            ["src/cjs-a.cjs", "src/cjs-b.cjs", "src/cjs-a.cjs"],
+            ["src/cjs-b.cjs", "src/cjs-a.cjs", "src/cjs-b.cjs"],
+        ]).toContainEqual(report.cycle);
+    });
 });
 
 type ModuleImport = {
@@ -86,6 +99,29 @@ export const target = \`target:\${getB()}\`;
 `,
         "shared.ts": "export type Shared = string;\n",
         "main.ts": 'export const main = "main";\n',
+    };
+    for (const [name, source] of Object.entries(files)) {
+        writeFileSync(join(sourceDir, name), source, "utf8");
+    }
+
+    return root;
+}
+
+function createCommonJsCycleFixture() {
+    const root = mkdtempSync(join(tmpdir(), "pa-module-dependencies-"));
+    const sourceDir = join(root, "src");
+    mkdirSync(sourceDir);
+    temporaryRoots.push(root);
+
+    const files = {
+        "cjs-a.cjs": `const { getB } = require("./cjs-b.cjs");
+
+exports.getA = () => \`a:\${getB()}\`;
+`,
+        "cjs-b.cjs": `const { getA } = require("./cjs-a.cjs");
+
+exports.getB = () => \`b:\${getA()}\`;
+`,
     };
     for (const [name, source] of Object.entries(files)) {
         writeFileSync(join(sourceDir, name), source, "utf8");

@@ -4,6 +4,7 @@ import { build } from "esbuild";
 
 const sourceRoot = "src";
 const jsonMode = process.argv.includes("--json");
+const staticImportKinds = new Set(["import-statement", "require-call"]);
 
 const sourceFiles = readdirSync(sourceRoot, {
     recursive: true,
@@ -81,7 +82,7 @@ function findCycle(graph) {
         for (const imported of graph.get(modulePath) ?? []) {
             if (
                 imported.external ||
-                imported.kind !== "import-statement" ||
+                !staticImportKinds.has(imported.kind) ||
                 !graph.has(imported.path)
             ) {
                 continue;
