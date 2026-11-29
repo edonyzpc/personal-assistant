@@ -17,7 +17,11 @@ import {
     type ConfirmedMemoryRecord,
 } from "./memory-governance-store";
 import {
+    cloneGovernedMemoryClaim,
+    cloneMemoryPartition,
+    clonePersistedMemoryProvenanceList,
     createEmptyDeviceMemoryGovernanceStateV1,
+    invalidatePriorUndoSnapshots,
     normalizeDeviceMemoryGovernanceStateV1,
     type DeviceMemoryQueueItem,
     type DeviceMemoryGovernanceStateV1,
@@ -296,7 +300,7 @@ export class MemoryGovernanceCoordinator {
                         id: revisionId,
                         claimId: claim.id,
                         summary,
-                        provenance: cloneProvenance(previousRevision.provenance),
+                        provenance: clonePersistedMemoryProvenanceList(previousRevision.provenance),
                         authority: "user_correction",
                         supersedesRevisionId: previousRevision.id,
                         createdAt: occurredAt,
@@ -501,8 +505,8 @@ export class MemoryGovernanceCoordinator {
                     this.assertGovernableClaim(claim, previousRevision);
                     if (previousRevision.writingStyle) throw new CoordinatorError("writing_style_scope_is_typed");
                     const nextPartition = input.partition
-                        ? clonePartition(input.partition)
-                        : clonePartition(claim.partition);
+                        ? cloneMemoryPartition(input.partition)
+                        : cloneMemoryPartition(claim.partition);
                     this.assertScopeTransitionAllowed(
                         claim,
                         previousRevision,
@@ -532,13 +536,13 @@ export class MemoryGovernanceCoordinator {
                         id: revisionId,
                         claimId: claim.id,
                         summary: previousRevision.summary,
-                        provenance: cloneProvenance(previousRevision.provenance),
+                        provenance: clonePersistedMemoryProvenanceList(previousRevision.provenance),
                         authority: "user_correction",
                         supersedesRevisionId: previousRevision.id,
                         createdAt: occurredAt,
                     };
                     draft.revisions.push(revision);
-                    const previousPartition = clonePartition(claim.partition);
+                    const previousPartition = cloneMemoryPartition(claim.partition);
                     claim.partition = nextPartition;
                     claim.applicability = cloneScope(input.applicability);
                     claim.effect = nextPartition.kind === "device_collaboration"
@@ -662,7 +666,7 @@ export class MemoryGovernanceCoordinator {
                     }
 
                     const claimIndex = draft.claims.findIndex((candidate) => candidate.id === claim.id);
-                    draft.claims[claimIndex] = cloneClaim(snapshot.claim);
+                    draft.claims[claimIndex] = cloneGovernedMemoryClaim(snapshot.claim);
                     replaceClaimRevisions(draft, claim.id, snapshot.revisions);
                     replaceClaimLinks(draft, claim.id, snapshot.projectionLinks);
                     draft.pendingOperations = draft.pendingOperations.filter(
@@ -762,7 +766,7 @@ export class MemoryGovernanceCoordinator {
             if (exists) continue;
             draft.suppressionMarkers.push({
                 id: this.idFactory(),
-                partition: clonePartition(claim.partition),
+                partition: cloneMemoryPartition(claim.partition),
                 sourceFingerprintId: pair.sourceFingerprintId,
                 ruleFingerprint: pair.ruleFingerprint,
                 reason: "rejected",
@@ -1019,7 +1023,7 @@ export class MemoryGovernanceCoordinator {
                         const markerId = this.idFactory();
                         draft.suppressionMarkers.push({
                             id: markerId,
-                            partition: clonePartition(claim.partition),
+                            partition: cloneMemoryPartition(claim.partition),
                             sourceFingerprintId: fingerprint.sourceFingerprintId,
                             ruleFingerprint: fingerprint.ruleFingerprint,
                             reason: "forgotten",
@@ -1069,7 +1073,7 @@ export class MemoryGovernanceCoordinator {
                         id: operationId,
                         kind: "forget",
                         claimId: claim.id,
-                        partition: clonePartition(claim.partition),
+                        partition: cloneMemoryPartition(claim.partition),
                         suppressionMarkerIds,
                         targets,
                         phase: "blocked",
@@ -1176,7 +1180,7 @@ export class MemoryGovernanceCoordinator {
                         "forget_debug_cleanup",
                         () => this.projectionCleanupPort!.cleanupDebugCopies!({
                             claimId: operation.claimId,
-                            partition: clonePartition(operation.partition),
+                            partition: cloneMemoryPartition(operation.partition),
                         }),
                         this.externalOperationTimeoutMs,
                     );
@@ -1687,8 +1691,8 @@ export class MemoryGovernanceCoordinator {
             id: snapshotId,
             claimId: claim.id,
             eventId,
-            partition: clonePartition(claim.partition),
-            claim: cloneClaim(claim),
+            partition: cloneMemoryPartition(claim.partition),
+            claim: cloneGovernedMemoryClaim(claim),
             revisions: draft.revisions
                 .filter((revision) => revision.claimId === claim.id)
                 .map(cloneRevision),
@@ -1800,7 +1804,7 @@ export class MemoryGovernanceCoordinator {
         draft.migrationDeltas.push({
             sequence,
             migrationRunId: migration.migrationRunId,
-            partition: clonePartition(item.partition),
+            partition: cloneMemoryPartition(item.partition),
             committedAt: occurredAt,
             kind: "queue_removed",
             entityId: item.id,
@@ -2073,32 +2077,10 @@ function failure<T = never>(
     return { ok: false, reason, ...(pending ? { pending: true } : {}) };
 }
 
-function clonePartition(partition: MemoryPartitionKey): MemoryPartitionKey {
-    return partition.kind === "vault"
-        ? { kind: "vault", key: partition.key }
-        : { kind: "device_collaboration", key: "device" };
-}
-
-function cloneClaim(claim: GovernedMemoryClaim): GovernedMemoryClaim {
-    return {
-        ...claim,
-        partition: clonePartition(claim.partition),
-        applicability: cloneScope(claim.applicability),
-        ...(claim.legacyCompatibility ? {
-            legacyCompatibility: {
-                recordIdFingerprints: [...claim.legacyCompatibility.recordIdFingerprints],
-                memoryQueueItemIdFingerprints: [
-                    ...claim.legacyCompatibility.memoryQueueItemIdFingerprints,
-                ],
-            },
-        } : {}),
-    };
-}
-
 function cloneRevision(revision: MemoryClaimRevision): MemoryClaimRevision {
     return {
         ...revision,
-        provenance: cloneProvenance(revision.provenance),
+        provenance: clonePersistedMemoryProvenanceList(revision.provenance),
         ...(revision.writingStyle ? { writingStyle: parseWritingStyle(revision.writingStyle)!,
             writingStyleAuthorization: { ...revision.writingStyleAuthorization! } } : {}),
     };
@@ -2152,7 +2134,7 @@ function addSuppressionMarkers(
         if (existing) continue;
         state.suppressionMarkers.push({
             id: idFactory(),
-            partition: clonePartition(partition),
+            partition: cloneMemoryPartition(partition),
             sourceFingerprintId: fingerprint.sourceFingerprintId,
             ruleFingerprint: fingerprint.ruleFingerprint,
             reason,
@@ -2239,29 +2221,6 @@ function removeCorrectionSuppressionMarkers(
         && partitionsEqual(marker.partition, snapshot.partition)
         && pairs.has(`${marker.sourceFingerprintId}\u0000${marker.ruleFingerprint}`)
     ));
-}
-
-function cloneProvenance(
-    provenance: readonly PersistedMemoryProvenance[],
-): PersistedMemoryProvenance[] {
-    return provenance.map((entry) => {
-        if (entry.kind === "note") {
-            return { kind: "note", sourceRef: cloneSourceRef(entry.sourceRef) };
-        }
-        if (entry.kind === "conversation") {
-            return {
-                kind: "conversation",
-                conversationIds: [...entry.conversationIds],
-                observedAt: entry.observedAt,
-            };
-        }
-        if (entry.kind === "explicit_setting") return { ...entry };
-        if (entry.kind === "host_user_request") return { ...entry };
-        return {
-            ...entry,
-            representativeSourceRefs: entry.representativeSourceRefs.map(cloneSourceRef),
-        };
-    });
 }
 
 function scheduleProfileProjectionOperations(
@@ -2386,17 +2345,6 @@ function projectionLinksEqual(left: MemoryProjectionLink, right: MemoryProjectio
         && left.ruleFingerprint === right.ruleFingerprint
         && left.createdAt === right.createdAt
         && JSON.stringify(left.target) === JSON.stringify(right.target);
-}
-
-function invalidatePriorUndoSnapshots(state: DeviceMemoryGovernanceStateV1, claimId: string): void {
-    const obsoleteIds = new Set(state.undoSnapshots
-        .filter((snapshot) => snapshot.claimId === claimId)
-        .map((snapshot) => snapshot.id));
-    if (obsoleteIds.size === 0) return;
-    state.undoSnapshots = state.undoSnapshots.filter((snapshot) => !obsoleteIds.has(snapshot.id));
-    for (const event of state.changeEvents) {
-        if (event.undoSnapshotId && obsoleteIds.has(event.undoSnapshotId)) delete event.undoSnapshotId;
-    }
 }
 
 function partitionScopeKey(partition: MemoryPartitionKey): string {

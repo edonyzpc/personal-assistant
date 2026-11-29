@@ -419,7 +419,7 @@ function projectionsEqual(
     return projectionFingerprint(expected) === projectionFingerprint(actual);
 }
 
-function projectionFingerprint(projection: LegacyMemoryRollbackProjection): string {
+export function projectionFingerprint(projection: LegacyMemoryRollbackProjection): string {
     const recordFingerprints = projection.records
         .map((record) => `${record.id}:${checksumLegacyRollbackValue({ kind: "claim", record })}`)
         .sort();

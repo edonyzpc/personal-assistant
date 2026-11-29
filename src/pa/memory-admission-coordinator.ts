@@ -14,7 +14,12 @@ import {
     type MemoryAdmissionDecision,
     type MemoryAdmissionPolicyInput,
 } from "./memory-admission-policy";
-import { isGovernedProfileKey } from "./memory-governance-persistence";
+import {
+    cloneGovernedMemoryClaim,
+    cloneMemoryPartition,
+    invalidatePriorUndoSnapshots,
+    isGovernedProfileKey,
+} from "./memory-governance-persistence";
 import type {
     MemoryControlCenterAuthority,
     MemoryControlCenterEffect,
@@ -768,8 +773,8 @@ function upsertGovernedClaim(input: {
             id: snapshotId,
             claimId,
             eventId,
-            partition: clonePartition(existingClaim.partition),
-            claim: cloneClaim(existingClaim),
+            partition: cloneMemoryPartition(existingClaim.partition),
+            claim: cloneGovernedMemoryClaim(existingClaim),
             revisions: input.draft.revisions
                 .filter((candidate) => candidate.claimId === claimId && candidate.id !== revision.id)
                 .map(cloneRevision),
@@ -881,7 +886,7 @@ function upsertGovernedClaim(input: {
             id: automaticAddSnapshot.id,
             claimId,
             eventId: automaticAddSnapshot.eventId,
-            partition: clonePartition(partition),
+            partition: cloneMemoryPartition(partition),
             restoreMode: "remove_added_claim",
             revisions: [],
             projectionLinks: activeAdmissionLinks.map(cloneProjectionLink),
@@ -992,17 +997,6 @@ function resolveAdmissionProfileTarget(
     }
     return { kind: "type_a_profile", profileRecordId: envelope.profileRecordId,
         ...(envelope.profileKey ? { store: "governed", profileKey: envelope.profileKey } : {}) };
-}
-
-function invalidatePriorUndoSnapshots(state: DeviceMemoryGovernanceStateV1, claimId: string): void {
-    const obsoleteIds = new Set(state.undoSnapshots
-        .filter((snapshot) => snapshot.claimId === claimId)
-        .map((snapshot) => snapshot.id));
-    if (obsoleteIds.size === 0) return;
-    state.undoSnapshots = state.undoSnapshots.filter((snapshot) => !obsoleteIds.has(snapshot.id));
-    for (const event of state.changeEvents) {
-        if (event.undoSnapshotId && obsoleteIds.has(event.undoSnapshotId)) delete event.undoSnapshotId;
-    }
 }
 
 function findExistingAdmissionClaim(
@@ -1138,7 +1132,7 @@ function appendCompatibilityDelta(
     const entry: MemoryRollbackPayloadEntry = {
         id: payloadId,
         migrationRunId: migration.migrationRunId,
-        partition: clonePartition(partition),
+        partition: cloneMemoryPartition(partition),
         entityId,
         value: cloneJson(value),
         checksum,
@@ -1148,7 +1142,7 @@ function appendCompatibilityDelta(
     state.migrationDeltas.push({
         sequence,
         migrationRunId: migration.migrationRunId,
-        partition: clonePartition(partition),
+        partition: cloneMemoryPartition(partition),
         committedAt: now.toISOString(),
         kind,
         entityId,
@@ -1344,12 +1338,6 @@ function partitionsEqual(left: MemoryPartitionKey, right: MemoryPartitionKey): b
     return left.kind === right.kind && left.key === right.key;
 }
 
-function clonePartition(partition: MemoryPartitionKey): MemoryPartitionKey {
-    return partition.kind === "vault"
-        ? { kind: "vault", key: partition.key }
-        : { kind: "device_collaboration", key: "device" };
-}
-
 function cloneProvenance(provenance: PersistedMemoryProvenance): PersistedMemoryProvenance {
     if (provenance.kind === "note") return { kind: "note", sourceRef: cloneSourceRef(provenance.sourceRef) };
     if (provenance.kind === "conversation") {
@@ -1378,22 +1366,6 @@ function cloneProvenance(provenance: PersistedMemoryProvenance): PersistedMemory
         includedFileCount: provenance.includedFileCount,
         coverage: provenance.coverage,
         representativeSourceRefs: provenance.representativeSourceRefs.map(cloneSourceRef),
-    };
-}
-
-function cloneClaim(claim: GovernedMemoryClaim): GovernedMemoryClaim {
-    return {
-        ...claim,
-        partition: clonePartition(claim.partition),
-        applicability: cloneScope(claim.applicability),
-        ...(claim.legacyCompatibility ? {
-            legacyCompatibility: {
-                recordIdFingerprints: [...claim.legacyCompatibility.recordIdFingerprints],
-                memoryQueueItemIdFingerprints: [
-                    ...claim.legacyCompatibility.memoryQueueItemIdFingerprints,
-                ],
-            },
-        } : {}),
     };
 }
 

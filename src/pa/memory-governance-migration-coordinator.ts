@@ -18,23 +18,25 @@ import {
 import type { ConfirmedMemoryRecord } from "./memory-governance-store";
 import {
     buildLegacyMemoryRollbackProjection,
+    projectionFingerprint,
     type LegacyMemoryRollbackProjection,
 } from "./memory-governance-rollback";
 import { checksumLegacyRollbackValue } from "./memory-governance-rollback-checksum";
-import type {
-    DeviceMemoryGovernanceStateV1,
-    DeviceMemoryQueueItem,
-    GovernedMemoryClaim,
-    LegacyRollbackValue,
-    MemoryAdmissionPolicyState,
-    MemoryClaimRevision,
-    MemoryGovernanceRepository,
-    MemoryMigrationState,
-    MemoryPartitionKey,
-    MemoryPendingOperation,
-    MemoryProjectionLink,
-    MemoryRollbackPayloadEntry,
-    PersistedMemoryProvenance,
+import {
+    clonePersistedMemoryProvenanceList,
+    type DeviceMemoryGovernanceStateV1,
+    type DeviceMemoryQueueItem,
+    type GovernedMemoryClaim,
+    type LegacyRollbackValue,
+    type MemoryAdmissionPolicyState,
+    type MemoryClaimRevision,
+    type MemoryGovernanceRepository,
+    type MemoryMigrationState,
+    type MemoryPartitionKey,
+    type MemoryPendingOperation,
+    type MemoryProjectionLink,
+    type MemoryRollbackPayloadEntry,
+    type PersistedMemoryProvenance,
 } from "./memory-governance-persistence";
 
 export { checksumLegacyRollbackValue } from "./memory-governance-rollback-checksum";
@@ -821,7 +823,7 @@ function buildMigrationImportPlan(input: {
             id: revisionId,
             claimId,
             summary: adoption.summary,
-            provenance: cloneProvenance(adoption.provenance),
+            provenance: clonePersistedMemoryProvenanceList(adoption.provenance),
             authority: adoption.authority,
             createdAt: adoption.observedAt,
         });
@@ -1091,13 +1093,13 @@ function legacySourceMatchesRollbackProjection(
     projection: LegacyMemoryRollbackProjection,
 ): boolean {
     const policy = normalizeLegacyMemoryPolicy(payload).baseline;
-    const sourceFingerprint = legacyProjectionFingerprint({
+    const sourceFingerprint = projectionFingerprint({
         records: parsed.acceptedClaims,
         memoryQueueItems: parsed.acceptedMemoryQueueItems,
         confirmedMemoryCount: policy.confirmedCount,
         memoryAutoAcceptPaused: policy.autoAcceptPaused,
     });
-    return sourceFingerprint === legacyProjectionFingerprint(projection);
+    return sourceFingerprint === projectionFingerprint(projection);
 }
 
 function legacyMemorySourceIsEmpty(
@@ -1112,21 +1114,6 @@ function legacyMemorySourceIsEmpty(
         && parsed.acceptedMemoryQueueItems.length === 0
         && policy.confirmedCount === 0
         && policy.autoAcceptPaused === false;
-}
-
-function legacyProjectionFingerprint(projection: LegacyMemoryRollbackProjection): string {
-    const records = projection.records
-        .map((record) => `${record.id}:${checksumLegacyRollbackValue({ kind: "claim", record })}`)
-        .sort();
-    const queue = projection.memoryQueueItems
-        .map((item) => `${item.id}:${checksumLegacyRollbackValue({ kind: "memory_queue", item })}`)
-        .sort();
-    const policy = checksumLegacyRollbackValue({
-        kind: "policy",
-        confirmedMemoryCount: projection.confirmedMemoryCount,
-        memoryAutoAcceptPaused: projection.memoryAutoAcceptPaused,
-    });
-    return JSON.stringify([records, queue, policy]);
 }
 
 function createRollbackEntry(input: {
@@ -1205,29 +1192,6 @@ function validateTypeAAdoption(
         throw new MigrationCoordinatorError("invalid_type_a_adoption");
     }
     profileIds.add(adoption.profileRecordId);
-}
-
-function cloneProvenance(
-    provenance: readonly PersistedMemoryProvenance[],
-): PersistedMemoryProvenance[] {
-    return provenance.map((entry) => {
-        if (entry.kind === "note") {
-            return { kind: "note", sourceRef: cloneSourceRef(entry.sourceRef) };
-        }
-        if (entry.kind === "conversation") {
-            return {
-                kind: "conversation",
-                conversationIds: [...entry.conversationIds],
-                observedAt: entry.observedAt,
-            };
-        }
-        if (entry.kind === "explicit_setting") return { ...entry };
-        if (entry.kind === "host_user_request") return { ...entry };
-        return {
-            ...entry,
-            representativeSourceRefs: entry.representativeSourceRefs.map(cloneSourceRef),
-        };
-    });
 }
 
 function cloneConfirmedMemoryRecord(record: ConfirmedMemoryRecord): ConfirmedMemoryRecord {

@@ -2,6 +2,7 @@ import { cloneJson, cloneScope, cloneSourceRef, stableHash } from "./helpers";
 import { validateConfirmedMemoryRecord, type ConfirmedMemoryRecord } from "./memory-governance-store";
 import {
     buildLegacyMemoryRollbackProjection,
+    projectionFingerprint,
     type LegacyMemoryRollbackProjection,
 } from "./memory-governance-rollback";
 import { checksumLegacyRollbackValue } from "./memory-governance-rollback-checksum";
@@ -808,21 +809,6 @@ function partitionTouchesVault(
 ): boolean {
     return partition.kind === "device_collaboration"
         || (partition.kind === "vault" && partition.key === vaultKey);
-}
-
-function projectionFingerprint(projection: LegacyMemoryRollbackProjection): string {
-    const records = projection.records
-        .map((record) => `${record.id}:${checksumLegacyRollbackValue({ kind: "claim", record })}`)
-        .sort();
-    const queue = projection.memoryQueueItems
-        .map((item) => `${item.id}:${checksumLegacyRollbackValue({ kind: "memory_queue", item })}`)
-        .sort();
-    const policy = checksumLegacyRollbackValue({
-        kind: "policy",
-        confirmedMemoryCount: projection.confirmedMemoryCount,
-        memoryAutoAcceptPaused: projection.memoryAutoAcceptPaused,
-    });
-    return JSON.stringify([records, queue, policy]);
 }
 
 function opaqueDigest(source: string): string {

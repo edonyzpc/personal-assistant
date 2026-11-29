@@ -526,6 +526,65 @@ export function cloneDeviceMemoryGovernanceStateV1(
     return clone;
 }
 
+export function cloneMemoryPartition(partition: MemoryPartitionKey): MemoryPartitionKey {
+    return partition.kind === "vault"
+        ? { kind: "vault", key: partition.key }
+        : { kind: "device_collaboration", key: "device" };
+}
+
+export function cloneGovernedMemoryClaim(claim: GovernedMemoryClaim): GovernedMemoryClaim {
+    return {
+        ...claim,
+        partition: cloneMemoryPartition(claim.partition),
+        applicability: cloneScope(claim.applicability),
+        ...(claim.legacyCompatibility ? {
+            legacyCompatibility: {
+                recordIdFingerprints: [...claim.legacyCompatibility.recordIdFingerprints],
+                memoryQueueItemIdFingerprints: [
+                    ...claim.legacyCompatibility.memoryQueueItemIdFingerprints,
+                ],
+            },
+        } : {}),
+    };
+}
+
+export function clonePersistedMemoryProvenanceList(
+    provenance: readonly PersistedMemoryProvenance[],
+): PersistedMemoryProvenance[] {
+    return provenance.map((entry) => {
+        if (entry.kind === "note") {
+            return { kind: "note", sourceRef: cloneSourceRef(entry.sourceRef) };
+        }
+        if (entry.kind === "conversation") {
+            return {
+                kind: "conversation",
+                conversationIds: [...entry.conversationIds],
+                observedAt: entry.observedAt,
+            };
+        }
+        if (entry.kind === "explicit_setting") return { ...entry };
+        if (entry.kind === "host_user_request") return { ...entry };
+        return {
+            ...entry,
+            representativeSourceRefs: entry.representativeSourceRefs.map(cloneSourceRef),
+        };
+    });
+}
+
+export function invalidatePriorUndoSnapshots(
+    state: DeviceMemoryGovernanceStateV1,
+    claimId: string,
+): void {
+    const obsoleteIds = new Set(state.undoSnapshots
+        .filter((snapshot) => snapshot.claimId === claimId)
+        .map((snapshot) => snapshot.id));
+    if (obsoleteIds.size === 0) return;
+    state.undoSnapshots = state.undoSnapshots.filter((snapshot) => !obsoleteIds.has(snapshot.id));
+    for (const event of state.changeEvents) {
+        if (event.undoSnapshotId && obsoleteIds.has(event.undoSnapshotId)) delete event.undoSnapshotId;
+    }
+}
+
 type ParseResult<T> = { ok: true; value: T } | { ok: false; reason: string };
 
 function hasMisplacedWritingStyle(value: unknown, path: Array<string | number>, legacy: boolean): boolean {
