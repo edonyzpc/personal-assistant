@@ -9,12 +9,12 @@ import type {
     DeviceMemoryGovernanceStateV1,
     MemoryGovernanceRepository,
 } from "../pa/memory-governance-persistence";
+import type { ConfirmedMemoryRecord } from "../pa/memory-governance-store";
 import {
     MemoryProfileProjectionWorker,
     type MemoryProfileProjectionWorkerOptions,
 } from "../pa/memory-profile-projection-worker";
 import type { PanelMemoryGovernanceRecord } from "../pagelet/panel/types";
-import type { MemoryRecordActionResult } from "../pagelet/tab/sections/types";
 import type { PageletLookupKey } from "../locales/pagelet";
 import type { PluginMessageKey } from "../locales/plugin";
 import {
@@ -31,6 +31,13 @@ const MEMORY_PROFILE_PROJECTION_RETRY_MAX_MS = 60_000;
 const MEMORY_GOVERNANCE_GARBAGE_COLLECTION_RETRY_MS = 60_000;
 const MEMORY_GOVERNANCE_COMPLETED_HISTORY_RETENTION_MS = 7 * 24 * 60 * 60_000;
 const MAX_TIMER_DELAY_MS = 2_147_483_647;
+
+export interface MemoryRecordActionResult extends Omit<MemoryActionGovernanceResult, "status"> {
+    ok: boolean;
+    message: string;
+    record?: ConfirmedMemoryRecord;
+    actionStatus?: MemoryActionGovernanceResult["status"];
+}
 
 interface PluginGovernanceActionsOptions {
     isUnloading: () => boolean;

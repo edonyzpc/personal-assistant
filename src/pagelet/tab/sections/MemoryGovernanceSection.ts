@@ -18,11 +18,11 @@ import { clearChildren, el, renderEmptyCard } from "../../dom-utils";
 import type {
     MemoryCandidateActionResult,
     MemoryCandidateActionState,
-    MemoryRecordActionResult,
     MemoryRecordActionState,
     TabSectionCallbacks,
     TabSectionRenderer,
 } from "./types";
+import type { MemoryRecordActionResult } from "../../../memory/plugin-governance-actions";
 import { getMemoryTrustLevel } from "../../../pa/memory-trust-level";
 import { renderRoutedReviewCard } from "./routed-review-card";
 

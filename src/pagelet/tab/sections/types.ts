@@ -56,18 +56,6 @@ export interface MemoryRecordActionState {
     action: "correct" | "pause" | "resume" | "forget" | "undo";
 }
 
-export interface MemoryRecordActionResult extends MemoryCandidateActionResult {
-    record?: import("../../../pa").ConfirmedMemoryRecord;
-    actionStatus?: "applied" | "pending" | "needs_confirmation" | "cancelled" | "failed";
-    reason?: string;
-    retryScheduled?: boolean;
-    claimId?: string;
-    revisionId?: string;
-    eventId?: string;
-    queueItemId?: string;
-    undoExpiresAt?: string;
-}
-
 // ---------------------------------------------------------------------------
 // Maintenance Review types (extracted from TabView)
 // ---------------------------------------------------------------------------

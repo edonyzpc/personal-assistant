@@ -40,7 +40,7 @@ import {
 } from "./ai-services/operations";
 import { createObsidianNoteImageHost } from "./ai-services/operations/obsidian-note-image-host";
 import { VSS } from './vss'
-import { SettingTab, type PluginManagerSettings, DEFAULT_SETTINGS, normalizeConfirmedMemoryCount, isMemoryExtractionConsentConfirmed } from './settings'
+import { SettingTab, type PluginManagerSettings, DEFAULT_SETTINGS, isMemoryExtractionConsentConfirmed } from './settings'
 import { PROVIDER_PRESETS } from './ai-services/legacy-provider-presets'
 import { LocalGraph } from './local-graph';
 import { GraphOptionsModal, type GraphOptionsPatch } from './settings/graph-options-modal';
@@ -77,6 +77,7 @@ import {
 } from './memory/plugin-governance-storage';
 import {
     PluginGovernanceActions,
+    type MemoryRecordActionResult,
 } from './memory/plugin-governance-actions';
 import { MemoryPluginIntegration } from './memory/plugin-integration';
 import { QuickCapturePluginIntegration } from './capture/plugin-integration';
@@ -180,7 +181,6 @@ import type {
     PanelMemoryRecentChange,
     PanelMemoryUseStatus,
 } from './pagelet/panel/types';
-import type { MemoryRecordActionResult } from './pagelet/tab/sections/types';
 import { buildDiscoveryPrompt, parseStructuredResponse } from './pagelet/llm';
 import { buildDiscoveryResultFromFindings } from './pagelet/DiscoveryAnalyzer';
 import { buildPageletRelatedNotesQuery } from './pagelet/related-notes-query';
@@ -353,7 +353,7 @@ import {
     type MemorySuppressionFingerprintRef,
 } from './pa/memory-use-projection';
 import { includesString, stableHash, parentFolder } from './pa/helpers';
-import { getMemoryTrustLevel } from './pa/memory-trust-level';
+import { getMemoryTrustLevel, normalizeConfirmedMemoryCount } from './pa/memory-trust-level';
 
 const QUIET_RECALL_MAX_VAULT_CANDIDATE_NOTES = 40;
 const PATTERN_DETECTION_RECENT_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;

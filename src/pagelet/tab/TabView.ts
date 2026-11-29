@@ -56,10 +56,10 @@ import type {
     MaintenanceActionUiState,
     MemoryCandidateActionState,
     MemoryCandidateActionResult,
-    MemoryRecordActionResult,
     TabSectionCallbacks,
     TabSectionRenderer,
 } from "./sections/types";
+import type { MemoryRecordActionResult } from "../../memory/plugin-governance-actions";
 import { MemoryGovernanceSection } from "./sections/MemoryGovernanceSection";
 import { MaintenanceReviewSection } from "./sections/MaintenanceReviewSection";
 import { PageletNativeMarkdown } from "../native-markdown";

@@ -1,6 +1,6 @@
 import type { PluginManagerSettings } from "../settings";
 import { getVaultLocalPath } from "../obsidian-paths";
-import { normalizeConfirmedMemoryCount } from "../settings";
+import { normalizeConfirmedMemoryCount } from "../pa/memory-trust-level";
 import { stableHash } from "../pa/helpers";
 import { LegacyMemoryCompatibilityBarrier } from "../pa/memory-governance-compatibility";
 import {

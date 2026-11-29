@@ -37,7 +37,7 @@ import {
     buildContextualGovernedMemoryState,
     readExactGovernedMemoryClaimIds,
 } from "../contextual-memory";
-import type { MemoryRecordActionResult } from "./sections/types";
+import type { MemoryRecordActionResult } from "../../memory/plugin-governance-actions";
 import { ViewDisplayLifecycle } from "../../ui/view-display-lifecycle";
 
 export const PAGELET_DETAIL_VIEW_TYPE = "pa-pagelet-detail-view";

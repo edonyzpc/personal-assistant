@@ -70,7 +70,11 @@ import {
     normalizeMemoryGovernanceState,
     type ConfirmedMemoryRecord,
 } from "./pa/memory-governance-store";
-import { getMemoryTrustLevel } from "./pa/memory-trust-level";
+import {
+    DEFAULT_CONFIRMED_MEMORY_COUNT,
+    getMemoryTrustLevel,
+    normalizeConfirmedMemoryCount,
+} from "./pa/memory-trust-level";
 import type {
     MemoryControlCenterEffect,
     MemoryControlCenterItem,
@@ -78,7 +82,7 @@ import type {
     MemoryControlCenterOrigin,
     MemoryControlCenterSnapshot,
 } from "./pa/memory-control-center";
-import type { MemoryRecordActionResult } from "./pagelet/tab/sections/types";
+import type { MemoryRecordActionResult } from "./memory/plugin-governance-actions";
 import type { SettingsPermissionPatch } from "./plugin/settings-persistence";
 import type { MemoryManager } from "./memory-manager";
 import type { VSS } from "./vss";
@@ -387,7 +391,7 @@ export const DEFAULT_SETTINGS: PluginManagerSettings = {
     embeddingModelName: "text-embedding-v4",
     embeddingV4MigrationNoticeDismissed: false,
     memoryEnabled: true,
-    confirmedMemoryCount: 0,
+    confirmedMemoryCount: DEFAULT_CONFIRMED_MEMORY_COUNT,
     memoryAutoAcceptPaused: false,
     memoryApprovalPolicy: "always",
     showAdvancedMemoryControls: false,
@@ -491,11 +495,7 @@ export function safeParseInt(value: string, fallback: number, min = 0, max?: num
     return typeof max === "number" ? Math.min(parsed, max) : parsed;
 }
 
-export function normalizeConfirmedMemoryCount(value: unknown): number {
-    return typeof value === "number" && Number.isSafeInteger(value) && value >= 0
-        ? value
-        : DEFAULT_SETTINGS.confirmedMemoryCount;
-}
+export { normalizeConfirmedMemoryCount };
 
 const DEPRECATED_SIMPLE_SETTINGS_KEYS = [
     "memoryAutoCheckBeforeChat", "skillContextEnabled", "enabledSkillIds", "operationsAgentEnabled",
