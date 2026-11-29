@@ -1844,10 +1844,10 @@ function cloneTurn(turn: PersistedTurn, discardInvalidGenerationInput = false): 
         turnIndex: turn.turnIndex,
         user: cloneMessage(turn.user, discardInvalidGenerationInput),
         assistant,
-        ...(turn.memoryMetadata ? { memoryMetadata: cloneMemoryMetadata(turn.memoryMetadata) } : {}),
-        ...(turn.vaultObservationContractVersion === 1 ? cloneVaultEvidenceState(turn) : {}),
+        ...(turn.memoryMetadata ? { memoryMetadata: clonePersistedChatTurnMemoryMetadata(turn.memoryMetadata) } : {}),
+        ...(turn.vaultObservationContractVersion === 1 ? clonePersistedVaultObservationEvidenceState(turn) : {}),
         ...(turn.memoryManagementContractVersion === 1 ? cloneManagementEvidenceState(turn) : {}),
-        ...(turn.contextUsed ? { contextUsed: turn.contextUsed.map(cloneContextUsedItem) } : {}),
+        ...(turn.contextUsed ? { contextUsed: turn.contextUsed.map(clonePersistedContextUsedItem) } : {}),
         ...(turn.activityDetails ? { activityDetails: [...turn.activityDetails] } : {}),
         ...(turn.executionSummary ? { executionSummary: cloneThinkingExecutionSummary(turn.executionSummary) } : {}),
         ...(turn.providerReasoningObserved !== undefined
@@ -2045,18 +2045,18 @@ function variantEvictions(existing: ImageVariantRecord[], incoming: ImageVariant
     return remove;
 }
 
-function cloneMemoryMetadata(metadata: ChatTurnMemoryMetadata): ChatTurnMemoryMetadata {
+export function clonePersistedChatTurnMemoryMetadata(metadata: ChatTurnMemoryMetadata): ChatTurnMemoryMetadata {
     return {
         hasMemoryContent: metadata.hasMemoryContent,
         allowedMemorySourcePaths: [...metadata.allowedMemorySourcePaths],
-        ...(metadata.contextUsed ? { contextUsed: metadata.contextUsed.map(cloneContextUsedItem) } : {}),
+        ...(metadata.contextUsed ? { contextUsed: metadata.contextUsed.map(clonePersistedContextUsedItem) } : {}),
         ...(metadata.sourceRecords ? { sourceRecords: metadata.sourceRecords.map(cloneSourceRecord) } : {}),
         ...(parseRunSourceSelection(metadata.runSourceSelection)
             ? { runSourceSelection: parseRunSourceSelection(metadata.runSourceSelection) } : {}),
         ...(cloneRecordedInputLineage(metadata.inputLineage)
             ? { inputLineage: cloneRecordedInputLineage(metadata.inputLineage) } : {}),
         ...(metadata.contextTrace ? { contextTrace: cloneContextTrace(metadata.contextTrace) } : {}),
-        ...(metadata.vaultObservationContractVersion === 1 ? cloneVaultEvidenceState(metadata) : {}),
+        ...(metadata.vaultObservationContractVersion === 1 ? clonePersistedVaultObservationEvidenceState(metadata) : {}),
         ...(metadata.memoryManagementContractVersion === 1 ? cloneManagementEvidenceState(metadata) : {}),
     };
 }
@@ -2084,7 +2084,7 @@ function cloneManagementEvidenceState(metadata: Pick<
     }
 }
 
-function cloneVaultEvidenceState(metadata: Pick<
+export function clonePersistedVaultObservationEvidenceState(metadata: Pick<
     ChatTurnMemoryMetadata,
     "vaultObservationEvidence" | "vaultObservationContractVersion" | "vaultObservationEvidenceInvalid"
 >): Pick<ChatTurnMemoryMetadata, "vaultObservationEvidence" | "vaultObservationContractVersion" | "vaultObservationEvidenceInvalid"> {
@@ -2132,7 +2132,7 @@ function cloneContextTrace(trace: NonNullable<ChatTurnMemoryMetadata["contextTra
     };
 }
 
-function cloneContextUsedItem(item: ChatContextUsedItem): ChatContextUsedItem {
+export function clonePersistedContextUsedItem(item: ChatContextUsedItem): ChatContextUsedItem {
     const copy: ChatContextUsedItem = { ...item };
     if (item.memoryClaimId) {
         delete copy.sources;

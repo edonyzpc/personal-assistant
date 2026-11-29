@@ -1,8 +1,6 @@
 import type {
-    ChatContextUsedItem,
     ChatMessage,
     ChatRuntimeWarning,
-    ChatTurnMemoryMetadata,
     PaAgentPersistedTurn,
     SourceRecord,
     TurnEndStatus,
@@ -12,6 +10,9 @@ import type { HistoryTurnEntry } from "./types";
 import {
     CHAT_HISTORY_SCHEMA_VERSION,
     MAX_CONVERSATIONS,
+    clonePersistedChatTurnMemoryMetadata,
+    clonePersistedContextUsedItem,
+    clonePersistedVaultObservationEvidenceState,
     cloneSourceDecision,
     type ChatHistoryStore,
     type PersistedConversation,
@@ -21,7 +22,6 @@ import {
 import { getPlatformCrypto } from "../platform-dom";
 import { newConversationSourceSelection, parseConversationSourceSelection, parseRunSourceSelection,
     type ChatSourceScope, type ConversationSourceSelection } from "../ai-services/chat-source-scope";
-import { cloneContextReductionReceipt } from "../pa/contracts/context-trace";
 import { cloneChatHostProvenance } from "../ai-services/chat-provenance";
 import { cloneGenerationInputSnapshot } from "../ai-services/generation-input-snapshot";
 import { cloneSourceRecord } from "../ai-services/source-store";
@@ -30,14 +30,12 @@ import { clonePageletChatAttachment } from "../ai-services/pagelet-handoff";
 import { cloneActionStateBinding, boundActionStates, type PaAgentActionState } from '../ai-services/pa-agent-result-facts';
 import { cloneMessageImages } from "./image-types";
 import {
-    assertVaultObservationHistory,
     cloneVaultObservationEvidence,
     parseVaultObservationEvidence,
     type VaultObservationEvidence,
 } from "../ai-services/vault-observation-evidence";
 import {
     cloneMemoryManagementEvidence,
-    parseMemoryManagementEvidence,
     type MemoryManagementEvidence,
 } from "../ai-services/memory-management-evidence";
 import { cloneThinkingExecutionSummary } from "./execution-summary";
@@ -557,9 +555,7 @@ export class ChatHistoryManager {
             ?? memoryMetadata?.memoryManagementEvidenceInvalid
             ?? false;
         const evidenceState = canonicalEvidence || canonicalEvidenceInvalid
-            ? cloneEvidenceState({
-                hasMemoryContent: false,
-                allowedMemorySourcePaths: [],
+            ? clonePersistedVaultObservationEvidenceState({
                 vaultObservationEvidence: canonicalEvidence ?? [],
                 vaultObservationContractVersion: 1,
                 ...(canonicalEvidenceInvalid ? { vaultObservationEvidenceInvalid: true } : {}),
@@ -570,7 +566,7 @@ export class ChatHistoryManager {
             turnIndex,
             user: userMessage,
             assistant: assistantMessage,
-            ...(memoryMetadata ? { memoryMetadata: cloneMemoryMetadata(memoryMetadata) } : {}),
+            ...(memoryMetadata ? { memoryMetadata: clonePersistedChatTurnMemoryMetadata(memoryMetadata) } : {}),
             ...(canonicalEvidence || canonicalEvidenceInvalid ? {
                 vaultObservationEvidence: evidenceState?.vaultObservationEvidence,
                 vaultObservationContractVersion: 1 as const,
@@ -584,7 +580,7 @@ export class ChatHistoryManager {
                 ...(managementEvidenceInvalid ? { memoryManagementEvidenceInvalid: true } : {}),
             } : {}),
             ...(entry.contextUsedItems && entry.contextUsedItems.length > 0
-                ? { contextUsed: entry.contextUsedItems.map(cloneContextUsedItem) }
+                ? { contextUsed: entry.contextUsedItems.map(clonePersistedContextUsedItem) }
                 : {}),
             ...(entry.activityDetails && entry.activityDetails.length > 0
                 ? { activityDetails: [...entry.activityDetails] }
@@ -616,7 +612,7 @@ export class ChatHistoryManager {
                 ? { runtimeWarnings: turn.user.runtimeWarnings.map(cloneRuntimeWarning) }
                 : {}),
         };
-        const memoryMetadata = turn.memoryMetadata ? cloneMemoryMetadata(turn.memoryMetadata) : undefined;
+        const memoryMetadata = turn.memoryMetadata ? clonePersistedChatTurnMemoryMetadata(turn.memoryMetadata) : undefined;
         const interruptedExecution = turn.assistant.agentExecution?.state === "running";
         const status = interruptedExecution ? "incomplete" : turn.assistant.turnStatus
             ?? (turn.assistant.runtimeWarnings?.some((warning) => warning.type === "user_abort")
@@ -627,7 +623,7 @@ export class ChatHistoryManager {
             conversationId: turn.conversationId,
             turnIndex: turn.turnIndex,
             sourceRecords: turn.assistant.sourceRecords,
-            contextUsed: turn.contextUsed?.map(cloneContextUsedItem),
+            contextUsed: turn.contextUsed?.map(clonePersistedContextUsedItem),
             status,
             vaultObservationEvidence: turn.vaultObservationEvidence ?? memoryMetadata?.vaultObservationEvidence,
             vaultObservationEvidenceInvalid: turn.vaultObservationEvidenceInvalid
@@ -665,7 +661,7 @@ export class ChatHistoryManager {
             ...(turn.assistant.shareCardEligible !== undefined
                 ? { shareCardEligible: turn.assistant.shareCardEligible }
                 : {}),
-            ...(memoryMetadata ? { memoryMetadata: cloneMemoryMetadata(memoryMetadata) } : {}),
+            ...(memoryMetadata ? { memoryMetadata: clonePersistedChatTurnMemoryMetadata(memoryMetadata) } : {}),
             ...(turn.assistant.runtimeWarnings && turn.assistant.runtimeWarnings.length > 0
                 ? { runtimeWarnings: turn.assistant.runtimeWarnings.map(cloneRuntimeWarning) }
                 : {}),
@@ -685,9 +681,9 @@ export class ChatHistoryManager {
             turnIndex: turn.turnIndex,
             user: userMessage,
             assistant: assistantMessage,
-            ...(memoryMetadata ? { memoryMetadata: cloneMemoryMetadata(memoryMetadata) } : {}),
+            ...(memoryMetadata ? { memoryMetadata: clonePersistedChatTurnMemoryMetadata(memoryMetadata) } : {}),
             ...(turn.contextUsed && turn.contextUsed.length > 0
-                ? { contextUsedItems: turn.contextUsed.map(cloneContextUsedItem) }
+                ? { contextUsedItems: turn.contextUsed.map(clonePersistedContextUsedItem) }
                 : {}),
             ...(turn.activityDetails && turn.activityDetails.length > 0
                 ? { activityDetails: [...turn.activityDetails] }
@@ -755,7 +751,7 @@ function rebuildCanonicalTurn(input: {
             ? { sourceRecords: input.sourceRecords.map(cloneSourceRecord) }
             : {}),
         ...(input.contextUsed && input.contextUsed.length > 0
-            ? { contextUsed: input.contextUsed.map(cloneContextUsedItem) }
+            ? { contextUsed: input.contextUsed.map(clonePersistedContextUsedItem) }
             : {}),
         ...(cloneRecordedInputLineage(input.inputLineage)
             ? { inputLineage: cloneRecordedInputLineage(input.inputLineage) } : {}),
@@ -779,111 +775,10 @@ function rebuildCanonicalTurn(input: {
     };
 }
 
-function cloneMemoryMetadata(metadata: ChatTurnMemoryMetadata): ChatTurnMemoryMetadata {
-    return {
-        hasMemoryContent: metadata.hasMemoryContent,
-        allowedMemorySourcePaths: [...metadata.allowedMemorySourcePaths],
-        ...(metadata.contextUsed
-            ? { contextUsed: metadata.contextUsed.map(cloneContextUsedItem) }
-            : {}),
-        ...(metadata.sourceRecords
-            ? { sourceRecords: metadata.sourceRecords.map(cloneSourceRecord) }
-            : {}),
-        ...(parseRunSourceSelection(metadata.runSourceSelection)
-            ? { runSourceSelection: parseRunSourceSelection(metadata.runSourceSelection) } : {}),
-        ...(cloneRecordedInputLineage(metadata.inputLineage)
-            ? { inputLineage: cloneRecordedInputLineage(metadata.inputLineage) } : {}),
-        ...(metadata.contextTrace ? { contextTrace: cloneContextTrace(metadata.contextTrace) } : {}),
-        ...(metadata.vaultObservationContractVersion === 1 ? cloneEvidenceState(metadata) : {}),
-        ...(metadata.memoryManagementContractVersion === 1 ? cloneManagementEvidenceState(metadata) : {}),
-    };
-}
-
-function cloneManagementEvidenceState(metadata: Pick<
-    ChatTurnMemoryMetadata,
-    "memoryManagementEvidence" | "memoryManagementContractVersion" | "memoryManagementEvidenceInvalid"
->): Pick<ChatTurnMemoryMetadata, "memoryManagementEvidence" | "memoryManagementContractVersion" | "memoryManagementEvidenceInvalid"> {
-    const invalidState = {
-        memoryManagementEvidence: [] as MemoryManagementEvidence[],
-        memoryManagementContractVersion: 1 as const,
-        memoryManagementEvidenceInvalid: true,
-    };
-    if (metadata.memoryManagementEvidenceInvalid === true || !Array.isArray(metadata.memoryManagementEvidence)) {
-        return invalidState;
-    }
-    if (metadata.memoryManagementEvidence.some(value => !parseMemoryManagementEvidence(value).ok)) return invalidState;
-    try {
-        return {
-            memoryManagementEvidence: metadata.memoryManagementEvidence.map(cloneMemoryManagementEvidence),
-            memoryManagementContractVersion: 1 as const,
-        };
-    } catch {
-        return invalidState;
-    }
-}
-
-function cloneEvidenceState(metadata: ChatTurnMemoryMetadata): Pick<
-    ChatTurnMemoryMetadata,
-    "vaultObservationEvidence" | "vaultObservationContractVersion" | "vaultObservationEvidenceInvalid"
-> {
-    const invalidState = {
-        vaultObservationEvidence: [] as VaultObservationEvidence[],
-        vaultObservationContractVersion: 1 as const,
-        vaultObservationEvidenceInvalid: true,
-    };
-    try {
-        if (!Array.isArray(metadata.vaultObservationEvidence)) {
-            throw new Error("Vault observation evidence array is missing.");
-        }
-        assertVaultObservationHistory(metadata.vaultObservationEvidence);
-        if (metadata.vaultObservationEvidenceInvalid === true) {
-            return invalidState;
-        }
-        if (metadata.vaultObservationEvidence.some(value => !parseVaultObservationEvidence(value).ok)) {
-            throw new Error("invalid vault observation evidence");
-        }
-        return {
-            vaultObservationEvidence: metadata.vaultObservationEvidence.map(cloneVaultObservationEvidence),
-            vaultObservationContractVersion: 1,
-        };
-    } catch {
-        return invalidState;
-    }
-}
-
 function cloneEvidence(value: VaultObservationEvidence): VaultObservationEvidence {
     const parsed = parseVaultObservationEvidence(value);
     if (!parsed.ok) throw new Error(parsed.reason);
     return cloneVaultObservationEvidence(parsed.evidence);
-}
-
-function cloneContextUsedItem(item: ChatContextUsedItem): ChatContextUsedItem {
-    const copy: ChatContextUsedItem = { ...item };
-    if (item.memoryClaimId) {
-        delete copy.sources;
-    } else if (item.sources) {
-        copy.sources = item.sources.map((source) => ({ ...source }));
-    }
-    return copy;
-}
-
-function cloneContextTrace(trace: NonNullable<ChatTurnMemoryMetadata["contextTrace"]>): NonNullable<ChatTurnMemoryMetadata["contextTrace"]> {
-    const { reduction: rawReduction, ...rest } = trace;
-    const reduction = cloneContextReductionReceipt(rawReduction);
-    return {
-        ...rest,
-        ...(reduction ? { reduction } : {}),
-        usedSourceRefs: trace.usedSourceRefs.map((ref) => ({
-            ...ref,
-            whyShown: ref.whyShown ? [...ref.whyShown] : undefined,
-        })),
-        skippedSourceRefs: trace.skippedSourceRefs.map((ref) => ({
-            ...ref,
-            whyShown: ref.whyShown ? [...ref.whyShown] : undefined,
-        })),
-        usedMemoryRefs: trace.usedMemoryRefs.map((ref) => ({ ...ref })),
-        droppedMemoryRefs: trace.droppedMemoryRefs.map((ref) => ({ ...ref })),
-    };
 }
 
 function cloneRuntimeWarning(warning: ChatRuntimeWarning): ChatRuntimeWarning {
