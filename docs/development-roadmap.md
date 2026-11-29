@@ -38,7 +38,6 @@ Roadmap 只表达方向，不复制执行状态。每项当前状态、下一步
 | Direction | Work item | Why it may matter | Scope guard |
 | --- | --- | --- | --- |
 | Pagelet async result UX | B-002 | 避免用户切换笔记时丢失已付费 provider result | 先复核现有实现；不隐藏持久化完整 provider output |
-| Architecture quality pass | B-105 | 隔离宿主 DOM 与 SQLite Worker 的类型检查环境 | [剩余编译边界与触发条件](./backlog.md#已延期的产品与工程工作) |
 | Android VSS validation | B-003 | 关闭 README 中剩余 mobile parity 证据缺口 | 只接受物理 Android 证据，不从 desktop/iOS 推断 |
 | User custom Skills | B-103 | 让高级用户扩展 PA Agent 行为 | 先批准产品价值、权限和 Settings UX；不提前开放 scripts/tools |
 

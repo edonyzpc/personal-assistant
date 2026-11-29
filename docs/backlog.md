@@ -30,7 +30,7 @@ Updated: 2026-11-29
 | B-102 | Obsidian Operations CLI adapter (v1B) | Desktop CLI reads 的用户价值足以覆盖 probe、allowlist、timeout、argv execution 与 vault confinement 成本时，重新开启 SPEC-05 | [Architecture plan](./architecture/obsidian-operations-agent-plan.md) |
 | B-103 | 用户自定义 Skills | 先确认产品价值、工具权限、Settings UX 与 vault-side discovery 边界，再写 SDD | [Historical tracker](./archive/v2-post-release-spec-driven-development.md) |
 | B-104 | PA Agent latency levers | 必须先有同口径 p50/p95 样本；再评估 read-only batch、compact final-answer 与 direct route | [Historical plan](./archive/pa-agent-latency-optimization-plan.md) |
-| B-105 | DOM / WebWorker 类型检查边界 | B-198 已核对旧 classifier、Chat 生命周期与 VSS 所有者。独立遗留是无 `-skipLibCheck` 编译同时加载 DOM、Worker 及 vendored 声明，当前构建按已接受契约跳过库声明检查。决定分开编译主程序、worker 与直接导入 worker 的测试后启动；需保持同一嵌入资源与实际行为验证。 | [现行约束](./development/governance/gov-009-architecture-convergence.md) · [原先选择](./archive/architecture-refactor-development-tracker.md) |
+| B-105 | DOM / WebWorker 类型检查边界 | 编译环境拆分已搁置。 | [当前构建决定](./development/governance/gov-009-architecture-convergence.md#authority-and-change-boundary) · [原先选择](./archive/architecture-refactor-development-tracker.md) |
 | B-107 | UI/UX 延后项 | Community submission 前复议 Settings collapse 的 `localStorage`；出现并发 confirm caller 时处理 count atomicity；仅在高级 diagnostics 进入普通 UI 时做 jargon 清理 | [Historical UI tracker](./archive/pa-ui-ux-optimization-tracker.md) |
 | B-109 | Memory Control Center 扩展 | Cross-vault understanding、自动同步、独立 Memory UI、import/export 或更大 action authority 都需要新的产品批准，不是当前迭代漏项 | [Current product spec](./product/specs/pa-memory-control-center-product-spec.md) |
 | B-110 | Statistics 历史清理与 JSONL compaction | v2 文件只能通过单独审核的显式用户操作清理；只有观测到 JSONL 增长问题后才设计 compaction | [Statistics contract](./architecture/statistics-v3-plan.md) |
