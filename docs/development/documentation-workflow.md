@@ -148,7 +148,7 @@ implement → focused validation → review → fix → verify
 显式 closeout 后按以下顺序执行：
 
 1. 对齐实际行为、owning Product/Governance contract、Architecture 与 Tracker。
-2. 将未完成项压缩进 Backlog，并写启动条件。
+2. 将未完成项压缩进 Backlog，并写启动条件。一个工作项同时处理了已有触发型评估时，可在同一份终态归档中用 `Closed triggers: T-xxx` 列出实际收敛的编号（多个以逗号分隔），并写明原候选及完成依据。
 3. 将最终决定、行为、迁移和验证证据吸收到当前 durable contract、focused test 或必要的操作文档。
 4. 从 Active Registry 删除入口。
 5. 对每份过程文档选择 `delete-after-absorption` 或 `archive`；默认删除。

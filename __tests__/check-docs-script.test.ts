@@ -278,6 +278,17 @@ describe("scripts/check-docs.mjs", () => {
         expect(runCheck(repo)).toContain("Documentation check passed");
     });
 
+    it("requires a terminal Archive trigger receipt for removed T work items", () => {
+        const repo = createFixture({ archiveEvidence: true, backlogItem: true, backlogWorkItem: "T-008" });
+        writeFileSync(join(repo, "docs/backlog.md"), "# Backlog\n", "utf8");
+        append(repo, "docs/archive/evidence.md", "\nDelivery status: Closed\nWork item: B-099\n");
+
+        expect(expectCheckFailure(repo)).toContain("Removed Backlog T-008 lacks an Active Package or terminal archive/closeout");
+
+        append(repo, "docs/archive/evidence.md", "\nClosed triggers: T-008\n");
+        expect(runCheck(repo)).toContain("Documentation check passed");
+    });
+
     it("accepts implementation only in a named owner-directed proposal lane", () => {
         const repo = createFixture({ backlogItem: true, backlogWorkItem: "B-101" });
         addProposal(repo, "Approved", "Implementing", {

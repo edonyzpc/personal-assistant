@@ -770,8 +770,12 @@ for (const file of walkMarkdown(archiveRoot)) {
     const workItem = field(content, "Work item");
     const terminalStatus = field(content, "Delivery status") ?? field(content, "Status");
     if (/^B-\d{3}$/u.test(workItem ?? "")
-        && ["Closed", "Cancelled", "Superseded", "Rejected"].includes(terminalStatus)) {
+        && terminalProposalDeliveryStatuses.has(terminalStatus)) {
         closedWorkItems.add(workItem);
+        for (const trigger of (field(content, "Closed triggers") ?? "").split(",")) {
+            const triggerId = trigger.trim();
+            if (/^T-\d{3}$/u.test(triggerId)) closedWorkItems.add(triggerId);
+        }
     }
 }
 const dispositionLog = readFileSync(index("archive/disposition-log.md"), "utf8");
