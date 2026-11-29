@@ -3,6 +3,7 @@ import { getVaultConfigDir, joinVaultConfigPath } from "../obsidian-paths";
 import { isRecord, stableHash, stableHashBase36 } from "../pa/helpers";
 import type { ActivityCounts, SnapshotCounts, StatsStoreError } from "./stats-types";
 import {
+    compareRecordFreshness,
     getStatsRecordKey,
     type StatsDailyDeviceRecord,
     type StatsSyncState,
@@ -205,12 +206,6 @@ function mergeRecord(records: Map<string, StatsDailyDeviceRecord>, record: Stats
     if (!existing || compareRecordFreshness(record, existing) > 0) {
         records.set(record.recordKey, record);
     }
-}
-
-function compareRecordFreshness(left: StatsDailyDeviceRecord, right: StatsDailyDeviceRecord): number {
-    return left.revision - right.revision
-        || left.updatedAt.localeCompare(right.updatedAt)
-        || left.deviceId.localeCompare(right.deviceId);
 }
 
 function recordToSyncLine(record: StatsDailyDeviceRecord): Omit<StatsDailyDeviceRecord, "recordKey"> {

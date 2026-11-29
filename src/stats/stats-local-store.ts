@@ -421,6 +421,12 @@ export function getStatsRecordKey(date: string, deviceId: string): string {
     return `${date}\0${deviceId}`;
 }
 
+export function compareRecordFreshness(left: StatsDailyDeviceRecord, right: StatsDailyDeviceRecord): number {
+    return left.revision - right.revision
+        || left.updatedAt.localeCompare(right.updatedAt)
+        || left.deviceId.localeCompare(right.deviceId);
+}
+
 const REQUIRED_STORES = [DAILY_RECORDS_STORE, METADATA_STORE];
 
 export function getStatsLocalDbName(vault: Vault, vaultId: string): string {

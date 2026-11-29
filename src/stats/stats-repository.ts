@@ -10,6 +10,7 @@ import {
 import {
     SchemaIntegrityError,
     UnavailableStatsLocalStore,
+    compareRecordFreshness,
     createStatsLocalStore,
     getStatsRecordKey,
     type StatsDailyDeviceRecord,
@@ -345,12 +346,6 @@ async function upsertRecordIfNewer(localStore: StatsLocalStore, incoming: StatsD
     }
     await localStore.upsertRecord(incoming);
     return true;
-}
-
-function compareRecordFreshness(left: StatsDailyDeviceRecord, right: StatsDailyDeviceRecord): number {
-    return left.revision - right.revision
-        || left.updatedAt.localeCompare(right.updatedAt)
-        || left.deviceId.localeCompare(right.deviceId);
 }
 
 function mergeMigrationMetadata(
