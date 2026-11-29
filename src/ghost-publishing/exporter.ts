@@ -1,5 +1,5 @@
 import { stableHash } from "../pa/helpers";
-import { getPlatformCrypto } from "../platform-dom";
+import { sha256TextHex } from "../platform-dom";
 import { buildGhostPublishingFields, PA_GENERATED_FEATURE_IMAGE_CAPTION } from "./fields";
 import { buildRecipeInjection } from "./recipe";
 import { loadGhostSourceTree } from "./source-loader";
@@ -13,14 +13,6 @@ import type {
     WikiLinkTarget,
     WikiLinkOccurrence,
 } from "./types";
-
-async function sha256(value: string): Promise<string> {
-    const bytes = new TextEncoder().encode(value);
-    const digest = await getPlatformCrypto()!.subtle.digest("SHA-256", bytes);
-    return [...new Uint8Array(digest)]
-        .map((byte) => byte.toString(16).padStart(2, "0"))
-        .join("");
-}
 
 export interface PrepareGhostExportOptions {
     targetPath: string;
@@ -96,7 +88,7 @@ export async function prepareGhostExport(options: PrepareGhostExportOptions): Pr
             manualFootHash: stableHash(options.siteProfile.manualFootInjection ?? ""),
         },
     };
-    const candidateHash = await sha256(JSON.stringify(identity));
+    const candidateHash = await sha256TextHex(JSON.stringify(identity));
     if (!options.guard.isCurrent()
         || options.guard.isPathAllowed(source.targetPath, "task_material") !== true
         || options.guard.isNoteDomainAllowed?.() === false

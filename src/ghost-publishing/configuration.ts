@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { stableStringify } from "../ai-services/agent-utils";
-import { getPlatformCrypto } from "../platform-dom";
+import { sha256TextHex } from "../platform-dom";
 import type { SitePublishingProfile } from "./types";
 
 const librarySchema = z.object({
@@ -32,11 +32,6 @@ export function normalizeGhostSettings(value: unknown): GhostPublishingSettings 
     if (!parsed.success) return { ...DEFAULT_GHOST_SETTINGS, profile: {} };
     try { return { ...parsed.data, siteUrl: parsed.data.siteUrl ? canonicalGhostSite(parsed.data.siteUrl) : "" }; }
     catch { return { ...DEFAULT_GHOST_SETTINGS, profile: {} }; }
-}
-
-async function hash(value: string): Promise<string> {
-    const digest = await getPlatformCrypto()!.subtle.digest("SHA-256", new TextEncoder().encode(value));
-    return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
 const GHOST_SECRET_ID_PREFIX = "pa-ghost-";
@@ -87,7 +82,7 @@ export class GhostPublishingConfiguration {
         const settings = normalizeGhostSettings(this.dependencies.getSettings());
         if (!settings.siteUrl) throw new GhostConfigurationError("not-configured");
         const identity = this.getIdentity();
-        const siteId = await hash(settings.siteUrl);
+        const siteId = await sha256TextHex(settings.siteUrl);
         if (identity !== this.getIdentity() || !this.dependencies.isDesktop()) throw new GhostConfigurationError("changing");
         return { siteId, siteUrl: settings.siteUrl, defaultVisibility: settings.defaultVisibility,
             ...(settings.maxUploadBytes !== undefined ? { maxUploadBytes: settings.maxUploadBytes } : {}),
@@ -99,7 +94,7 @@ export class GhostPublishingConfiguration {
         // Obsidian desktop SecretStorage IDs are limited to 64 lowercase URL-path-safe
         // characters. A single digest over both identity dimensions keeps IDs stable while
         // retaining 220 bits of scope/site separation.
-        const digest = await hash(stableStringify({
+        const digest = await sha256TextHex(stableStringify({
             scope: this.dependencies.localScope,
             site: siteUrl,
         }));

@@ -108,6 +108,14 @@ export function getPlatformCrypto(): Crypto | undefined {
     return getOptionalPlatformWindow()?.crypto ?? getOptionalPlatformGlobalScope()?.crypto;
 }
 
+export async function sha256TextHex(value: string): Promise<string> {
+    const bytes = new TextEncoder().encode(value);
+    const digest = await getPlatformCrypto()!.subtle.digest("SHA-256", bytes);
+    return [...new Uint8Array(digest)]
+        .map((byte) => byte.toString(16).padStart(2, "0"))
+        .join("");
+}
+
 export function getPlatformIndexedDB(): IDBFactory | undefined {
     // Stores outlive activeWindow (for example, a separately opened Settings
     // window). Keep their factory in the plugin's own execution realm.

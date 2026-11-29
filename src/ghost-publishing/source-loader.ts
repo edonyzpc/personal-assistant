@@ -1,5 +1,5 @@
 import { GhostExportError } from "./errors";
-import { getPlatformCrypto } from "../platform-dom";
+import { sha256TextHex } from "../platform-dom";
 import { createGhostMarkdownIt, GHOST_EMBED_TOKEN, parseGhostMarkdown } from "./markdown-parser";
 import { cleanObsidianComments } from "./source-cleanup";
 import { countPhysicalNewlines, mapInlineRangeToSource, physicalLineStarts } from "./source-position";
@@ -49,14 +49,6 @@ interface EmbedMatch {
 }
 
 type SourceValidity = (() => boolean) | undefined;
-
-async function sha256(value: string): Promise<string> {
-    const bytes = new TextEncoder().encode(value);
-    const digest = await getPlatformCrypto()!.subtle.digest("SHA-256", bytes);
-    return [...new Uint8Array(digest)]
-        .map((byte) => byte.toString(16).padStart(2, "0"))
-        .join("");
-}
 
 function normalizeVaultPath(path: string): string {
     return path.trim().replace(/\\/g, "/").replace(/\/+/g, "/").replace(/^\.\//, "").replace(/\/+$/, "");
@@ -197,7 +189,7 @@ async function loadFile(
         cleanOffsets: cleaned.sourceOffsets,
         frontmatter: parsed.frontmatter,
         frontmatterLines: parsed.frontmatterLines,
-        bodyHash: await sha256(parsed.body),
+        bodyHash: await sha256TextHex(parsed.body),
     };
 }
 
@@ -627,7 +619,7 @@ async function expandSelection(
                 childDependencyIndex,
                 expansionCache,
             );
-            dependencies[childDependencyIndex].contentHash = await sha256(childSelection.rawText);
+            dependencies[childDependencyIndex].contentHash = await sha256TextHex(childSelection.rawText);
             expansionCache.set(cacheKey, childExpansion);
         }
         const replaced = replaceRange(text, spans, match.start, match.end, childExpansion.text, childExpansion.spans);
