@@ -59,4 +59,25 @@ export default [
       "@typescript-eslint/unbound-method": "off",
     },
   },
+  {
+    files: [
+      "src/ai-services/plugin-configuration.ts",
+      "src/memory/plugin-governance-storage.ts",
+    ],
+    rules: {
+      "@typescript-eslint/no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "../settings",
+              message:
+                "Import types only; runtime settings values belong to the settings domain.",
+              allowTypeImports: true,
+            },
+          ],
+        },
+      ],
+    },
+  },
 ];
