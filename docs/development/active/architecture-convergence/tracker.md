@@ -1,0 +1,74 @@
+# B-198 架构收敛 Tracker
+
+Document status: Current
+Delivery status: Implementing
+Updated: 2026-11-29
+Work item: B-198
+Authority: 本任务的唯一执行状态、候选取舍、验收证据与交接记录。
+Governance contract: [GOV-009 架构收敛与依赖约束](../../governance/gov-009-architecture-convergence.md)
+
+## Current Snapshot
+
+- 隔离分支 `codex/architecture-convergence`，起点为本地 `master` 的 `d5f5ebeb`。用户授权在本分支持续推进、每批独立提交。产品或破坏性迁移的选择另记。
+- GPT-6 已盘点依赖、状态和入口，负责任务边界、记录与独立验收。GLM 已交回同步环迁移的限定补丁，主控尚需核对完整树上的全部调用者、行为与依赖图。第三方声明遍历批次已派工，工作区的局部自查不构成验收。
+- 下一步先验收两个互不相依的迁移，落实运行时环的回归检查，再按下方任务池处理有独立价值的候选。测试与 app 证据按变更输入归档；有确认事项仅暂停相依切片。
+
+## Work
+
+| 批次 | 对应要求 | 交付边界 | 状态及证据 |
+| --- | --- | --- | --- |
+| 架构与扫描基线 | B-198/REQ-01 / B-198/AC-01 | 核对调用图、数据与技术所有者，建立可查的地图和候选清单 | [~] 首轮结果见下；待文档契约检查和独立审阅。 |
+| 解除上下文依赖环 | B-198/REQ-02 / B-198/AC-02，B-198/REQ-04 / B-198/AC-04 | 两种 generator 消费方式移到已有调度模块，迁移所有源码与测试调用方 | [~] GLM 返回限定补丁，尚待独立验收。 |
+| 共用 npm lockfile 遍历 | B-198/REQ-02 / B-198/AC-02，B-198/REQ-04 / B-198/AC-04 | 生成与校验复用依赖路径解析，保留声明合规的独立验算 | [~] 已派工，尚待核对最终 diff 与基线产物。 |
+| 运行时同步环约束 | B-198/REQ-03 / B-198/AC-03 | 从已有 esbuild 的多入口导入事实检测实际的同步依赖环 | [ ] 接入仓库可运行检查与合适的 CI 入口，覆盖真实触发和边界反例。 |
+| 后续批次和交付 | B-198/REQ-01 / B-198/AC-01，B-198/REQ-04 / B-198/AC-04 | 处理任务池、复审每批、在真实检查结果上完成提交 | [ ] 验收与剩余事项随实际结果更新。 |
+
+## 基线与覆盖
+
+扫描对象为 `d5f5ebeb` 的 Git 跟踪 `src` 源码。566 个 TS/TSX 文件中有 7 个声明文件，559 个非声明文件可用作扫描入口，包含 `src/tests` 和源码旁测试。使用 TypeScript 的解析与 esbuild 的导入保留语义，识别到 1,711 条仓内静态运行时边、3 条动态源码导入，以及 2 条 Worker、1 条 guest 的源码内嵌边。类型依赖、外部包、静态资产另计。从 `main.ts` 沿同步源码边可达 496 个文件，故只查插件主入口会遗漏其余入口。图反映可解析模块引用，宿主事件、注册 ID、运行时身份和外部调用须对照相关代码检查。
+
+首轮静态图仅有一个多节点同步强连通分量，即 `PaAgentContextSerialization → clone-utils → vault-observation-evidence → PaAgentContextSerialization`。下表描述各面的检查深度；文件扫描不能证明每一条业务分支、外部账号条件或 app 交互都已验证。
+
+| 检查面 | 已观察的所有者或调用方 | 处置或尚需证据 |
+| --- | --- | --- |
+| UI 与设计 | [渲染契约](../../../architecture/pa-ui-state-rendering.md)、Chat/Pagelet 独立的 view store、原生正文宿主、Tailwind 样式源 | 保留视图状态与正文节点所有权；本轮未逐屏视觉验收。 |
+| 业务与领域模型 | [Agent 命令契约](../../../architecture/pa-agent-architecture-plan.md#command-architecture-contract)、Operations、Memory、Pagelet、Ghost、捕获和统计 | 命令语义、宿主准入、领域操作和回执各归其主；重复判定候选见下。 |
+| API 与数据契约 | [协议结果](../../../../src/ai-services/provider-result.ts)、Chat 工具类型、能力定义与适配器 | 两份参数修复类型与一对同义 builder 可归一；各工具自身验证继续分别负责。 |
+| 状态与数据流 | [会话持久化](../../../../src/chat/ConversationPersistence.ts)、历史管理器与 store、领域任务回执 | 两处 Chat 历史元数据投影逐项相同；模型历史对来源另有处理。 |
+| 数据访问与缓存 | VSS 的 SQLite/OPFS 索引、IDB marker 与本地历史、统计、画像治理各库 | 多处 vault 本地路径派生相同；库名与 fallback 需要逐个核对兼容样本。 |
+| 配置与环境 | [设置持久化](../../../../src/plugin/settings-persistence.ts)、AI 连接绑定、构建 env 与 release 脚本 | 已区分新建默认与旧 preset 的模型差异；不修改既有持久配置。 |
+| 错误与重试 | [Provider 退避](../../../../src/ai-services/provider-retry-policy.ts)、原操作恢复、来源变化后的工具分类 | 物理请求与可能已产生效果的业务操作分开；相同 preflight 判定进入候选。 |
+| 日志与可观测性 | [Agent Debug](../../../architecture/pa-agent-debug-view.md)、生命周期事件与业务结果 | 诊断内容与权威业务回执用途不同；本轮未采集真实 provider 或私人日志。 |
+| 权限与身份 | [策略](../../../../src/ai-services/policy-engine.ts)、[凭据事务](../../../../src/ai-services/plugin-configuration.ts)、Ghost 站点连接 | 保留 secret、lease、作用域以及已有模拟权益边界。 |
+| 命名、目录与依赖 | [模块所有权地图](../../../architecture/module-ownership.md)与全入口扫描 | 已定位同步环。没有仅凭文件名或尺寸批准的目录搬迁。 |
+| 公共基础设施 | [协作调度](../../../../src/ai-services/cooperative-task.ts)、存储路径推导与复制函数 | 先处理从克隆模块泄漏的 generator 执行机制；其余按调用方、状态及失败语义区分。 |
+| 测试、构建与工具链 | Jest 分组、生产 esbuild、CI 和 notices 两入口 | 选择复用已安装工具。声明生成器与检查器共享遍历后，用独立 fixture 保护真实 lockfile 解析。 |
+
+## 工程决策与优化任务池
+
+同一行的方案比较记录本批选择。具体阈值、权限与重试规则沿用[当前架构契约](../../../architecture/README.md)。
+
+| 次序 | 候选、依据与选择 | 验收依据与保留边界 |
+| --- | --- | --- |
+| 1 | 断开已确认的静态环。[clone-utils](../../../../src/ai-services/context/clone-utils.ts) 中的 `finishContextSteps`、`prepareContextSteps` 实际管理 generator 的完成与协作调度，与消息复制无关。迁到[已有调度模块](../../../../src/ai-services/cooperative-task.ts)，删除旧导出。新建中转模块仍会增加一次跳转。 | 对比函数体与全部调用者，检查同步图、协作让步/取消、历史序列化和证据复制。此切片只改执行帮手的归属，保留 Agent、Host 和工具的准入与业务结果。 |
+| 2 | [声明生成器](../../../../scripts/generate-third-party-notices.mjs)和[检查器](../../../../scripts/check-third-party-notices.mjs)各实现嵌套/提升包定位、遍历和去重。共用纯遍历，调用者各自处理缺包、许可内容、排序与资源校验。共享整套清单判断会令同一错误同时通过生成与检查。 | 手写有嵌套、提升、重复/环与缺项的小图并独立指定预期；真实 lockfile 验证产物同一性和检查器诊断。 |
+| 3 | 约束同步运行时依赖图。单入口覆盖不足；新增第三方分析依赖会引入另一套解析规则。优先复用 esbuild 的多入口 metafile，按同一次模块装载中的源码边判断。 | 以真实旧环和有环、无环 fixture 验证失败与通过；区分类型擦除、动态导入、Worker/guest 源码资源。 |
+| 4 | [历史管理器](../../../../src/chat/chat-history-manager.ts)与[数据存储](../../../../src/chat/chat-history-store.ts)重复 `cloneMemoryMetadata`、证据失效和 contextTrace 投影。两者都处理 `ChatTurnMemoryMetadata`；可由 Chat 历史层暴露一个持久化投影。 | 对照管理器的保存/恢复和两种 store 的根层证据、旧记录、缺损元数据。模型上下文另有保留来源的规则，不直接并入。 |
+| 5 | [Agent Loop](../../../../src/ai-services/pa-agent-loop.ts)与[Dispatcher](../../../../src/ai-services/pa-agent-tool-dispatcher.ts)分别定义 `isPreflightOnlyToolResult`。二者对显式字段和 outcome 的判定相同，可归入现有 preflight facts 模块。 | 相同结果在生命周期事件和来源撤销后的分类必须一致。[活体回执](../../../../src/ai-services/pa-agent-preflight-facts.ts)另有 WeakSet 身份边界。 |
+| 6 | [普通工具](../../../../src/ai-services/chat-tool-registry.ts)与[WebSearch](../../../../src/ai-services/builtin-web-search-provider.ts)各自生成相同的参数修复记录。复用同一 helper、结果契约与数据形状，保留域内 schema 验证。 | 用实际 `prepareAndValidate` 覆盖标准输入和别名输入，并核对既有调用及导出。 |
+| 7 | 画像[调度器](../../../../src/ai-services/memory-extraction/extraction-scheduler.ts)、[治理端口](../../../../src/ai-services/memory-extraction/profile-governance-port.ts)与[存储](../../../../src/ai-services/memory-extraction/profile-store.ts)重复复制同一种 `UserProfileSnapshot`。已有快照类型可拥有复制规则。 | 核对嵌套证据、记录身份和数组隔离；持久化提交、准入撤销和本轮 prompt cache 的推进时机维持原契约。 |
+
+**需产品或架构决定才可改变的范围。** [命令职责契约](../../../architecture/pa-agent-architecture-plan.md#roles-and-ownership)留有移除 Host 的讨论，现有所有权仍有效。[B-189 行为契约](../../../product/specs/pa-bounded-code-cleanup-product-spec.md)保留模拟权益；启用真实授权服务会改变当前能力。修改历史库名或同步范围涉及设备已有数据，须先提出兼容与回退方案。以上问题均不阻挡不改变其语义的工程迁移。
+
+## Validation Log
+
+| 日期 | 检查 | 结果与适用范围 |
+| --- | --- | --- |
+| 2026-11-29 | 全 `src` 多入口依赖扫描，TS 5.8.3、esbuild 0.28.1，基线 `d5f5ebeb` | 已观察到上述边与同步环。尚无最终无环结论，后续必须针对迁移后的树复验。 |
+| 2026-11-29 | 迁移前协作调度、上下文摘要、协作上下文与 vault 观察四套现有 Jest | 主控留存的基线日志显示 4 suites、134 tests 通过。仅作迁移前的行为基线。 |
+| 2026-11-29 | 基线 `npm run check:third-party-notices` | 44 个运行时包、19 个打包资源。此结果只证明迁移前的清单通过检查，产物一致性和独立负例仍需验证。 |
+| 2026-11-29 | GLM 上下文迁移自查 | 已返回修改清单和静态核对。worker 的限定材料没有完整依赖和测试环境；完整树上的 Jest、构建、部署观察及独立复审尚未计入。 |
+
+## Closeout Readiness
+
+按批次在本 Tracker 添加实际提交、原始检查与独立复审结果。待运行时切片完成本地应用验证、工具链检查能够拒绝旧问题、其余可安全实施的高价值任务已处理或具体说明预算与重启条件后，再判定完成范围。收尾时按 GOV-009 处置当前地图、持续执行的约束及未解决事项。

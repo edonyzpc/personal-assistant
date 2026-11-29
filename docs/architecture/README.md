@@ -4,6 +4,7 @@
 
 ## 总览与 PA Agent
 
+- [从维护任务定位模块与状态](./module-ownership.md) — 查找当前调用方向、数据所有者、技术选择和构建入口。
 - [项目架构全景](./architecture-overview.md)
 - [PA Agent Architecture](./pa-agent-architecture-plan.md)
 - [PA Agent Runtime Lifecycle](./pa-agent-runtime-lifecycle-plan.md)

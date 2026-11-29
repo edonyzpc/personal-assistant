@@ -28,6 +28,7 @@
 
 ## Engineering Governance
 
+- [GOV-009 架构收敛与依赖约束](./governance/gov-009-architecture-convergence.md) — 按真实调用者归一职责，核对迁移与循环依赖。
 - [GOV-008 PA 测试与防御联合审计能力](./governance/gov-008-pa-test-audit.md) — 测试真实性、独有价值、防御必要性与成本；通过专项 skill 与现有验证流程实施。
 - [GOV-007 README 图文设计与交付契约](./governance/gov-007-readme-experience.md) — 产品展示、影响力、用户/开发分层、公开示例与双语验收；[原 B-193 历史验收](../archive/2026/b193-readme-validation.md)不代替新素材和展示效果验证。
 - [GOV-006 Lean Delivery And Beta Validation](./governance/gov-006-lean-delivery-and-beta-validation.md) — 验证复用、GLM恢复与beta流水线规则；[最终验证](./governance/gov-006-lean-delivery-and-beta-validation.md#final-validation-and-limits)。

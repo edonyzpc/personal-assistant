@@ -23,6 +23,7 @@ Tracker / Archive 记录当时的过程与证据；这些记录本身不能证�
 | 开始或继续开发 | [Development](./development/README.md) | 文档生命周期、SDD workflow、活跃开发包与验证规则 |
 | 一眼查看正在开发什么 | [Active Registry](./development/active/README.md) | 当前 L2/L3/L2G track 的入口；状态看 Tracker |
 | 复用文档结构 | [Templates](./development/templates/README.md) | Discovery、Decision、Product/Governance contract、Feature Home、Plan、SDD 与 Tracker 模板 |
+| 为跨模块修改找到所有者 | [模块所有权地图](./architecture/module-ownership.md) / [GOV-009](./development/governance/gov-009-architecture-convergence.md) | 入口、状态、外部效果与工程约束 |
 | 理解当前实现 | [Architecture](./architecture/README.md) | 当前 runtime、Memory/VSS、PA Agent、Settings、Statistics 契约 |
 | 查用户操作方法 | [Guides](./guides/README.md) | 面向用户的稳定使用指南 |
 | 发版、Beta、运行观测 | [Operations](./operations/README.md) | Release、BRAT、Telemetry runbook |
