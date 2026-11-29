@@ -14,7 +14,12 @@ import type {
     ImageGenerationConnectionPatch,
 } from "./ai-services/plugin-configuration";
 import type { APITokenCacheState } from "./ai-services/ai-utils";
-import type { AIConnection, AIConnectionsSettings } from "./ai-services/ai-connection-types";
+import {
+    AI_PURPOSES,
+    type AIConnection,
+    type AIPurpose,
+    type AIConnectionsSettings,
+} from "./ai-services/ai-connection-types";
 import type { PluginAIConfiguration } from "./ai-services/plugin-configuration";
 import {
     AIConnectionsSettingsView,
@@ -1062,7 +1067,7 @@ export class SettingTab extends PluginSettingTab {
     private pageletPreferencesContainer: HTMLElement | null = null;
     private pendingSettingsGroup: { id: string; targetId?: string } | null = null;
     private pendingSettingsAIDetail: {
-        target: "chat" | "embedding" | "image" | "default";
+        target: AIPurpose | "default";
         containerEl: HTMLElement;
     } | null = null;
     private pendingMemoryControlCenterTargetId: string | null = null;
@@ -1198,7 +1203,7 @@ export class SettingTab extends PluginSettingTab {
         this.focusPendingMemoryControlCenterTarget(this.memoryControlCenterSnapshotReady);
     }
 
-    openAIDetail(target: "chat" | "embedding" | "image" | "default" = "default"): void {
+    openAIDetail(target: AIPurpose | "default" = "default"): void {
         this.pendingSettingsGroup = null;
         if (!this.settingsVisible || !this.settingsDetailPage || !this.settingsLayout) {
             this.pendingSettingsAIDetail = { target, containerEl: this.containerEl };
@@ -2227,8 +2232,8 @@ export class SettingTab extends PluginSettingTab {
             return this.t("plugin.settings.connections.invalid");
         }
         const connections = saved.connections;
-        const bindings = saved.bindings as Record<"chat" | "embedding" | "image", unknown>;
-        for (const purpose of ["chat", "embedding", "image"] as const) {
+        const bindings = saved.bindings as Record<AIPurpose, unknown>;
+        for (const purpose of AI_PURPOSES) {
             const binding = bindings[purpose];
             if (!isRecord(binding) || !["inherit", "connection", "unconfigured"].includes(String(binding.mode))) {
                 return this.t("plugin.settings.connections.invalid");
@@ -2240,7 +2245,7 @@ export class SettingTab extends PluginSettingTab {
         if (saved.defaultConnectionId !== null && !defaultConnection) {
             return this.t("plugin.settings.connections.invalid");
         }
-        const exceptions = (["chat", "embedding", "image"] as const)
+        const exceptions = AI_PURPOSES
             .map(purpose => ({ purpose, binding: bindings[purpose] as { mode: string; connectionId?: unknown } }))
             .filter(({ binding }) => binding.mode !== "inherit")
             .map(purpose => {

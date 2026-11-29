@@ -1,11 +1,12 @@
 import { resolveAIConnection } from "./ai-connection-resolver";
-import type {
-    AIConnection,
-    AIConnectionsSettings,
-    AIConnectionIssue,
-    AIPurpose,
-    PurposeBinding,
-    ResolvedAIConnection,
+import {
+    AI_PURPOSES,
+    type AIConnection,
+    type AIConnectionsSettings,
+    type AIConnectionIssue,
+    type AIPurpose,
+    type PurposeBinding,
+    type ResolvedAIConnection,
 } from "./ai-connection-types";
 import { createConnectionDefaults, getProviderDefinition } from "./provider-definitions";
 
@@ -75,7 +76,6 @@ export interface AIConnectionCreationPreview extends AIConnectionSelectionPrevie
     usage: "default" | AIPurpose;
 }
 
-const PURPOSES: readonly AIPurpose[] = ["chat", "embedding", "image"];
 const PENDING_CONNECTION_ID = "__pa-pending-ai-connection__";
 
 function clone<T>(value: T): T {
@@ -110,7 +110,7 @@ export function normalizeSelectionPatch(patch: AIConnectionSelectionPatch): AICo
     }
     if (patch.bindings !== undefined) {
         normalized.bindings = {};
-        for (const purpose of PURPOSES) {
+        for (const purpose of AI_PURPOSES) {
             if (patch.bindings[purpose] !== undefined) {
                 normalized.bindings[purpose] = normalizeBinding(patch.bindings[purpose], purpose);
             }
@@ -125,7 +125,7 @@ function applySelectionPatch(
 ): AIConnectionsSettings {
     const next = clone(settings);
     if ("defaultConnectionId" in patch) next.defaultConnectionId = patch.defaultConnectionId ?? null;
-    for (const purpose of PURPOSES) {
+    for (const purpose of AI_PURPOSES) {
         const binding = patch.bindings?.[purpose];
         if (binding !== undefined) next.bindings[purpose] = clone(binding);
     }
@@ -172,7 +172,7 @@ function selectionImpact(
             changed: before.defaultConnectionId !== after.defaultConnectionId,
         };
     }
-    for (const purpose of PURPOSES) {
+    for (const purpose of AI_PURPOSES) {
         const beforeBinding = before.bindings[purpose];
         const afterBinding = after.bindings[purpose];
         const beforeEffective = effectiveFact(before, purpose);
@@ -216,7 +216,7 @@ export function selectionChangesSettings(
     const patch = normalizeSelectionPatch(submittedPatch);
     const after = applySelectionPatch(before, patch);
     return before.defaultConnectionId !== after.defaultConnectionId
-        || PURPOSES.some(purpose => !sameValue(before.bindings[purpose], after.bindings[purpose]));
+        || AI_PURPOSES.some(purpose => !sameValue(before.bindings[purpose], after.bindings[purpose]));
 }
 
 export function applyNormalizedSelectionPatch(

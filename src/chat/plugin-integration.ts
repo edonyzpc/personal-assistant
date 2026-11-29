@@ -1,4 +1,5 @@
 import { TFile, getFrontMatterInfo, type App } from "obsidian";
+import type { AIPurpose } from "../ai-services/ai-connection-types";
 
 import { decideDataBoundaryForSource } from "../pa/contracts";
 import { ImageProcessor } from "./image-processor";
@@ -66,7 +67,7 @@ export interface ChatHostActions {
     onSettingsChanged(listener: () => void | Promise<void>): () => void;
     scheduleMemoryExtractionAfterChatTurn(conversationId: string, turnCount: number): void;
     openMemorySettings(claimId?: string): void;
-    openAISettings?(target?: "chat" | "embedding" | "image"): void;
+    openAISettings?(target?: AIPurpose): void;
     completeAISetup(input: AISetupInput): Promise<AISetupResult>;
 }
 

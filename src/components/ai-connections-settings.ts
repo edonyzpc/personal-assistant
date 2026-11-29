@@ -6,20 +6,19 @@ import type {
     AIConnectionSelectionPreview,
     PluginAIConfiguration,
 } from '../ai-services/plugin-configuration';
-import type {
-    AIConnection,
-    AIConnectionsSettings,
-    AIPurpose,
-    PurposeBinding,
-    ResolvedAIConnection,
+import {
+    AI_PURPOSES,
+    type AIConnection,
+    type AIConnectionsSettings,
+    type AIPurpose,
+    type PurposeBinding,
+    type ResolvedAIConnection,
 } from '../ai-services/ai-connection-types';
 import { createConnectionDefaults, getProviderDefinition, getProviderDefinitions } from '../ai-services/provider-definitions';
 import { isHttpEndpoint, resolveAIConnection } from '../ai-services/ai-connection-resolver';
 import { confirmUserAction } from '../confirm';
 import type { PluginTranslator } from '../locales/plugin';
 import type { MemoryMaintenancePlan } from '../memory-manager';
-
-const PURPOSES: AIPurpose[] = ['chat', 'embedding', 'image'];
 
 interface ConnectionEditorDraft {
     draft: Partial<AIConnection>;
@@ -304,7 +303,7 @@ export class AIConnectionsSettingsView {
             if (!this.selectionDraft.defaultTouched) {
                 this.selectionDraft.defaultId = saved.defaultConnectionId ?? '';
             }
-            for (const purpose of PURPOSES) {
+            for (const purpose of AI_PURPOSES) {
                 const savedValue = this.bindingValue(saved.bindings[purpose]);
                 if (this.selectionDraft.purposeTouched[purpose]
                     && this.selectionDraft.values[purpose] === savedValue) {
@@ -324,7 +323,7 @@ export class AIConnectionsSettingsView {
         if (!saved) return { patch: undefined, preview: undefined, error: undefined };
         const invalidTarget = (draft.defaultTouched && draft.defaultId !== ''
             && !saved.connections.some(connection => connection.id === draft.defaultId))
-            || PURPOSES.some(purpose => draft.purposeTouched[purpose]
+            || AI_PURPOSES.some(purpose => draft.purposeTouched[purpose]
                 && draft.values[purpose] !== 'inherit'
                 && draft.values[purpose] !== ''
                 && !saved.connections.some(connection => connection.id === draft.values[purpose]));
@@ -333,7 +332,7 @@ export class AIConnectionsSettingsView {
         const savedDefault = saved.defaultConnectionId ?? '';
         if (draft.defaultId !== savedDefault) patch.defaultConnectionId = draft.defaultId || null;
         const bindings: Partial<Record<AIPurpose, PurposeBinding>> = {};
-        for (const purpose of PURPOSES) {
+        for (const purpose of AI_PURPOSES) {
             const savedValue = this.bindingValue(saved.bindings[purpose]);
             if (draft.values[purpose] !== savedValue) bindings[purpose] = this.bindingFromValue(draft.values[purpose]);
         }
@@ -447,7 +446,7 @@ export class AIConnectionsSettingsView {
         if (pending.kind === 'selection' && pending.status === 'applied' && this.selectionDraft !== null) {
             const patch = (pending.preview as AIConnectionSelectionPreview).patch;
             if (patch.defaultConnectionId !== undefined) this.selectionDraft.defaultTouched = false;
-            for (const purpose of PURPOSES) {
+            for (const purpose of AI_PURPOSES) {
                 if (patch.bindings?.[purpose] !== undefined) {
                     this.selectionDraft.purposeTouched[purpose] = false;
                 }
@@ -534,7 +533,7 @@ export class AIConnectionsSettingsView {
         this.decorateSummary(summary, this.text('purposes'), this.purposeDisclosureSummary(settings));
         purposes.addEventListener('toggle', () => { this.purposesOpen = purposes.open; });
         const purposeBody = purposes.createDiv({ cls: 'pa-settings-detail__body' });
-        for (const purpose of PURPOSES) {
+        for (const purpose of AI_PURPOSES) {
             const binding = settings.bindings[purpose];
             const selectedConnection = settings.connections.find(item => item.id === draft.values[purpose]);
             const row = new Setting(purposeBody)
@@ -598,7 +597,7 @@ export class AIConnectionsSettingsView {
                         if (patch?.defaultConnectionId !== undefined) {
                             draft.defaultId = patch.defaultConnectionId ?? '';
                         }
-                        for (const purpose of PURPOSES) {
+                        for (const purpose of AI_PURPOSES) {
                             const binding = patch?.bindings?.[purpose];
                             if (binding !== undefined) {
                                 draft.values[purpose] = this.bindingValue(binding);
@@ -643,7 +642,7 @@ export class AIConnectionsSettingsView {
     }
 
     private purposeDisclosureSummary(settings: AIConnectionsSettings): string {
-        const exceptions = PURPOSES
+        const exceptions = AI_PURPOSES
             .filter(purpose => settings.bindings[purpose].mode !== 'inherit')
             .map(purpose => {
                 const binding = settings.bindings[purpose];
@@ -774,7 +773,7 @@ export class AIConnectionsSettingsView {
         const settings = this.configuration.getAIConnections();
         const values: string[] = [];
         if (settings?.defaultConnectionId === connection.id) values.push(this.text('default'));
-        for (const purpose of PURPOSES) {
+        for (const purpose of AI_PURPOSES) {
             const binding = settings?.bindings[purpose];
             if (binding?.mode === 'connection' && binding.connectionId === connection.id) {
                 values.push(`${this.text(purpose)} · ${this.text('separate')}`);
@@ -806,7 +805,7 @@ export class AIConnectionsSettingsView {
             candidate,
         ];
         const issues: string[] = [];
-        for (const purpose of PURPOSES) {
+        for (const purpose of AI_PURPOSES) {
             if (definition?.adapters[purpose] === undefined) continue;
             const resolution = resolveAIConnection({
                 ...saved,
@@ -1055,7 +1054,7 @@ export class AIConnectionsSettingsView {
             const commonBody = draft.providerId === 'custom' ? this.root : advancedBody;
             const models = draft.models ?? {};
             const endpoints = draft.endpoints ?? {};
-            for (const purpose of PURPOSES) {
+            for (const purpose of AI_PURPOSES) {
                 const supported = definition?.adapters[purpose] !== undefined || models[purpose] !== undefined;
                 if (!supported) {
                     if (purpose === 'image' && draft.providerId === 'custom') {
@@ -1132,7 +1131,7 @@ export class AIConnectionsSettingsView {
             });
 
             if (connection) {
-                for (const purpose of PURPOSES) {
+                for (const purpose of AI_PURPOSES) {
                     if (definition?.adapters[purpose] === undefined && connection.models[purpose] === undefined) continue;
                     const row = new Setting(advancedBody).setName(this.text('endpoint', { purpose: this.text(purpose) }))
                         .setDesc(connection.endpoints[purpose]?.trim()
@@ -1331,7 +1330,7 @@ export class AIConnectionsSettingsView {
         if (!settings) return;
         this.openSubpage('deletion', this.text('delete'), () => {
             this.root.createEl('p', { text: this.text('deleteHelp', { name: connection.name }) });
-            const effectivePurposes = PURPOSES.filter(purpose => {
+            const effectivePurposes = AI_PURPOSES.filter(purpose => {
                 const effective = resolveAIConnection(settings, purpose);
                 return effective.ok && effective.connection.connectionId === connection.id;
             });
@@ -1349,7 +1348,7 @@ export class AIConnectionsSettingsView {
                 });
             }
             const replacement: Parameters<PluginAIConfiguration['deleteAIConnection']>[1] = { bindings: {} };
-            const affected = PURPOSES.filter(purpose => settings.bindings[purpose].mode === 'connection'
+            const affected = AI_PURPOSES.filter(purpose => settings.bindings[purpose].mode === 'connection'
                 && settings.bindings[purpose].connectionId === connection.id);
             const replaceRow = (name: string, onChange: (value: string) => void) => {
                 new Setting(this.root).setName(name).addDropdown(dropdown => {

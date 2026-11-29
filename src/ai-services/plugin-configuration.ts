@@ -23,8 +23,13 @@ import {
     resolveAIConnection as resolveSavedAIConnection,
     resolveLegacyAIProviderId,
 } from "./ai-connection-resolver";
-import type {
-    AIConnection, AIConnectionsSettings, AIPurpose, PurposeBinding, AIConnectionResolution,
+import {
+    AI_PURPOSES,
+    type AIConnection,
+    type AIConnectionsSettings,
+    type AIPurpose,
+    type PurposeBinding,
+    type AIConnectionResolution,
 } from "./ai-connection-types";
 import {
     applyNormalizedSelectionPatch,
@@ -1320,8 +1325,6 @@ function normalizeAPIToken(value: unknown): string | null {
     const normalized = value.trim();
     return normalized || null;
 }
-
-const AI_PURPOSES: readonly AIPurpose[] = ["chat", "embedding", "image"];
 
 function cloneConnectionSettings(settings: AIConnectionsSettings): AIConnectionsSettings {
     return JSON.parse(JSON.stringify(settings)) as AIConnectionsSettings;

@@ -1,5 +1,7 @@
 /** Shared data contracts for saved AI connections. Secret values never belong here. */
-export type AIPurpose = "chat" | "embedding" | "image";
+export const AI_PURPOSES = ["chat", "embedding", "image"] as const;
+
+export type AIPurpose = typeof AI_PURPOSES[number];
 
 export type PurposeBinding =
     | { mode: "inherit" }

@@ -66,6 +66,7 @@ import {
     type AIProviderConfigurationPatch,
     type ImageGenerationConnectionPatch,
 } from './ai-services/plugin-configuration';
+import type { AIPurpose } from './ai-services/ai-connection-types';
 import {
     PluginGovernanceStorage,
     MemoryGovernanceBootstrapError,
@@ -4579,7 +4580,7 @@ export class PluginManager extends Plugin {
         setPlatformTimeout(() => this.settingTab.openGroup("memory-personalization", targetId, { external: true }), 0);
     }
 
-    private openAISettings(target: "chat" | "embedding" | "image" = "chat"): void {
+    private openAISettings(target: AIPurpose = "chat"): void {
         openSettings(this.app);
         openSettingsTab(this.app, "personal-assistant");
         this.settingTab.openAIDetail(target);

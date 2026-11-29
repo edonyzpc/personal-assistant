@@ -1,4 +1,5 @@
 import { WorkspaceLeaf, MarkdownView, Notice, ItemView, Modal, Platform, setIcon, Component, TFile, type EventRef, type ViewStateResult } from 'obsidian';
+import type { AIPurpose } from '../ai-services/ai-connection-types';
 import { ChatService, type AgentEvent, type ChatAgentStatus, type ChatContextUsedItem, type ChatMessage, type ChatTurnMemoryMetadata } from '../ai-services/chat-service';
 import { BUNDLED_SKILL_CATALOG } from '../ai-services/bundled-skill-catalog';
 import { parseGhostCommand } from '../ghost-publishing/entry';
@@ -1202,7 +1203,7 @@ export class LLMView extends ItemView {
             appWithSettings.setting?.open();
             appWithSettings.setting?.openTabById('personal-assistant');
         };
-        const openAIConfigurationSettings = (target: 'chat' | 'embedding' | 'image' = 'chat') => {
+        const openAIConfigurationSettings = (target: AIPurpose = 'chat') => {
             if (this.host.openAISettings) {
                 this.host.openAISettings(target);
                 return;
