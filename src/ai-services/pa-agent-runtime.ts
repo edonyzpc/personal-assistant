@@ -91,7 +91,7 @@ import { PaAgentContextSummarizer,
     type PaAgentSummaryInvoke } from "./context/PaAgentContextSummarizer";
 import { resolvePaAgentInputTokenLimit, resolvePaAgentPromptCharCeiling,
     type PaAgentModelBudgetFacts } from "./context/PaAgentContextBudget";
-import { prepareContextSteps } from "./context/clone-utils";
+import { prepareContextSteps } from "./cooperative-task";
 import { getPaAgentToolSummaryCandidates } from './context/PaAgentContextCompactor';
 import { isCurrentHistorySummary, projectPaAgentSummaryActionStates,
     projectPaAgentRetainedActionFactsSteps, matchesPaAgentHistorySummaryPayloadSteps,

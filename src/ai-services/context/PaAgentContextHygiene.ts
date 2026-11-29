@@ -1,5 +1,6 @@
 import type { PaAgentMessage } from "../chat-types";
-import { cloneMessage, finishContextSteps } from "./clone-utils";
+import { cloneMessage } from "./clone-utils";
+import { finishContextSteps } from "../cooperative-task";
 
 const STATUS_ONLY_OUTCOMES = new Set(["duplicate_skipped", "policy_rejected"]);
 

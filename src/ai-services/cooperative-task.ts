@@ -38,6 +38,24 @@ export function createCooperativeTask(signal?: AbortSignal, assertCurrent?: () =
     };
 }
 
+/** Compatibility readers and async preparation consume the same context algorithm. */
+export function finishContextSteps<T>(steps: Generator<void, T, void>): T {
+    let next = steps.next();
+    while (!next.done) next = steps.next();
+    return next.value;
+}
+
+export async function prepareContextSteps<T>(steps: Generator<void, T, void>, signal?: AbortSignal, maxItems?: number): Promise<T> {
+    const task = createCooperativeTask(signal, undefined, maxItems);
+    await task.checkpoint();
+    let next = steps.next();
+    while (!next.done) {
+        await task.checkpoint();
+        next = steps.next();
+    }
+    return next.value;
+}
+
 function now(): number {
     return typeof performance === 'undefined' ? Date.now() : performance.now();
 }

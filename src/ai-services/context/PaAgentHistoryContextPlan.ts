@@ -2,7 +2,7 @@ import type { ChatMessage } from "../chat-types";
 import { escapeTaggedBoundary } from "../agent-utils";
 import type { PaAgentHistoryContextPlan } from "./PaAgentContextSummaryTypes";
 import { encodeAdjacentRepeatsSteps, encodeToolResultTextSteps } from "./PaAgentContextTextEncoding";
-import { finishContextSteps } from './clone-utils';
+import { finishContextSteps } from '../cooperative-task';
 import { stringifyContextSteps } from './PaAgentContextSerialization';
 import { chatHistoryImageMetadata } from "../chat-image-identity";
 import { projectPaAgentActionHistory, additionalHistoricalActionStates, canSummarizeReadOnlyActionHistory, summarizableReadOnlyResultIds } from "../pa-agent-action-history";

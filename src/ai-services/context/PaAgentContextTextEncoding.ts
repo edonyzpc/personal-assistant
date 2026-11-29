@@ -102,5 +102,5 @@ function isSentenceBoundary(code: number): boolean {
     return code === 46 || code === 33 || code === 63
         || code === 0x3002 || code === 0xff01 || code === 0xff1f;
 }
-import { finishContextSteps } from './clone-utils';
+import { finishContextSteps } from '../cooperative-task';
 import { stringifyContextSteps } from './PaAgentContextSerialization';

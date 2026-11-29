@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, jest } from "@jest/globals";
 import type { ChatMessage } from "../src/ai-services/chat-types";
 import { PaAgentContextSummarizer, type PaAgentSummaryInvoke, type PaAgentSummaryRequest } from "../src/ai-services/context/PaAgentContextSummarizer";
 import { fitFullHistory, formatHistoryMessages, formatSemanticHistorySummary, historySummaryContent, planHistoryContext, protectedHistorySourceIndexesSteps } from "../src/ai-services/context/PaAgentHistoryContextPlan";
-import { finishContextSteps } from '../src/ai-services/context/clone-utils';
+import { finishContextSteps } from '../src/ai-services/cooperative-task';
 import { PaAgentContextProjector } from '../src/ai-services/context/PaAgentContextProjector';
 import type { PaAgentToolSummarySource } from "../src/ai-services/context/PaAgentContextSummaryTypes";
 import { isCurrentHistorySummary, isCurrentToolSummary, projectPaAgentRetainedActionFacts, type PaAgentRetainedActionFacts } from '../src/ai-services/context/PaAgentContextSummaryTypes';

@@ -13,7 +13,7 @@ import { MemoryChatHistoryStore, IndexedDbChatHistoryStore, buildTurnRecordKey }
 import { ChatHistoryManager } from '../src/chat/chat-history-manager';
 import { PaAgentContextProjector } from '../src/ai-services/context/PaAgentContextProjector';
 import { formatHistoryMessages, planHistoryContext, historySummaryContentSteps } from '../src/ai-services/context/PaAgentHistoryContextPlan';
-import { finishContextSteps } from '../src/ai-services/context/clone-utils';
+import { finishContextSteps } from '../src/ai-services/cooperative-task';
 import { isCurrentHistorySummary, projectPaAgentRetainedActionFacts } from '../src/ai-services/context/PaAgentContextSummaryTypes';
 import { PaAgentContextSummarizer, buildPaAgentDeterministicActionSummary } from '../src/ai-services/context/PaAgentContextSummarizer';
 import { TaskSourceRun } from '../src/ai-services/task-source-run';

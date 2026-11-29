@@ -13,9 +13,8 @@ import { TurnExecutionDeadline } from "../agent-runtime-primitives";
 import { createAbortError, throwIfAborted } from "../chat-utils";
 import { planHistoryContextSteps, type ColdWritingVersion } from "./PaAgentHistoryContextPlan";
 import { encodeAdjacentRepeatsSteps, type RepeatedSourceContent } from "./PaAgentContextTextEncoding";
-import { prepareContextSteps } from './clone-utils';
 import { stringifyContextAsync, stringifyContextSteps, cloneContextJsonAsync } from './PaAgentContextSerialization';
-import { createCooperativeTask } from '../cooperative-task';
+import { createCooperativeTask, prepareContextSteps } from '../cooperative-task';
 import {
     isCurrentHistorySummaryAsync,
     isCurrentToolSummary,

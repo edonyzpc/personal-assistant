@@ -5,7 +5,7 @@ import { canonicalContextJsonAsync, stringifyContextAsync, cloneContextJsonAsync
 import { stableJson, prepareVaultObservationProjection } from '../src/ai-services/vault-observation-evidence';
 import type { PaAgentMessage } from '../src/ai-services/chat-types';
 import { encodeToolResultTextSteps } from '../src/ai-services/context/PaAgentContextTextEncoding';
-import { prepareContextSteps } from '../src/ai-services/context/clone-utils';
+import { prepareContextSteps } from '../src/ai-services/cooperative-task';
 
 function projectionInput(): PaAgentContextManagerInput {
     const transcript: PaAgentMessage[] = [];

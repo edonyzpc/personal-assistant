@@ -7,7 +7,7 @@ import { additionalHistoricalActionStates, projectPaAgentActionHistory, projectP
 import type { projectPaAgentToolStatus } from '../pa-agent-action-history';
 import { parseRunSourceSelection } from '../chat-source-scope';
 import { extractCanonicalTurnMetadata, readChatHistoryTurnMetadata } from '../pa-agent-history';
-import { finishContextSteps, prepareContextSteps } from './clone-utils';
+import { finishContextSteps, prepareContextSteps } from '../cooperative-task';
 import { cloneActionStateBinding, cloneActionStates, projectActionStates, projectActionSummaryFacts, type PaAgentActionSummaryFact } from '../pa-agent-result-facts';
 import { cloneChatHostProvenance } from '../chat-provenance';
 import type { PaAgentActionCall } from '../pa-agent-action-history';

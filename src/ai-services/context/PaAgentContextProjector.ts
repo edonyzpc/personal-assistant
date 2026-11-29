@@ -9,7 +9,7 @@ import type { PaAgentContextCompactor } from "./PaAgentContextCompactor";
 import { fitFullHistorySteps, formatHistoryMessagesSteps, formatSemanticHistorySummary,
     historySummaryPrefixLimitSteps, coldWritingHistoryReferencesSteps, historyRecord, coldWritingHistoryRecord,
     type ColdWritingVersion, type PaAgentColdWritingReferences, type PaAgentColdWritingProjection } from "./PaAgentHistoryContextPlan";
-import { finishContextSteps } from './clone-utils';
+import { finishContextSteps } from '../cooperative-task';
 import { isCurrentHistorySummarySteps, type PaAgentContextSummaries } from "./PaAgentContextSummaryTypes";
 import type { GenerationInputBackgroundSources } from "../generation-input-snapshot";
 

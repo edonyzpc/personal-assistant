@@ -1,5 +1,6 @@
 import type { ChatMessage, PaAgentMessage } from "../chat-types";
-import { cloneTranscriptSteps, finishContextSteps } from "./clone-utils";
+import { cloneTranscriptSteps } from "./clone-utils";
+import { finishContextSteps } from "../cooperative-task";
 import { isCurrentToolSummary, type PaAgentContextSummaries } from "./PaAgentContextSummaryTypes";
 import { encodeToolResultTextSteps } from './PaAgentContextTextEncoding';
 import { summarizableReadOnlyResultIds } from '../pa-agent-action-history';

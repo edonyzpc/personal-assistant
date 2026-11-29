@@ -5,25 +5,6 @@ import { cloneMemoryManagementEvidence } from "../memory-management-evidence";
 import { cloneSourceRecord } from "../source-store";
 import { cloneInputLineage } from "../input-lineage";
 import { cloneResultFact } from "../pa-agent-result-facts";
-import { createCooperativeTask } from "../cooperative-task";
-
-/** Compatibility readers and async preparation consume the same context algorithm. */
-export function finishContextSteps<T>(steps: Generator<void, T, void>): T {
-    let next = steps.next();
-    while (!next.done) next = steps.next();
-    return next.value;
-}
-
-export async function prepareContextSteps<T>(steps: Generator<void, T, void>, signal?: AbortSignal, maxItems?: number): Promise<T> {
-    const task = createCooperativeTask(signal, undefined, maxItems);
-    await task.checkpoint();
-    let next = steps.next();
-    while (!next.done) {
-        await task.checkpoint();
-        next = steps.next();
-    }
-    return next.value;
-}
 
 export function cloneMessage(message: PaAgentMessage): PaAgentMessage {
     const inputLineage = cloneInputLineage(message.inputLineage);

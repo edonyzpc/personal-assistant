@@ -1,5 +1,4 @@
-import { finishContextSteps, prepareContextSteps } from './clone-utils';
-import { createCooperativeTask, sortCooperatively } from '../cooperative-task';
+import { createCooperativeTask, finishContextSteps, prepareContextSteps, sortCooperatively } from '../cooperative-task';
 
 const STRING_CHUNK_CHARS = 16_384;
 // JSON visits include several cheap steps per field; keep the time budget, avoid a timer per few fields.
