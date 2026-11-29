@@ -10,7 +10,8 @@ import type {
 } from "./chat-types";
 import { PA_AGENT_CANONICAL_TURN_SCHEMA_VERSION } from "./chat-types";
 import { cloneSourceRecord } from "./source-store";
-import { cloneContextReductionReceipt, createContextPagerStateFromChatContextUsed } from "../pa";
+import { createContextPagerStateFromChatContextUsed } from "../pa";
+import { cloneContextReductionReceipt, clonePersistedContextTrace } from "../pa/contracts/context-trace";
 import { cloneMessageImages } from "../chat/image-types";
 import { parseRunSourceSelection } from './chat-source-scope';
 import { cloneInputLineage, unionInputLineages } from './input-lineage';
@@ -279,7 +280,7 @@ function cloneTurnMetadata(metadata: ChatTurnMemoryMetadata): ChatTurnMemoryMeta
             ? { runSourceSelection: parseRunSourceSelection(metadata.runSourceSelection) } : {}),
         ...(cloneInputLineage(metadata.inputLineage)
             ? { inputLineage: cloneInputLineage(metadata.inputLineage) } : {}),
-        ...(metadata.contextTrace ? { contextTrace: cloneContextTrace(metadata.contextTrace) } : {}),
+        ...(metadata.contextTrace ? { contextTrace: clonePersistedContextTrace(metadata.contextTrace) } : {}),
         ...(metadata.vaultObservationContractVersion === 1 ? {
             ...(metadata.vaultObservationEvidenceInvalid ? {
                 vaultObservationEvidence: [],
@@ -322,25 +323,6 @@ function cloneToolMetadata(metadata: Record<string, unknown>): Record<string, un
         }
     }
     return copy;
-}
-
-function cloneContextTrace(trace: NonNullable<ChatTurnMemoryMetadata["contextTrace"]>): NonNullable<ChatTurnMemoryMetadata["contextTrace"]> {
-    const { reduction: rawReduction, ...rest } = trace;
-    const reduction = cloneContextReductionReceipt(rawReduction);
-    return {
-        ...rest,
-        ...(reduction ? { reduction } : {}),
-        usedSourceRefs: trace.usedSourceRefs.map((ref) => ({
-            ...ref,
-            whyShown: ref.whyShown ? [...ref.whyShown] : undefined,
-        })),
-        skippedSourceRefs: trace.skippedSourceRefs.map((ref) => ({
-            ...ref,
-            whyShown: ref.whyShown ? [...ref.whyShown] : undefined,
-        })),
-        usedMemoryRefs: trace.usedMemoryRefs.map((ref) => ({ ...ref })),
-        droppedMemoryRefs: trace.droppedMemoryRefs.map((ref) => ({ ...ref })),
-    };
 }
 
 function cloneContextUsedItem(item: ChatContextUsedItem): ChatContextUsedItem {

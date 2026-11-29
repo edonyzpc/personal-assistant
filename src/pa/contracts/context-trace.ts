@@ -90,6 +90,25 @@ export function cloneContextReductionReceipt(value: unknown): ContextReductionRe
         : undefined;
 }
 
+export function clonePersistedContextTrace(trace: PersistedContextTrace): PersistedContextTrace {
+    const { reduction: rawReduction, ...rest } = trace;
+    const reduction = cloneContextReductionReceipt(rawReduction);
+    return {
+        ...rest,
+        ...(reduction ? { reduction } : {}),
+        usedSourceRefs: trace.usedSourceRefs.map((ref) => ({
+            ...ref,
+            whyShown: ref.whyShown ? [...ref.whyShown] : undefined,
+        })),
+        skippedSourceRefs: trace.skippedSourceRefs.map((ref) => ({
+            ...ref,
+            whyShown: ref.whyShown ? [...ref.whyShown] : undefined,
+        })),
+        usedMemoryRefs: trace.usedMemoryRefs.map((ref) => ({ ...ref })),
+        droppedMemoryRefs: trace.droppedMemoryRefs.map((ref) => ({ ...ref })),
+    };
+}
+
 export function isContextDropReason(value: unknown): value is ContextDropReason {
     return typeof value === "string" && (CONTEXT_DROP_REASONS as readonly string[]).includes(value);
 }

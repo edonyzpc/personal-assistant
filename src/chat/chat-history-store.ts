@@ -1,7 +1,7 @@
 import type { Vault } from "obsidian";
 import { getVaultStorageScopeSource } from "../obsidian-paths";
 import { getPlatformIDBKeyRange, getPlatformIndexedDB } from "../platform-dom";
-import { cloneContextReductionReceipt } from "../pa/contracts/context-trace";
+import { clonePersistedContextTrace } from "../pa/contracts/context-trace";
 import { parseConversationSourceSelection, parseRunSourceSelection,
     type ChatSourceScope, type ConversationSourceSelection } from "../ai-services/chat-source-scope";
 import { cloneChatHostProvenance, type ChatHostProvenance } from "../ai-services/chat-provenance";
@@ -2031,7 +2031,7 @@ export function clonePersistedChatTurnMemoryMetadata(metadata: ChatTurnMemoryMet
             ? { runSourceSelection: parseRunSourceSelection(metadata.runSourceSelection) } : {}),
         ...(cloneRecordedInputLineage(metadata.inputLineage)
             ? { inputLineage: cloneRecordedInputLineage(metadata.inputLineage) } : {}),
-        ...(metadata.contextTrace ? { contextTrace: cloneContextTrace(metadata.contextTrace) } : {}),
+        ...(metadata.contextTrace ? { contextTrace: clonePersistedContextTrace(metadata.contextTrace) } : {}),
         ...(metadata.vaultObservationContractVersion === 1 ? clonePersistedVaultObservationEvidenceState(metadata) : {}),
         ...(metadata.memoryManagementContractVersion === 1 ? cloneManagementEvidenceState(metadata) : {}),
     };
@@ -2087,25 +2087,6 @@ export function clonePersistedVaultObservationEvidenceState(metadata: Pick<
     } catch {
         return invalidState;
     }
-}
-
-function cloneContextTrace(trace: NonNullable<ChatTurnMemoryMetadata["contextTrace"]>): NonNullable<ChatTurnMemoryMetadata["contextTrace"]> {
-    const { reduction: rawReduction, ...rest } = trace;
-    const reduction = cloneContextReductionReceipt(rawReduction);
-    return {
-        ...rest,
-        ...(reduction ? { reduction } : {}),
-        usedSourceRefs: trace.usedSourceRefs.map((ref) => ({
-            ...ref,
-            whyShown: ref.whyShown ? [...ref.whyShown] : undefined,
-        })),
-        skippedSourceRefs: trace.skippedSourceRefs.map((ref) => ({
-            ...ref,
-            whyShown: ref.whyShown ? [...ref.whyShown] : undefined,
-        })),
-        usedMemoryRefs: trace.usedMemoryRefs.map((ref) => ({ ...ref })),
-        droppedMemoryRefs: trace.droppedMemoryRefs.map((ref) => ({ ...ref })),
-    };
 }
 
 export function clonePersistedContextUsedItem(item: ChatContextUsedItem): ChatContextUsedItem {
