@@ -8,7 +8,7 @@ import {
     type SkippedSourceRef,
     type UISourceRef,
 } from "./contracts";
-import { normalizeVaultPath, normalizeTag, uniqueStrings } from "./helpers";
+import { normalizeVaultPath, normalizeTag, stableHash, uniqueStrings } from "./helpers";
 import {
     applyRetrievalHabitProfileToEvidence,
     type RetrievalHabitProfileSettings,
@@ -630,10 +630,5 @@ function stringifyContent(content: unknown): string {
 }
 
 function stableSourceId(path: string): string {
-    let hash = 2166136261;
-    for (let index = 0; index < path.length; index += 1) {
-        hash ^= path.charCodeAt(index);
-        hash = Math.imul(hash, 16777619);
-    }
-    return `source-${(hash >>> 0).toString(16).padStart(8, "0")}`;
+    return `source-${stableHash(path)}`;
 }

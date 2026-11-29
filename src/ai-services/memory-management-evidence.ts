@@ -1,5 +1,6 @@
 import type { ChatMessage, PaAgentMessage } from "./chat-types";
 import type { MemoryManagementOperation } from "./memory-management-types";
+import { stableHash } from "../pa/helpers";
 
 export const MEMORY_MANAGEMENT_CONTRACT_VERSION = 1 as const;
 
@@ -54,13 +55,8 @@ export function stableMemoryJson(value: unknown): string {
 }
 
 export function boundedMemoryFingerprint(value: unknown): string {
-    let hash = 2166136261;
     const text = stableMemoryJson(value);
-    for (let index = 0; index < text.length; index += 1) {
-        hash ^= text.charCodeAt(index);
-        hash = Math.imul(hash, 16777619);
-    }
-    return (hash >>> 0).toString(16).padStart(8, "0");
+    return stableHash(text);
 }
 
 function itemIdentity(item: Record<string, unknown>): string {

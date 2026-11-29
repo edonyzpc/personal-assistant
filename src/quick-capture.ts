@@ -3,7 +3,7 @@ import { App, Modal, Notice, TFile, normalizePath } from "obsidian";
 import { validateAppendConfinement, validateTargetConfinementSync } from "./ai-services/write-action-framework/target-confinement";
 import { getPluginUiLanguage, pluginT } from "./locales/plugin";
 import { buildNoteTemplateContext, DEFAULT_NOTE_TEMPLATE, insertNoteTemplateContent, renderNoteTemplate } from "./note-template";
-import { isRecord, parentFolder } from "./pa/helpers";
+import { isRecord, parentFolder, stableHashBase36 } from "./pa/helpers";
 import { linkRecordToIndex } from "./plugin/record-index";
 
 export const QUICK_CAPTURE_COMMAND_ID = "pa-quick-capture";
@@ -106,17 +106,8 @@ export function mergeQuickCaptureSettings(loaded: unknown): QuickCaptureSettings
     };
 }
 
-function quickCaptureHash(text: string): string {
-    let hash = 2166136261;
-    for (let index = 0; index < text.length; index += 1) {
-        hash ^= text.charCodeAt(index);
-        hash = Math.imul(hash, 16777619);
-    }
-    return (hash >>> 0).toString(36);
-}
-
 export function buildQuickCaptureId(rawText: string, timestamp: Date): string {
-    return `qc-${timestamp.getTime().toString(36)}-${quickCaptureHash(rawText).slice(0, 8)}`;
+    return `qc-${timestamp.getTime().toString(36)}-${stableHashBase36(rawText).slice(0, 8)}`;
 }
 
 function ensureMarkdownExtension(path: string): string {

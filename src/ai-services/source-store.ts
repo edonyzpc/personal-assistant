@@ -1,6 +1,7 @@
 import type {
     SourceRecord,
 } from "./chat-types";
+import { stableHash } from "../pa/helpers";
 
 export interface SourceRecordInput extends Omit<SourceRecord, "dedupKey"> {
     dedupKey?: string;
@@ -59,12 +60,7 @@ export function sanitizeWebSourceUrl(rawUrl: string): string | null {
 }
 
 export function createSourceDedupKey(locator: string): string {
-    let hash = 2166136261;
-    for (let index = 0; index < locator.length; index++) {
-        hash ^= locator.charCodeAt(index);
-        hash = Math.imul(hash, 16777619);
-    }
-    return `source:${(hash >>> 0).toString(16).padStart(8, "0")}`;
+    return `source:${stableHash(locator)}`;
 }
 
 function normalizeSourceText(value: string | undefined, maxChars: number): string | undefined {
