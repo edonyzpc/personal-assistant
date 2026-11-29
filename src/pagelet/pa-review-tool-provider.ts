@@ -69,6 +69,7 @@ import {
 import {
     assembleReviewNote,
     buildReviewMetadata,
+    ensureReviewFolder,
     formatPageletIsoTimestamp,
     resolveReviewNotePath,
     writeReviewNote,
@@ -472,7 +473,7 @@ async function writeGeneratedReviewNote(args: {
     const folder = finalPath.includes("/")
         ? finalPath.slice(0, finalPath.lastIndexOf("/"))
         : "";
-    await ensureFolder(args.vault.adapter, folder);
+    await ensureReviewFolder(args.vault.adapter, folder);
     if (await args.vault.adapter.exists(finalPath)) {
         throw Object.assign(
             new Error(`Pagelet review target already exists: ${finalPath}`),
@@ -490,20 +491,6 @@ async function writeGeneratedReviewNote(args: {
             tokenCost: args.note.tokenCost,
         },
     };
-}
-
-async function ensureFolder(
-    adapter: PageletReviewIOAdapter,
-    folder: string,
-): Promise<void> {
-    const parts = normalizePath(folder).split("/").filter(Boolean);
-    let current = "";
-    for (const segment of parts) {
-        current = current ? `${current}/${segment}` : segment;
-        if (!(await adapter.exists(current))) {
-            await adapter.mkdir(current);
-        }
-    }
 }
 
 /**

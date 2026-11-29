@@ -599,7 +599,7 @@ export async function writeReviewNote(
         });
     const folder = folderFromPath(finalPath) ?? resolveReviewsFolderPath(input.settings.reviewsFolder);
 
-    await ensureFolder(input.vault.adapter, folder);
+    await ensureReviewFolder(input.vault.adapter, folder);
 
     if (await input.vault.adapter.exists(finalPath)) {
         throw Object.assign(
@@ -635,7 +635,7 @@ export async function writeReviewNote(
 }
 
 // ---------------------------------------------------------------------------
-// Internal IO helpers
+// Shared IO helpers
 // ---------------------------------------------------------------------------
 
 /**
@@ -644,7 +644,7 @@ export async function writeReviewNote(
  * across the plugin (an existing folder is a no-op; the only async cost is
  * the `exists` probes).
  */
-async function ensureFolder(
+export async function ensureReviewFolder(
     adapter: PageletReviewIOAdapter,
     folder: string,
 ): Promise<void> {
