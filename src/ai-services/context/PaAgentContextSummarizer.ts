@@ -8,6 +8,7 @@ import { cloneChatHostProvenance } from '../chat-provenance';
 import { cloneInputLineage } from "../input-lineage";
 import { readChatHistoryTurnMetadata } from "../pa-agent-history";
 import { projectPaAgentToolStatus } from '../pa-agent-action-history';
+import { stableJson } from "../vault-observation-evidence";
 import { historySummaryContentSteps, protectedHistorySourceIndexesSteps } from './PaAgentHistoryContextPlan';
 import { TurnExecutionDeadline } from "../agent-runtime-primitives";
 import { createAbortError, throwIfAborted } from "../chat-utils";
@@ -42,6 +43,8 @@ export interface PaAgentSummaryRequest {
 
 export type PaAgentSummaryInvoke = (payload: PaAgentSummaryRequest, signal: AbortSignal) => Promise<unknown>;
 
+type PaAgentSummaryActionResult = NonNullable<PaAgentSummaryBindingSource['actionResult']>;
+
 const FIELDS = ["goals", "constraints", "decisions", "completed", "open_questions", "facts"] as const;
 type SummaryField = typeof FIELDS[number];
 interface SummaryItem { text: string; sourceMessages: number[] }
@@ -50,7 +53,9 @@ interface SourceMessage {
     index: number;
     role: "user" | "assistant" | "tool";
     content: string;
-    actionResult?: PaAgentSummaryBindingSource['actionResult'];
+    actionResult?: PaAgentSummaryActionResult;
+    /** Model-visible status; Host result ids are represented by sourceMessages.index. */
+    wireActionResult?: Omit<PaAgentSummaryActionResult, "id">;
     actionStates?: PaAgentSummaryBindingSource['actionStates'];
     /** Trusted Host owner classification for a tool source; never derived from content. */
     actionOwner?: PaAgentActionState['owner'];
@@ -72,6 +77,7 @@ const REQUEST_RESERVE_CHARS = 512;
 const MAX_HISTORY_SUMMARY_CHARS = 8_000;
 export const MAX_TOOL_SUMMARY_CHARS = 1_500;
 const MAX_TOOL_CACHE_ENTRIES = 8;
+const MAX_TOOL_SUMMARY_MEMO_ENTRIES = 8;
 const MIN_SUMMARY_CHARS = JSON.stringify({
     goals: [], constraints: [], decisions: [], completed: [], open_questions: [],
     facts: [{ text: "x", sourceMessages: [1] }],
@@ -223,6 +229,8 @@ export class PaAgentContextSummarizer {
     async prepareTool(input: {
         source: PaAgentToolSummarySource;
         maxSummaryChars?: number;
+        /** Run-scoped reuse for admitted successful single-source read_note observations. */
+        readonly readNoteSummaryMemo?: Map<string, string>;
         invoke: PaAgentSummaryInvoke;
         signal?: AbortSignal;
         deadlineManagedByInvoke?: boolean;
@@ -244,9 +252,24 @@ export class PaAgentContextSummarizer {
             const result = await cloneToolSummaryAsync(cached, input.signal);
             return !this.disposed && preparationGeneration === this.generation ? result : undefined;
         }
+        const actionResult = projectPaAgentToolStatus(source);
+        const reusableReadNote = input.readNoteSummaryMemo !== undefined && canReuseReadNoteSummary(source);
+        const wireActionResult = reusableReadNote ? { ...actionResult, id: undefined } : actionResult;
+        const memoKey = reusableReadNote
+            ? stableJson([source.toolName, wireActionResult, maxChars]) + source.content.promptText
+            : undefined;
+        const memoText = memoKey === undefined ? undefined : input.readNoteSummaryMemo?.get(memoKey);
+        if (memoText !== undefined && memoText.length < source.content.promptText.length) {
+            const rebound: PaAgentToolSummary = { text: memoText, source };
+            if (isCurrentToolSummary(rebound, input.source)) {
+                const result = await cloneToolSummaryAsync(rebound, input.signal);
+                return !this.disposed && preparationGeneration === this.generation ? result : undefined;
+            }
+        }
         return this.runBounded(input.signal, async (signal, generation) => {
         const structured = await summarizeSources([
-            { index: 1, role: "tool", content: source.content.promptText, actionResult: projectPaAgentToolStatus(source),
+            { index: 1, role: "tool", content: source.content.promptText, actionResult,
+                ...(wireActionResult !== actionResult ? { wireActionResult } : {}),
                 actionOwner: PA_AGENT_ACTION_OWNER_TOOL_NAMES[source.toolName] },
         ], undefined, maxChars, `tool_result (${source.toolName}; isError=${source.isError})`, input.invoke,
             signal, input.deadlineManagedByInvoke ? Number.POSITIVE_INFINITY : this.options.toolTimeoutMs ?? 1_800_000);
@@ -257,6 +280,13 @@ export class PaAgentContextSummarizer {
             this.toolCache.delete(key);
             this.toolCache.set(key, summary);
             while (this.toolCache.size > MAX_TOOL_CACHE_ENTRIES) this.toolCache.delete(this.toolCache.keys().next().value!);
+            if (memoKey !== undefined && input.readNoteSummaryMemo) {
+                input.readNoteSummaryMemo.delete(memoKey);
+                input.readNoteSummaryMemo.set(memoKey, summary.text);
+                while (input.readNoteSummaryMemo.size > MAX_TOOL_SUMMARY_MEMO_ENTRIES) {
+                    input.readNoteSummaryMemo.delete(input.readNoteSummaryMemo.keys().next().value!);
+                }
+            }
             return await cloneToolSummaryAsync(summary, signal);
         });
     }
@@ -284,6 +314,18 @@ export class PaAgentContextSummarizer {
             this.operations.delete(controller);
         }
     }
+}
+
+export function canReuseReadNoteSummary(source: PaAgentToolSummarySource): boolean {
+    const metadata = source.content.metadata;
+    return source.toolName === "read_note"
+        && !source.isError
+        && source.content.includeInNextPrompt
+        && metadata?.retrySafety === "read_only"
+        && (metadata.outcome === "success" || metadata.outcome === "reused_result")
+        && (!metadata.executionState || metadata.executionState === "succeeded")
+        && source.content.resultFact === undefined
+        && !source.actionStates?.length;
 }
 
 async function invokeBounded(request: PaAgentSummaryRequest, invoke: PaAgentSummaryInvoke,
@@ -429,9 +471,10 @@ function* makeRequestSteps(
             { role: "system", content: `${systemPrompt}\nThe entire compact JSON output must be at most ${maxChars} characters, including keys, source indices and punctuation. Deduplicate across fields; omit fulfilled standalone requests as continuing goals and background with no state. Preserve every distinct necessary fact.` },
             { role: "user", content: (yield* stringifyContextSteps({
                 sourceKind, phase: "rolling", previousSummary: previous ?? null,
-                sourceMessages: parts.map(({ index, role, content, encodedContent, start, end, actionResult, actionStates }) => ({
+                sourceMessages: parts.map(({ index, role, content, encodedContent, start, end,
+                    actionResult, wireActionResult, actionStates }) => ({
                     index, role, content: encodedContent ?? content, start, end,
-                    ...(actionResult ? { actionResult } : {}),
+                    ...((wireActionResult ?? actionResult) ? { actionResult: wireActionResult ?? actionResult! } : {}),
                     ...(actionStates ? { actionStates } : {}),
                 })),
             }, 2))! },

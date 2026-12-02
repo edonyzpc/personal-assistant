@@ -3,6 +3,7 @@ import { AIMessageChunk } from '@langchain/core/messages';
 import { RunnableLambda } from '@langchain/core/runnables';
 import type { AiServiceHost } from '../src/ai-services/AiServiceHost';
 import { PaAgentRuntime } from '../src/ai-services/pa-agent-runtime';
+import { PaAgentContextManager } from '../src/ai-services/context/PaAgentContextManager';
 import { SkillContextProvider } from '../src/ai-services/skill-context-provider';
 import type { PaAgentContextSummarizer } from '../src/ai-services/context/PaAgentContextSummarizer';
 import type { PaAgentToolSummarySource } from '../src/ai-services/context/PaAgentContextSummaryTypes';
@@ -116,9 +117,16 @@ describe('runtime optional summary planning', () => {
     });
 
     it.each(['no-benefit', 'failed'] as const)('does not repeat an unchanged %s source on later pressured turns', async mode => {
+        const forPromptAsync = mode === 'no-benefit'
+            ? jest.spyOn(PaAgentContextManager.prototype, 'forPromptAsync')
+            : undefined;
         const result = await runSummaryPlanning(mode);
         expect(result.executed).toBe(5);
         expect(result.attempted).toHaveLength(3);
         expect(new Set(result.attempted).size).toBe(3);
+        if (forPromptAsync) {
+            expect(result.modelTurns).toBe(6);
+            expect(forPromptAsync).toHaveBeenCalledTimes(result.modelTurns);
+        }
     });
 });

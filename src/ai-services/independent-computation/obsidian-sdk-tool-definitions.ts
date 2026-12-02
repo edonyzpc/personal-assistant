@@ -26,6 +26,10 @@ const sdkResultGuidance = [
     "Obsidian SDK results are SdkResult: success is `{ok:true,value}`; failure is ",
     "`{ok:false,value?,error:{code,message,executionState?,recovery?}}`. Inspect `ok` before using `value`.",
 ].join("");
+const sharedReadGuidance = [
+    "A cursor or reference does not grant access.",
+    "Use sourceVersion directly as replaceText.expectedVersion; cache metadata is not a write version.",
+];
 const metadataLinksReturnGuidance = [
     "Read `error.code` and `error.message` when `ok:false`; optional `value` does not turn the failure into proof that no links exist.",
     "An available result contains `path`, `resourceRef`, `source`, `entries`, `range`, and `coverage`; rows are `value.entries`, not `value.links` or `value.unresolved`.",
@@ -60,9 +64,11 @@ interface ReadDefinition {
 
 const reads: ReadDefinition[] = [
     { name: "obsidian.vault.list", description: "List actual files and folders, including empty folders, within the admitted scope.",
-        properties: { target, recursive: { type: "boolean" }, cursor }, required: ["target"] },
+        properties: { target, recursive: { type: "boolean" }, cursor }, required: ["target"],
+        plannerGuidance: "Both entry points list the same directory. Use list_vault_entries directly or obsidian.vault.list in a script. Reuse a current page, or follow the cursor for more." },
     { name: "obsidian.vault.readText", description: "Read exact saved text, with object-bound sourceVersion, readRef and UTF-16 page range. A page can be partial.",
-        properties: { target, cursor }, required: ["target"] },
+        properties: { target, cursor }, required: ["target"],
+        plannerGuidance: "Use read_note for ordinary Markdown pages; use readText for raw files, version-bound reads, or script composition." },
     { name: "obsidian.vault.readBinary", description: "Read actual bytes as Uint8Array, with object-bound version and byte offset/length/total.",
         properties: { target, cursor }, required: ["target"] },
     { name: "obsidian.metadata.inspect", description: "Inspect supported cached metadata; unknown cache or version is distinct from empty metadata.",
@@ -86,8 +92,7 @@ function readTool(definition: ReadDefinition, facadeName?: Extract<ChatToolName,
         description: definition.description,
         inputSchema: { type: "object", properties: definition.properties, required: definition.required, additionalProperties: false },
         plannerGuidance: [sdkResultGuidance,
-            "A cursor or reference does not grant access.",
-            "Use sourceVersion directly as replaceText.expectedVersion; cache metadata is not a write version.",
+            ...sharedReadGuidance,
             ...(definition.plannerGuidance ? [definition.plannerGuidance] : [])],
         permission: "read-only", cost: "free", outputBudgetChars: 2_000_000,
         requiresConfirmation: false, failureBehavior: "recoverable", retrySafety: "read_only",
@@ -144,6 +149,8 @@ export function createObsidianSdkStatusCapability(host: OperationsStatusHost): A
     const original = createOperationsStatusTool(host);
     return createChatToolCapability({
         ...original, name: "obsidian.operations.getStatus", sdkOnly: true,
+        plannerGuidance: [...original.plannerGuidance,
+            "The SDK wraps the owner's result in SdkResult."],
         execute: async (input, context) => {
             const result = await original.execute(input, context);
             return { ...result, tool: "obsidian.operations.getStatus", content: result.ok
@@ -158,19 +165,24 @@ export function attachObsidianSdkGuidance(capability: AgentCapability, registry:
     const original = capability.toRegistryDefinition.bind(capability);
     capability.toRegistryDefinition = () => {
         const definition = original();
+        const admittedMethodDefinitions = registry.listCapabilities()
+            .filter(candidate => candidate.sdkOnly && registry.canExecute(candidate.name).allowed)
+            .map(candidate => candidate.toRegistryDefinition());
+        const includeSharedReadGuidance = admittedMethodDefinitions.some(method =>
+            method.plannerGuidance.some(guidance => sharedReadGuidance.includes(guidance)));
         return {
             ...definition,
             plannerGuidance: [...definition.plannerGuidance,
                 "obsidian.* and tools.* are parallel top-level roots. The Host admits both dynamic call paths: bound obsidian methods return Promise<SdkResult<T>>, while tools.* preserves each existing tool's own result. Parent preview forces child effects to preview.",
                 sdkResultGuidance,
+                ...(includeSharedReadGuidance ? sharedReadGuidance : []),
                 "Fixed pure libraries in this VM: markdownit (markdown-it 15.0.3), jsyaml (js-yaml 3.15.2; safeLoad/safeDump). No arbitrary import or host object access.",
-                ...registry.listCapabilities().filter(candidate => candidate.sdkOnly && registry.canExecute(candidate.name).allowed)
-                    .map(candidate => {
-                        const method = candidate.toRegistryDefinition();
-                        const methodGuidance = method.plannerGuidance.filter(guidance => guidance !== sdkResultGuidance);
-                        return `${candidate.name}: ${method.description} Input: ${JSON.stringify(method.inputSchema)}`
-                            + `${methodGuidance.length ? ` Guidance: ${methodGuidance.join(" ")}` : ""}`;
-                    })],
+                ...admittedMethodDefinitions.map(method => {
+                    const methodGuidance = method.plannerGuidance.filter(guidance =>
+                        guidance !== sdkResultGuidance && !sharedReadGuidance.includes(guidance));
+                    return `${method.name}: ${method.description} Input: ${JSON.stringify(method.inputSchema)}`
+                        + `${methodGuidance.length ? ` Guidance: ${methodGuidance.join(" ")}` : ""}`;
+                })],
         };
     };
 }

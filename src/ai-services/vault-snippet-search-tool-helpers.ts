@@ -2,7 +2,9 @@ import { getFrontMatterInfo } from "obsidian";
 
 import { computeContentHash } from "../vss-helpers";
 import {
+    type SearchVaultSnippetsMode,
     type SearchVaultSnippetPart,
+    type VaultSnippetQuote,
     type VaultSnippetMatch,
     type VaultSnippetRange,
     type VaultSnippetSearchOutput,
@@ -48,10 +50,8 @@ interface VaultSnippetPartView {
     text: string;
 }
 
-interface VaultSnippetSnapshotItem {
+interface VaultSnippetScannedVersion {
     path: string;
-    identity: string;
-    stat?: VaultSnippetFileStat;
     state: "read" | "unknown-size" | "skipped-size";
     contentHash?: string;
 }
@@ -108,6 +108,8 @@ export async function executeVaultSnippetSearch(
     const calculationCheckpoint = async () => { await task.checkpoint(); };
     const part = input.part ?? "all";
     const caseSensitive = input.caseSensitive ?? false;
+    const mode = input.mode;
+    const sentenceSegmenter = mode === "quotes" ? createSentenceSegmenter() : undefined;
     const scopedFiles = await enumerateScopedFilesCooperatively(host, input.scope, checkpoint);
     const files: MarkdownFileLike[] = [];
     for (const file of scopedFiles) {
@@ -123,6 +125,7 @@ export async function executeVaultSnippetSearch(
                 scope: input.scope,
                 part,
                 caseSensitive,
+                ...makeQuoteOutputFields(mode, []),
                 matches: [],
                 matchCount: 0,
                 matchCountKind: "exact",
@@ -153,7 +156,7 @@ export async function executeVaultSnippetSearch(
         await checkpoint();
         sourceIdentities.push({ file, path: file.path, identity: options.identities.identity(file) });
     }
-    const snapshot: VaultSnippetSnapshotItem[] = [];
+    const scannedVersions: VaultSnippetScannedVersion[] = [];
     const sourceCaptures: Array<{
         file: MarkdownFileLike;
         path: string;
@@ -172,14 +175,11 @@ export async function executeVaultSnippetSearch(
         options.assertCurrent();
         consideredFiles++;
         options.dependencyPaths.add(file.path);
-        const identity = options.identities.identity(file);
         const stat = captureStat(file);
         const capturedPath = file.path;
-        const captureSource = (state: VaultSnippetSnapshotItem["state"], contentHash?: string) => {
-            snapshot.push({
+        const captureSource = (state: VaultSnippetScannedVersion["state"], contentHash?: string) => {
+            scannedVersions.push({
                 path: capturedPath,
-                identity,
-                ...(stat ? { stat } : {}),
                 state,
                 ...(contentHash ? { contentHash } : {}),
             });
@@ -208,44 +208,109 @@ export async function executeVaultSnippetSearch(
         captureSource("read", contentHash);
 
         let firstMatch: VaultSnippetMatch | undefined;
+        let quotes: VaultSnippetQuote[] | undefined;
+        let lineSpans: readonly VaultSnippetLineSpan[] | undefined;
+        // Top-N selection is prefix-based, so only the first `limit` matching
+        // notes can ever be returned; later matches stay lightweight.
+        const materializeQuotes = sentenceSegmenter !== undefined
+            && (input.limit === undefined || noteMatches.length < input.limit);
         for (const partView of getSearchPartViews(content, part)) {
             matcher.lastIndex = 0;
-            const match = matcher.exec(partView.text);
-            if (!match) continue;
-            const originalStart = partView.start + match.index;
-            const originalEnd = originalStart + match[0].length;
-            const spans = await buildLineSpans(content, calculationCheckpoint);
-            firstMatch = makeMatch(
-                file,
-                partView,
-                originalStart,
-                originalEnd,
-                contentHash,
-                spans,
-            );
-            break;
+            if (!materializeQuotes) {
+                const match = matcher.exec(partView.text);
+                if (!match) continue;
+                const originalStart = partView.start + match.index;
+                const originalEnd = originalStart + match[0].length;
+                lineSpans ??= await buildLineSpans(content, calculationCheckpoint);
+                firstMatch = makeMatch(
+                    file,
+                    partView,
+                    originalStart,
+                    originalEnd,
+                    contentHash,
+                    lineSpans,
+                );
+                break;
+            }
+            const sentences = sentenceSegmenter
+                .segment(partView.text)[Symbol.iterator]();
+            let sentence: Intl.SegmentData | undefined;
+            let sentenceAdvances = 0;
+            const nextSentence = async () => {
+                const next = sentences.next();
+                sentence = next.done ? undefined : next.value;
+                if (++sentenceAdvances % MATCH_CHECKPOINT_INTERVAL === 0) await checkpoint();
+            };
+            let quoteStart: number | undefined;
+            let quoteEnd: number | undefined;
+            let match: RegExpExecArray | null;
+            let scannedMatches = 0;
+            while ((match = matcher.exec(partView.text)) !== null) {
+                if (++scannedMatches % MATCH_CHECKPOINT_INTERVAL === 0) await checkpoint();
+                const localStart = match.index;
+                const localEnd = localStart + match[0].length;
+                if (!sentence) await nextSentence();
+                while (sentence && sentence.index + sentence.segment.length <= localStart) {
+                    await nextSentence();
+                }
+                if (!sentence) break;
+
+                const startSentence = sentence;
+                // Consume every fully covered boundary so a literal match may
+                // span lines and consecutive sentences without respecting a
+                // particular punctuation spelling.
+                while (sentence && sentence.index + sentence.segment.length <= localEnd - 1) {
+                    await nextSentence();
+                }
+                if (!sentence) break;
+
+                let start = startSentence.index;
+                while (start < localStart && isSentenceWhitespace(partView.text[start]!)) start++;
+                let end = sentence.index + sentence.segment.length;
+                while (end > localEnd && end > start && isSentenceWhitespace(partView.text[end - 1]!)) end--;
+                if (quoteStart === start && quoteEnd === end) continue;
+                quoteStart = start;
+                quoteEnd = end;
+
+                lineSpans ??= await buildLineSpans(content, calculationCheckpoint);
+                if (!firstMatch) {
+                    firstMatch = makeMatch(
+                        file,
+                        partView,
+                        partView.start + localStart,
+                        partView.start + localEnd,
+                        contentHash,
+                        lineSpans,
+                    );
+                }
+                const originalStart = partView.start + start;
+                const originalEnd = partView.start + end;
+                quotes ??= [];
+                quotes.push({
+                    text: content.slice(originalStart, originalEnd),
+                    part: partView.part,
+                    range: describeRange(lineSpans, originalStart, originalEnd),
+                });
+            }
         }
-        if (firstMatch) noteMatches.push(firstMatch);
+        if (firstMatch) {
+            noteMatches.push(quotes && quotes.length > 0 ? { ...firstMatch, quotes } : firstMatch);
+        }
     }
 
     await checkpoint();
     throwIfAborted(signal);
     options.assertCurrent();
-    await assertSourceSetCurrent(options, sourceIdentities, sourceCaptures, input.scope, checkpoint);
     for (const path of options.dependencyPaths) {
         await checkpoint();
         if (!options.isPathReadable(path)) {
             throw new VaultSnippetSourcesChangedError("Task source path is no longer permitted.");
         }
     }
-    await hashJsonValue(snapshot);
-    await checkpoint();
-    throwIfAborted(signal);
-    options.assertCurrent();
+    await assertSourceSetCurrent(options, sourceIdentities, sourceCaptures, input.scope, checkpoint);
     if (!canReadVaultFiles(host)) {
         throw new VaultSnippetSearchUnavailableError("Vault cachedRead is unavailable.");
     }
-    await assertSourceSetCurrent(options, sourceIdentities, sourceCaptures, input.scope, checkpoint);
 
     const scanComplete = !unknownFileSize;
 
@@ -266,6 +331,7 @@ export async function executeVaultSnippetSearch(
         scope: input.scope,
         part,
         caseSensitive,
+        ...makeQuoteOutputFields(mode, matches),
         matches,
         matchCount: noteMatches.length,
         matchCountKind: scanComplete ? "exact" : "lower-bound",
@@ -280,7 +346,7 @@ export async function executeVaultSnippetSearch(
         matchPaths: content.matches.map(match => match.path),
         evidence: {
             candidatePaths: files.map(file => file.path),
-            scannedVersions: snapshot.map(({ identity: _identity, stat: _stat, ...version }) => version),
+            scannedVersions,
         },
     };
 }
@@ -298,6 +364,7 @@ function unavailableResult(
             scope: input.scope,
             part,
             caseSensitive,
+            ...makeQuoteOutputFields(input.mode, [], "partial"),
             matches: [],
             matchCount: 0,
             matchCountKind: "lower-bound",
@@ -607,6 +674,60 @@ function makeMatch(
     };
 }
 
+/**
+ * Quote-mode output facts are derived from the returned matches, never asserted
+ * independently, so an incompletely materialized result cannot report success.
+ */
+export function countVaultSnippetQuotes(matches: readonly unknown[]): {
+    quoteCount: number;
+    quotedNotes: number;
+} {
+    let quoteCount = 0;
+    let quotedNotes = 0;
+    for (const match of matches) {
+        const quotes = match && typeof match === "object" && !Array.isArray(match)
+            ? (match as Record<string, unknown>).quotes : undefined;
+        const count = Array.isArray(quotes) ? quotes.length : 0;
+        quoteCount += count;
+        if (count > 0) quotedNotes++;
+    }
+    return { quoteCount, quotedNotes };
+}
+
+function makeQuoteOutputFields(
+    mode: SearchVaultSnippetsMode | undefined,
+    matches: readonly VaultSnippetMatch[],
+    forcedState: "complete" | "partial" = "complete",
+): Pick<VaultSnippetSearchOutput, "mode" | "quoteCount" | "quoteCoverage"> {
+    if (mode !== "quotes") return {};
+    const { quoteCount, quotedNotes } = countVaultSnippetQuotes(matches);
+    return {
+        mode: "quotes",
+        quoteCount,
+        quoteCoverage: {
+            state: forcedState === "partial" || quotedNotes !== matches.length ? "partial" : "complete",
+            returnedNotes: matches.length,
+            quotedNotes,
+        },
+    };
+}
+
+const SENTENCE_WHITESPACE = /\s/u;
+const MATCH_CHECKPOINT_INTERVAL = 256;
+
+function createSentenceSegmenter(): Intl.Segmenter {
+    if (typeof Intl.Segmenter !== "function") {
+        throw new VaultSnippetSearchUnavailableError(
+            "This host does not support Intl.Segmenter, so search_vault_snippets quote mode is unavailable. Retry the same search without mode to get matching note locations, then use read_note to read each matched note.",
+        );
+    }
+    return new Intl.Segmenter("und", { granularity: "sentence" });
+}
+
+function isSentenceWhitespace(character: string): boolean {
+    return SENTENCE_WHITESPACE.test(character);
+}
+
 function makeCoverage(values: Partial<VaultSnippetSearchOutput["coverage"]> = {}): VaultSnippetSearchOutput["coverage"] {
     return {
         state: values.state ?? "complete",
@@ -621,14 +742,6 @@ function makeCoverage(values: Partial<VaultSnippetSearchOutput["coverage"]> = {}
         ...(values.byteCapExceeded === undefined ? {} : { byteCapExceeded: values.byteCapExceeded }),
         ...(values.unknownFileSize === undefined ? {} : { unknownFileSize: values.unknownFileSize }),
     };
-}
-
-async function hashJsonValue(value: unknown): Promise<string> {
-    try {
-        return await computeContentHash(JSON.stringify(value));
-    } catch {
-        throw new VaultSnippetSearchUnavailableError("Snippet search content hashing is unavailable.");
-    }
 }
 
 function comparePaths(left: string, right: string): number {

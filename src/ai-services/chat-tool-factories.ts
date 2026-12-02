@@ -416,6 +416,7 @@ function prepareSearchVaultSnippetsArguments(raw: unknown, _ctx: PrepareToolArgu
     if (scope) normalized.scope = scope;
     if (record.part !== undefined) normalized.part = record.part;
     if (record.caseSensitive !== undefined) normalized.caseSensitive = record.caseSensitive;
+    if (record.mode !== undefined) normalized.mode = record.mode;
     return normalized;
 }
 
@@ -880,6 +881,8 @@ export function createReadNoteTool(
         description: "Read saved Markdown note body text or raw frontmatter properties with bounded paging.",
         plannerGuidance: [
             "Use when an exact Markdown note path is known and the answer needs saved note content.",
+            "Use the SDK readText method for raw files, version-bound reads, or script composition.",
+            "Reuse the same source version and range when sufficient. Reread for a new fact, range, or refresh.",
             "Use properties for raw YAML evidence and body for Markdown content; a date in properties is not body evidence.",
             "Continue with nextCursor instead of guessing offsets. A completed requested range is not necessarily the end of the whole note.",
         ],
@@ -1576,7 +1579,8 @@ export function createSearchVaultSnippetsTool(
             "Use when the user asks to find notes containing literal text.",
             "Use an optional vault-relative Markdown file or folder scope when supplied by the user.",
             "Omit limit for the complete matching-note list; supply limit only for an explicit user top-N request.",
-            "Results contain lightweight note identity and first-match location only. Use read_note for body text.",
+            "Omit mode for lightweight note locations; set mode to \"quotes\" only when the user's task needs verbatim original sentences.",
+            "Results contain note identity and first-match location; quote mode adds verbatim sentence spans. Use read_note for other body text.",
         ]),
         inputSchema: {
             type: "object",
@@ -1602,6 +1606,11 @@ export function createSearchVaultSnippetsTool(
                 caseSensitive: {
                     type: "boolean",
                     description: "Use a literal case-sensitive match; defaults to Unicode case-insensitive matching.",
+                },
+                mode: {
+                    type: "string",
+                    enum: ["quotes"],
+                    description: "Opt-in quotation mode: every returned note also carries each distinct full original sentence containing a literal match, with raw UTF-16 ranges. Sentences use standard sentence segmentation and never cross the searched note part. Omit for lightweight first-match locations only.",
                 },
             },
             required: ["query"],

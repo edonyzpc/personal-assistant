@@ -33,6 +33,7 @@ import type {
     SearchVaultMetadataInput,
     SearchVaultMetadataOutput,
     SearchVaultSnippetPart,
+    SearchVaultSnippetsMode,
     SearchVaultSnippetsInput,
     VaultSnippetSearchOutput,
     VaultTagsOutput,
@@ -669,7 +670,7 @@ export function validateSearchVaultSnippetsInput(input: unknown): SearchVaultSni
     const value = input as Record<string, unknown>;
     rejectRetiredCursor(value, "search_vault_snippets");
     rejectUnknownKeys(value, new Set([
-        "query", "limit", "scope", "part", "caseSensitive",
+        "query", "limit", "scope", "part", "caseSensitive", "mode",
     ]), "search_vault_snippets");
     const query = typeof value.query === "string" ? value.query : "";
     if (!query.trim()) {
@@ -692,6 +693,13 @@ export function validateSearchVaultSnippetsInput(input: unknown): SearchVaultSni
         }
         caseSensitive = value.caseSensitive;
     }
+    let mode: SearchVaultSnippetsMode | undefined;
+    if (value.mode !== undefined) {
+        if (value.mode !== "quotes") {
+            throw new Error("snippet search input.mode must be quotes when supplied.");
+        }
+        mode = value.mode;
+    }
     const limit = validateExplicitLimit(value.limit, "search_vault_snippets");
     const rawScope = typeof value.scope === "string" ? value.scope.trim() : "";
     const scope = rawScope
@@ -702,6 +710,7 @@ export function validateSearchVaultSnippetsInput(input: unknown): SearchVaultSni
         scope,
         ...(part === undefined ? {} : { part }),
         ...(caseSensitive === undefined ? {} : { caseSensitive }),
+        ...(mode === undefined ? {} : { mode }),
         ...(limit === undefined ? {} : { limit }),
     };
 }

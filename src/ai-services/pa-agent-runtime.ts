@@ -87,7 +87,7 @@ import {
     AgentEventEmitter,
     TurnExecutionDeadline,
 } from "./agent-runtime-primitives";
-import { PaAgentContextSummarizer,
+import { canReuseReadNoteSummary, PaAgentContextSummarizer,
     type PaAgentSummaryInvoke } from "./context/PaAgentContextSummarizer";
 import { resolvePaAgentInputTokenLimit, resolvePaAgentPromptCharCeiling,
     type PaAgentModelBudgetFacts } from "./context/PaAgentContextBudget";
@@ -226,9 +226,11 @@ import {
 import {
     PaAgentContextManager,
     PaAgentContextOverflowError,
+    type PaAgentContextProjection,
     type PaAgentInjectedContext,
     type PaAgentProviderUsage,
 } from "./context";
+import type { BaseMessage } from "@langchain/core/messages";
 import {
     createInitialAgentControlSnapshot,
     toolConstraintsFromAgentControlSnapshot,
@@ -1022,15 +1024,25 @@ export function isSafeSourceFreeToolObservation(
         && message.content.metadata?.vaultObservationContractVersion === 1) {
         const coverage = asRecord(observation.coverage);
         const page = asRecord(observation.page);
+        const quoteCoverage = asRecord(observation.quoteCoverage);
         const legacyPageFormat = Object.prototype.hasOwnProperty.call(observation, "page");
         return hasOnlyKeys(observation, ["kind", "query", "scope", "part", "caseSensitive",
-            "matches", "matchCount", "matchCountKind", "page", "coverage", "scannedFiles",
-            "scannedBytes", "consideredFiles", "skippedFiles", "truncated", "omittedCount"])
+            "mode", "matches", "matchCount", "matchCountKind", "quoteCount", "quoteCoverage",
+            "page", "coverage", "scannedFiles", "scannedBytes", "consideredFiles",
+            "skippedFiles", "truncated", "omittedCount"])
             && observation.kind === "vault-snippets" && typeof observation.query === "string"
             && (observation.scope === undefined || typeof observation.scope === "string")
             && (observation.part === "body" || observation.part === "properties"
                 || observation.part === "all")
             && typeof observation.caseSensitive === "boolean"
+            && (observation.mode === undefined
+                ? observation.quoteCount === undefined && observation.quoteCoverage === undefined
+                : observation.mode === "quotes"
+                    && observation.quoteCount === 0
+                    && quoteCoverage !== undefined
+                    && hasOnlyKeys(quoteCoverage, ["state", "returnedNotes", "quotedNotes"])
+                    && quoteCoverage.state === "complete"
+                    && quoteCoverage.returnedNotes === 0 && quoteCoverage.quotedNotes === 0)
             && emptyArray(observation.matches) && observation.matchCount === 0
             && observation.matchCountKind === "exact" && coverage?.state === "complete"
             && hasOnlyKeys(coverage, ["state", "scannedPermittedNotes", "evaluatedCandidates",
@@ -2194,6 +2206,7 @@ export class PaAgentRuntime {
         let acceptedHistory: ChatMessage[] = [];
         let acceptedHistorySource: readonly ChatMessage[] | undefined;
         const toolSummaryAttempts = new Map<string, PaAgentToolSummarySource>();
+        const readNoteSummaryMemo = new Map<string, string>();
         let actionProjectionMode: "native" | "compat" = "compat";
         const captureHistory = (history: ChatMessage[]): ChatMessage[] => history.map(message => {
             // Keep the run-owned finite fragment's source proof through the
@@ -2244,6 +2257,31 @@ export class PaAgentRuntime {
             return `Select the parent and scene from the conversation semantically; use parentHandle=null for a new topic and omit scene when unknown. Authorized parent handles (JSON data): ${JSON.stringify(writingContextRun.candidateDirectory())}`;
         };
         type ContextInstructionReceipt = ReturnType<TaskSourceRun['captureContextInstruction']>;
+        interface CanonicalProjectionResult {
+            projection: PaAgentContextProjection;
+            operationsGuidance: string;
+            messages: BaseMessage[];
+        }
+        interface ReusableCanonicalProjection extends CanonicalProjectionResult {
+            directory: ContextInstructionReceipt;
+        }
+        interface CanonicalProjectionCache {
+            entry?: ReusableCanonicalProjection;
+        }
+        const canonicalProjectionReuseIsSafe = () => !imageScope?.hasImages
+            && !options.writingRequest
+            && !options.writingContextHost
+            && !options.writingContext
+            && !writingContextRun
+            && !writingStyle
+            && coldWritingVersions.size === 0
+            && !injectedContext?.pageletHandoff
+            && !contextRecoveryRequested
+            && !options.recoveryRequested;
+        const sameContextDirectory = (a: ContextInstructionReceipt, b: ContextInstructionReceipt) =>
+            a.instruction === b.instruction
+            && a.paths.length === b.paths.length
+            && a.paths.every((path, index) => path === b.paths[index]);
         const commandDeclarationGuidance = (
             boundSchemas: ChatToolProviderSchema[] = [],
             toolDisclosure?: PaAgentToolDisclosureProjection,
@@ -2293,9 +2331,10 @@ export class PaAgentRuntime {
             toolDisclosure?: PaAgentToolDisclosureProjection,
             history?: ChatMessage[],
             directory?: ContextInstructionReceipt,
+            reusableProjection?: ReusableCanonicalProjection,
         ) =>
             this.buildPaAgentCanonicalModelInput(
-            { ...projectionOptions(), chatHistory: history ?? acceptedHistory },
+                { ...projectionOptions(), chatHistory: history ?? acceptedHistory },
                 withImageContext(projectProviderModelInput(input, toolDisclosure), directory, boundSchemas, toolDisclosure),
                 toolConstraintsFromAgentControlSnapshot(input.controlSnapshot) ?? toolUseConstraints,
                 toolDefinitions,
@@ -2305,21 +2344,37 @@ export class PaAgentRuntime {
                 runSummaries,
                 actionProjectionMode,
                 modelBudgetFacts,
+                reusableProjection,
             );
         const previewCanonicalModelInput = async (
             input: PaAgentModelInput,
             toolDefinitions: ChatToolRegistryDefinition[],
             boundSchemas: ChatToolProviderSchema[],
             toolDisclosure?: PaAgentToolDisclosureProjection,
+            cache?: CanonicalProjectionCache,
         ) => {
+            const directory = sourceRun.captureContextInstruction();
+            const reusable = cache?.entry;
+            if (canonicalProjectionReuseIsSafe() && reusable
+                && sameContextDirectory(reusable.directory, directory)) {
+                return reusable.projection;
+            }
+            if (cache) cache.entry = undefined;
             const providerInput = projectProviderModelInput(input, toolDisclosure);
-            return (await this.projectPaAgentCanonicalModelInput(
+            const projected = await this.projectPaAgentCanonicalModelInput(
                 { ...projectionOptions(), chatHistory: acceptedHistory },
-                withImageContext(providerInput, undefined, boundSchemas, toolDisclosure),
+                withImageContext(providerInput, directory, boundSchemas, toolDisclosure),
                 toolConstraintsFromAgentControlSnapshot(input.controlSnapshot) ?? toolUseConstraints,
                 toolDefinitions, toolDisclosure, injectedContext, boundSchemas,
                 runSummaries, actionProjectionMode, modelBudgetFacts,
-            )).projection;
+            );
+            if (cache && canonicalProjectionReuseIsSafe()) {
+                cache.entry = {
+                    ...projected,
+                    directory,
+                };
+            }
+            return projected.projection;
         };
         const readInjectedContext = readAdmittedInjectedContext;
         const formatBackground = (context: PaAgentInjectedContext | undefined) => formatInjectedContext({
@@ -2353,6 +2408,7 @@ export class PaAgentRuntime {
             definitions: ChatToolRegistryDefinition[],
             schemas: ChatToolProviderSchema[],
             toolDisclosure?: PaAgentToolDisclosureProjection,
+            projectionCache?: CanonicalProjectionCache,
         ): Promise<{ providerInput: Record<string, unknown>; vaultBinding: AnswerVaultBinding }> => {
             assertRequestCurrent(input.signal);
             // All asynchronous preparation has finished. Even an absent result
@@ -2367,6 +2423,11 @@ export class PaAgentRuntime {
                 }
             }
             const directoryReceipt = sourceRun.captureContextInstruction();
+            const reusableEntry = projectionCache?.entry;
+            const reusableProjection = canonicalProjectionReuseIsSafe() && reusableEntry
+                && sameContextDirectory(reusableEntry.directory, directoryReceipt)
+                ? reusableEntry : undefined;
+            if (projectionCache && !reusableProjection) projectionCache.entry = undefined;
             const { providerInput: result, projection } = await buildCanonicalModelInput(
                 input,
                 definitions,
@@ -2374,6 +2435,7 @@ export class PaAgentRuntime {
                 toolDisclosure,
                 acceptedHistory,
                 directoryReceipt,
+                reusableProjection,
             );
             const actualToolSources = projection.sourceToolMessages;
             const actualHistorySources = projection.history.sourceMessages;
@@ -2521,10 +2583,11 @@ export class PaAgentRuntime {
         const prepareCanonicalProviderInput = async (
             input: PaAgentModelInput, definitions: ChatToolRegistryDefinition[], schemas: ChatToolProviderSchema[],
             toolDisclosure?: PaAgentToolDisclosureProjection,
+            projectionCache?: CanonicalProjectionCache,
         ): Promise<{ providerInput: Record<string, unknown>; vaultBinding: AnswerVaultBinding }> => {
             if (imageScope?.hasSelectedImages && options.imageCapability?.get() === "unsupported") throw new ChatImageRequestError("unsupported_model");
             if (imageScope?.hasSelectedImages) await imageScope.prepare(input.signal);
-            return await buildProviderInput(input, definitions, schemas, toolDisclosure);
+            return await buildProviderInput(input, definitions, schemas, toolDisclosure, projectionCache);
         };
         const debugModelIdentity = () => ({ provider: this.host.settings.aiProvider, model: this.host.settings.chatModelName });
         const model: PaAgentModel = {
@@ -2592,6 +2655,7 @@ export class PaAgentRuntime {
                     schemas.push(nativeWritingOutputSchema(nativeWritingRequest, nativeContextHandle));
                 }
                 const toolDefinitions = [...toolDisclosure.definitions];
+                const projectionCache: CanonicalProjectionCache = {};
                 const streamAttempt: { binding?: AnswerVaultBinding } = {};
                 const invokeAttempt: { binding?: AnswerVaultBinding } = {};
                 const createAnswerModel = async (attempt: { binding?: AnswerVaultBinding }) =>
@@ -2671,9 +2735,13 @@ export class PaAgentRuntime {
                 // The loop already accepted the materials. Model creation and
                 // physical requests consume that snapshot without preparing it again.
                 const providerInput = input;
-                const preview = await previewCanonicalModelInput(providerInput, toolDefinitions, schemas, toolDisclosure);
-                const needsHistorySummary = preview.history.historyBudgetLimited === true;
-                if (input.toolMode !== "final_answer_only" && preview.outcome.needsCompaction) {
+                // Finalization cannot run optional summaries, so a full preview
+                // here would only duplicate the projection used by final assembly.
+                const preview = input.toolMode === "final_answer_only"
+                    ? undefined
+                    : await previewCanonicalModelInput(providerInput, toolDefinitions, schemas, toolDisclosure, projectionCache);
+                const needsHistorySummary = preview?.history.historyBudgetLimited === true;
+                if (input.toolMode !== "final_answer_only" && preview?.outcome.needsCompaction) {
                     // Prepare the selected image inputs before optional compaction.
                     if (imageScope?.hasSelectedImages) {
                         if (options.imageCapability?.get() === "unsupported") throw new ChatImageRequestError("unsupported_model");
@@ -2815,6 +2883,7 @@ export class PaAgentRuntime {
                     debug('context_summary:start', { turnId: input.turnId, phaseInstanceId });
                     try {
                         const historySources = acceptedHistory;
+                        const previousHistorySummary = runSummaries.history;
                         const history = needsHistorySummary ? await contextSummarizer.prepareHistory({
                             history: historySources ?? [],
                             historyBudgetChars: preview.historyBudgetChars,
@@ -2824,7 +2893,10 @@ export class PaAgentRuntime {
                             deadlineManagedByInvoke: true,
                         }) : runSummaries.history;
                         runSummaries = { history, tools };
-                        let remaining = await previewCanonicalModelInput(providerInput, toolDefinitions, schemas, toolDisclosure);
+                        if (history !== previousHistorySummary) {
+                            projectionCache.entry = undefined;
+                        }
+                        let remaining = await previewCanonicalModelInput(providerInput, toolDefinitions, schemas, toolDisclosure, projectionCache);
                         for (const source of getPaAgentToolSummaryCandidates(providerInput.transcript)) {
                             if (!remaining.outcome.needsCompaction) break;
                             if (toolSummaryAttempts.get(source.id) === source) continue;
@@ -2832,11 +2904,13 @@ export class PaAgentRuntime {
                             // repeat on every turn while its exact source is unchanged.
                             toolSummaryAttempts.set(source.id, source);
                             const summary = await contextSummarizer.prepareTool({ source,
+                                ...(canReuseReadNoteSummary(source) ? { readNoteSummaryMemo } : {}),
                                 invoke: invokeForSource(source), signal: preparation.signal,
                                 deadlineManagedByInvoke: true });
                             if (summary) {
                                 tools.set(source.id, summary);
-                                remaining = await previewCanonicalModelInput(providerInput, toolDefinitions, schemas, toolDisclosure);
+                                projectionCache.entry = undefined;
+                                remaining = await previewCanonicalModelInput(providerInput, toolDefinitions, schemas, toolDisclosure, projectionCache);
                             }
                         }
                     } catch (error) {
@@ -2858,7 +2932,7 @@ export class PaAgentRuntime {
                     } };
                 }
                 const canonicalAnswer = await traceAgentPhase(debug, 'canonical_projection',
-                    () => prepareCanonicalProviderInput(providerInput, toolDefinitions, schemas, toolDisclosure),
+                    () => prepareCanonicalProviderInput(providerInput, toolDefinitions, schemas, toolDisclosure, projectionCache),
                     { turnId: input.turnId, toolMode: input.toolMode ?? 'normal', toolCount: schemas.length });
                 streamAttempt.binding = canonicalAnswer.vaultBinding;
                 debugStreamPhaseId = createAgentDebugPhaseInstanceId();
@@ -3355,6 +3429,7 @@ export class PaAgentRuntime {
                     if (snapshot.configurationChanged) {
                         runSummaries = {};
                         toolSummaryAttempts.clear();
+                        readNoteSummaryMemo.clear();
                         if (writingContextRun?.currentSnapshot()) {
                             writingContextAdmitted = transcript.some(message => message.role === 'toolResult'
                                 && message.toolName === GET_WRITING_CONTEXT && !message.isError
@@ -3784,11 +3859,17 @@ export class PaAgentRuntime {
         summaries?: PaAgentContextSummaries,
         actionMode: "native" | "compat" = "compat",
         modelBudgetFacts?: PaAgentModelBudgetFacts,
+        reusableProjection?: {
+            projection: PaAgentContextProjection;
+            operationsGuidance: string;
+            messages: BaseMessage[];
+        },
     ) {
-        const { projection, operationsGuidance } = await this.projectPaAgentCanonicalModelInput(
+        const projected = reusableProjection ?? await this.projectPaAgentCanonicalModelInput(
             options, input, toolUseConstraints, toolDefinitions, toolDisclosure, injectedContext, boundSchemas, summaries, actionMode,
             modelBudgetFacts,
         );
+        const { projection, operationsGuidance, messages } = projected;
         if (options.writingContextHost && options.writingContextHandle) {
             assertCompleteWritingContextProjection(input.transcript, projection.actionHistory,
                 options.writingContextHandle);
@@ -3806,8 +3887,7 @@ export class PaAgentRuntime {
                 tool_definitions: projection.toolDefinitions,
                 tool_observations: projection.toolObservations,
                 operations_guidance: operationsGuidance,
-                messages: await buildPaAgentFinalMessagesAsync(projection.input, projection.actionHistory,
-                    actionMode, undefined, projection.history, projection.currentInput, input.signal, projection),
+                messages,
                 __context_projection_diagnostic: JSON.stringify(projection.diagnostics),
             } as Record<string, unknown>,
             projection,
@@ -3825,7 +3905,7 @@ export class PaAgentRuntime {
         summaries?: PaAgentContextSummaries,
         actionMode: "native" | "compat" = "compat",
         modelBudgetFacts?: PaAgentModelBudgetFacts,
-    ) {
+    ): Promise<{ projection: PaAgentContextProjection; operationsGuidance: string; messages: BaseMessage[] }> {
         const availableSkills = formatSkillCatalog(input.hostContext);
         const hostContext = formatCanonicalHostContext(input.hostContext);
         const nativeWritingRequest = options.writingOutputProtocol === "native" ? options.writingRequest : undefined;
@@ -3869,6 +3949,7 @@ export class PaAgentRuntime {
         });
         if (options.writingRequest) ownerFacts.add("writing");
         const ownerExplanationRules = selectPaAgentActionStateExplanationRules(ownerFacts);
+        let measuredMessages: BaseMessage[] = [];
         const projection = await this.contextManager.forPromptAsync({
             coldWritingVersions: options.coldWritingVersions,
             protectedWritingVersionIds: options.protectedWritingVersionIds,
@@ -3901,16 +3982,20 @@ export class PaAgentRuntime {
             maxObservationChars: this.options.answerStreamMaxObservationChars ?? 64_000,
             formatToolObservations,
             formatToolObservationsAsync: (transcript, turnIndex) => formatToolObservationsAsync(transcript, turnIndex, input.signal),
-            measurePromptEnvelopeAsync: async (parts) => measurePaAgentRequestEnvelopeAsync({
-                input: parts.input,
-                available_skills: parts.availableSkills,
-                tool_definitions: parts.toolDefinitions,
-                tool_observations: parts.toolObservations,
-                operations_guidance: operationsGuidance,
-            }, boundSchemas, await buildPaAgentFinalMessagesAsync(parts.input, parts.actionHistory,
-                actionMode, undefined, parts.history, parts.currentInput, input.signal, parts), input.signal),
+            measurePromptEnvelopeAsync: async (parts) => {
+                const messages = await buildPaAgentFinalMessagesAsync(parts.input, parts.actionHistory,
+                    actionMode, undefined, parts.history, parts.currentInput, input.signal, parts);
+                measuredMessages = messages;
+                return await measurePaAgentRequestEnvelopeAsync({
+                    input: parts.input,
+                    available_skills: parts.availableSkills,
+                    tool_definitions: parts.toolDefinitions,
+                    tool_observations: parts.toolObservations,
+                    operations_guidance: operationsGuidance,
+                }, boundSchemas, messages, input.signal);
+            },
         }, input.signal);
-        return { projection, operationsGuidance };
+        return { projection, operationsGuidance, messages: measuredMessages };
     }
 
     private attachPageletHandoff(

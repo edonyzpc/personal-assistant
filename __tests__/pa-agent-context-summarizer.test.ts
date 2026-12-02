@@ -64,6 +64,19 @@ function tool(text = "Tool evidence. ".repeat(700)): PaAgentToolSummarySource {
     };
 }
 
+function readNote(text = "Read note evidence. ".repeat(700), id = "read-result-1",
+    toolCallId = "read-call-1"): PaAgentToolSummarySource {
+    const base = tool(text);
+    return {
+        ...base, id, toolCallId, toolName: "read_note", isError: false,
+        content: {
+            ...base.content,
+            sourceRecords: [{ kind: "context-used", dedupKey: "source-1", path: "notes/a.md", turnId: `turn-${id}` }],
+            metadata: { outcome: "success", retrySafety: "read_only", toolCallId, executionElapsedMs: id.length },
+        },
+    };
+}
+
 function operationsState(operationId: string, phase: 'completed' | 'lost'): PaAgentActionState {
     return {
         schemaVersion: 1, owner: 'operations', operationId, phase, revision: 1,
@@ -1556,6 +1569,57 @@ describe("PaAgentContextSummarizer", () => {
         await rejection;
         expect(jest.getTimerCount()).toBe(0);
         expect(removeListener).toHaveBeenCalledWith("abort", expect.any(Function));
+    });
+
+    it("rebinds equivalent read_note identities without borrowing changed or unsafe sources", async () => {
+        const body = "Read note evidence. ".repeat(700);
+        const invoke = jest.fn(respond);
+        const coordinator = new PaAgentContextSummarizer();
+        const memo = new Map<string, string>();
+        try {
+            const first = readNote(body, "read-result-1", "read-call-1");
+            const firstSummary = await coordinator.prepareTool({ source: first, invoke, readNoteSummaryMemo: memo });
+            expect(firstSummary).toBeDefined();
+            expect(invoke).toHaveBeenCalledTimes(1);
+
+            const second = readNote(body, "read-result-2", "read-call-2");
+            const secondSummary = await coordinator.prepareTool({ source: second, invoke, readNoteSummaryMemo: memo });
+            expect(secondSummary).toBeDefined();
+            expect(invoke).toHaveBeenCalledTimes(1);
+            expect(secondSummary!.text).toBe(firstSummary!.text);
+            expect(secondSummary!.source).toEqual(second);
+
+            const request = invoke.mock.calls[0][0];
+            const wirePart = wireBody(request).sourceMessages[0] as WireInputBody["sourceMessages"][number]
+                & { actionResult?: Record<string, unknown> };
+            expect(wirePart.actionResult).toEqual({ outcome: "success", isError: false });
+            expect(request.bindingSources![0].actionResult)
+                .toMatchObject({ id: "read-result-1", outcome: "success", isError: false });
+
+            await coordinator.prepareTool({ source: readNote(`${body}Distinct content.\n`, "read-result-3", "read-call-3"),
+                invoke, readNoteSummaryMemo: memo });
+            expect(invoke).toHaveBeenCalledTimes(2);
+            await coordinator.prepareTool({ source: readNote(body, "read-result-4", "read-call-4"),
+                maxSummaryChars: 900, invoke, readNoteSummaryMemo: memo });
+            expect(invoke).toHaveBeenCalledTimes(3);
+
+            const actionReceipt = { ...readNote(body, "read-action", "read-action-call"),
+                actionStates: [operationsState("read-action-operation", "completed")] };
+            await coordinator.prepareTool({ source: actionReceipt, invoke, readNoteSummaryMemo: memo });
+            expect(invoke).toHaveBeenCalledTimes(4);
+            const actionWire = wireBody(invoke.mock.calls[3][0]).sourceMessages[0] as WireInputBody["sourceMessages"][number]
+                & { actionResult?: Record<string, unknown> };
+            expect(actionWire.actionResult).toMatchObject({ id: "read-action", outcome: "success", isError: false });
+
+            const failure = { ...readNote(body, "read-failure", "read-failure-call"), isError: true,
+                content: { ...readNote(body, "read-failure", "read-failure-call").content,
+                    metadata: { outcome: "recoverable_error", retrySafety: "read_only" } } };
+            await coordinator.prepareTool({ source: failure, invoke, readNoteSummaryMemo: memo });
+            expect(invoke).toHaveBeenCalledTimes(5);
+            const failureWire = wireBody(invoke.mock.calls[4][0]).sourceMessages[0] as WireInputBody["sourceMessages"][number]
+                & { actionResult?: Record<string, unknown> };
+            expect(failureWire.actionResult).toMatchObject({ id: "read-failure", outcome: "recoverable_error", isError: true });
+        } finally { coordinator.dispose(); }
     });
 
     it("summarizes tool evidence separately, preserving a deep source snapshot and exact cache identity", async () => {

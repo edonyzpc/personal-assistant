@@ -13,6 +13,7 @@
 
 ## Capture、Recall 与 Context
 
+- [PA Agent 前台性能](./specs/pa-agent-foreground-performance-product-spec.md) — B-104：首个有用文字、完整交付的计时与质量，以及各任务的可比验收。
 - [Chat Mermaid 自动开启](./specs/pa-chat-mermaid-auto-enable-product-spec.md) — B-188：在原生绘图前开启宿主本 vault 设置，保留交互；[历史验收](../archive/2026/b188-chat-mermaid-auto-enable-validation.md)。
 
 - [Chat Canvas 预览与原生打开](./specs/pa-chat-canvas-preview-product-spec.md) — B-184：生成时 JSON 快照、可修改保存路径与原生 Canvas 文件/tab 复用；[当前架构](../architecture/chat-canvas-preview.md)。

@@ -21,6 +21,7 @@ import {
     supportsDashScopeThinkingControl,
 } from '../src/ai-services/ai-utils';
 import { PaAgentContextSummarizer } from '../src/ai-services/context/PaAgentContextSummarizer';
+import { resolvePaAgentInputTokenLimit } from '../src/ai-services/context/PaAgentContextBudget';
 import { PageletStructuredReviewResultSchema } from '../src/pagelet/pa-review-schemas';
 import { writeFileSync } from 'node:fs';
 
@@ -258,6 +259,31 @@ describe('native tool calling capability', () => {
                 JSON.stringify({ facts, summaryOutputCaps, bodies }, null, 2));
         } finally { globalThis.fetch = originalFetch; }
     });
+    it('leaves the verified Flash answer request output limit unset in the actual SDK HTTP body', async () => {
+        const originalFetch = globalThis.fetch;
+        let body: Record<string, unknown> | undefined;
+        globalThis.fetch = jest.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+            body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+            return new Response(JSON.stringify({ id: 'offline', object: 'chat.completion', created: 0,
+                model: 'deepseek-v4.1-flash', choices: [{ index: 0, finish_reason: 'stop',
+                    message: { role: 'assistant', content: 'ok' } }],
+                usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } }),
+                { headers: { 'content-type': 'application/json' } });
+        }) as typeof fetch;
+        try {
+            const settings = { aiProvider: 'qwen', chatModelName: 'deepseek-v4.1-flash',
+                baseURL: 'https://dashscope.aliyuncs.com/compatible-mode/v1' };
+            const aiUtils = new AIUtils({ settings, getAPIToken: async () => 'offline-token', log: () => undefined } as never);
+            const facts = resolvePaAgentModelBudgetFacts({ provider: settings.aiProvider,
+                model: settings.chatModelName, baseURL: settings.baseURL });
+            const answer = await aiUtils.createChatModel(0.8, { transport: 'native',
+                maxTokens: facts.maxTokens });
+            await answer.invoke('offline answer');
+            expect(body).toMatchObject({ model: 'deepseek-v4.1-flash', stream: false });
+            expect(body).not.toHaveProperty('max_tokens');
+            expect(body).not.toHaveProperty('max_completion_tokens');
+        } finally { globalThis.fetch = originalFetch; }
+    });
     it.each([0.8, 0])('rejects an A→B→A model construction before answer/summary dispatch at temperature %s', async temperature => {
         const originalFetch = globalThis.fetch;
         const fetchSpy = jest.fn(async () => { throw new Error('Unexpected physical request'); });
@@ -283,18 +309,36 @@ describe('native tool calling capability', () => {
             expect(fetchSpy).not.toHaveBeenCalled();
         } finally { globalThis.fetch = originalFetch; }
     });
-    it('trusts only the documented DashScope deepseek-v4-pro window and output limit', () => {
+    it('trusts only the documented DashScope DeepSeek model windows and output reserves', () => {
         expect(resolvePaAgentModelBudgetFacts({ provider: 'qwen', model: 'deepseek-v4-pro',
             baseURL: 'https://dashscope.aliyuncs.com/compatible-mode/v1' })).toMatchObject({
             contextWindowTokens: 1_000_000, outputReserveTokens: 393_216, maxTokens: 393_216,
             contextWindowSource: 'verified_metadata', outputReserveSource: 'verified_metadata',
         });
+        const flash = resolvePaAgentModelBudgetFacts({ provider: 'qwen', model: 'deepseek-v4.1-flash',
+            baseURL: 'https://dashscope.aliyuncs.com/compatible-mode/v1' });
+        expect(flash).toMatchObject({ contextWindowTokens: 1_000_000, outputReserveTokens: 393_216,
+            contextWindowSource: 'verified_metadata', outputReserveSource: 'verified_metadata' });
+        expect(flash).not.toHaveProperty('maxTokens');
+        expect(resolvePaAgentInputTokenLimit(flash)).toBe(606_272);
         expect(resolvePaAgentModelBudgetFacts({ provider: 'qwen', model: 'deepseek-v4-pro',
             baseURL: 'https://third-party.invalid/v1' })).toEqual({
             contextWindowSource: 'unknown', outputReserveSource: 'unknown',
         });
         expect(resolvePaAgentModelBudgetFacts({ provider: 'qwen', model: 'other',
             baseURL: 'https://dashscope.aliyuncs.com/compatible-mode/v1' }).outputReserveTokens).toBeUndefined();
+        expect(resolvePaAgentModelBudgetFacts({ provider: 'qwen', model: 'deepseek-v4-flash',
+            baseURL: 'https://dashscope.aliyuncs.com/compatible-mode/v1' })).toEqual({
+            contextWindowSource: 'unknown', outputReserveSource: 'unknown',
+        });
+        expect(resolvePaAgentModelBudgetFacts({ provider: 'custom', model: 'deepseek-v4.1-flash',
+            baseURL: 'https://dashscope.aliyuncs.com/compatible-mode/v1' })).toEqual({
+            contextWindowSource: 'unknown', outputReserveSource: 'unknown',
+        });
+        expect(resolvePaAgentModelBudgetFacts({ provider: 'qwen', model: 'deepseek-v4.1-flash',
+            baseURL: 'https://third-party.invalid/v1' })).toEqual({
+            contextWindowSource: 'unknown', outputReserveSource: 'unknown',
+        });
     });
     it('promotes the official DashScope Function Calling models into the default rollout table', () => {
         expect(DASHSCOPE_NATIVE_TOOL_CALLING_MODELS).toEqual([

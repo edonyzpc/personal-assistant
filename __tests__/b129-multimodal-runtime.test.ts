@@ -4,6 +4,8 @@ import { ChatOpenAI } from "@langchain/openai";
 import { AIUtils, type CreateChatModelOptions } from "../src/ai-services/ai-utils";
 import * as aiUtilsModule from '../src/ai-services/ai-utils';
 import { createReadNoteTool } from "../src/ai-services/chat-tool-factories";
+import type { VaultSnippetSearchOutput } from "../src/ai-services/chat-tool-types";
+import { computeContentHash } from "../src/vss-helpers";
 import { BuiltinWebSearchProvider, createBailianWebSearchNetworkPolicy,
     type BuiltinWebSearchRequest } from "../src/ai-services/builtin-web-search-provider";
 import { revalidateVaultObservationFromApp } from "../src/ai-services/vault-observation-evidence";
@@ -1786,9 +1788,10 @@ describe("B-140 T-07 vault observation physical integration", () => {
     });
 
     it("does not reread a budget-hidden source in the final answer binding while B still dispatches", async () => {
+        const retainedFact = 'Retain fact A.';
         const summaryText = JSON.stringify({
             goals: [], constraints: [], decisions: [], completed: [], open_questions: [],
-            facts: [{ text: "Keep only the first summary dependency.", sourceMessages: [2] }],
+            facts: [{ text: retainedFact, sourceMessages: [2] }],
         });
         const f = fixture((body, index) => {
             if (!body.stream && index === 0) {
@@ -1845,11 +1848,14 @@ describe("B-140 T-07 vault observation physical integration", () => {
         expect(firstSources).toEqual(installed.history.slice(0, -2).map((message, index) => ({
             index: index + 1, role: message.role, content: message.content, start: 0, end: message.content.length,
         })));
+        expect(f.sdkAttempts.filter(attempt => attempt.retryCount === "1")).toEqual([
+            { stream: false, retryCount: "1" },
+        ]);
         expect(f.requests.slice(1).some(request => requestText(request).includes("A_HIDDEN_AFTER_CHANGE"))).toBe(true);
         expect(f.requests.slice(1).every(request => !requestText(request).includes("A_HIDDEN_AFTER_CHANGE CHANGED"))).toBe(true);
         const answer = f.requests.at(-1);
         expect(answer?.stream).toBe(true);
-        expect(requestText(answer!)).toContain("Keep only the first summary dependency.");
+        expect(requestText(answer!)).toContain(retainedFact);
         expect(physicalPreparations.summary).toBeGreaterThanOrEqual(2);
         expect(physicalPreparations.answer).toBeGreaterThan(0);
     });
@@ -2044,5 +2050,68 @@ describe("B-140 T-07 vault observation physical integration", () => {
             expect(requestText(request)).toContain("B_INDEPENDENT_HISTORY");
         }
         expect(outcome.ok).toBe(true);
+    });
+
+    it("discloses the quote option after load_tools and delivers bound quotes to the next model request", async () => {
+        const quoteSentence = "VERBATIM_QUOTE_SENTINEL needle sentence.";
+        const content = `Intro. ${quoteSentence} Tail needle.`;
+        const path = "notes/quotes.md";
+        const file = {
+            path,
+            name: "quotes.md",
+            basename: "quotes",
+            extension: "md",
+            stat: { ctime: 1, mtime: 2, size: content.length },
+        };
+        const f = fixture([
+            { tool: { name: "load_tools", input: { names: ["search_vault_snippets"] } } },
+            { tool: { name: "search_vault_snippets", input: { query: "needle", mode: "quotes", scope: path } } },
+            { text: "Answered from the quoted sentence" },
+        ]);
+        const vault = f.host.app.vault as unknown as {
+            getMarkdownFiles: () => unknown[];
+            getAbstractFileByPath: (path: string) => unknown;
+            cachedRead: (file: unknown) => Promise<string>;
+        };
+        vault.getMarkdownFiles = () => [file];
+        vault.getAbstractFileByPath = (candidate: string) => (candidate === path ? file : null);
+        vault.cachedRead = (readFile: unknown) => Promise.resolve(
+            (readFile as { path: string }).path === path ? content : "");
+        Object.assign(f.host, { getMemoryEvidenceEpoch: () => "vault-epoch-stable" });
+
+        await f.run({ images: undefined, prompt: "引用包含 needle 的原句" });
+
+        expect(f.requests).toHaveLength(3);
+        const deferredNames = f.requests[0].tools?.map(tool => tool.function.name) ?? [];
+        expect(deferredNames).toContain("load_tools");
+        expect(deferredNames).not.toContain("search_vault_snippets");
+        const boundSchema = f.requests[1].tools?.find(tool => tool.function.name === "search_vault_snippets");
+        expect((boundSchema as { function: { parameters?: unknown } } | undefined)?.function.parameters).toMatchObject({
+            properties: expect.objectContaining({
+                mode: expect.objectContaining({ enum: ["quotes"] }),
+            }),
+        });
+
+        const toolResult = f.lifecycle.filter((event): event is Extract<AgentEvent, { type: "message_end" }> =>
+            event.type === "message_end" && event.message.role === "toolResult"
+            && event.message.toolName === "search_vault_snippets").at(-1);
+        expect(toolResult).toBeDefined();
+        if (!toolResult || toolResult.message.role !== "toolResult") throw new Error("missing quote tool result");
+        const observation = (JSON.parse(toolResult.message.content.promptText) as {
+            observation: VaultSnippetSearchOutput;
+        }).observation;
+        expect(observation.mode).toBe("quotes");
+        expect(observation.quoteCount).toBe(2);
+        expect(observation.matches[0]?.quotes?.map(quote => quote.text)).toEqual([
+            quoteSentence,
+            "Tail needle.",
+        ]);
+        expect(observation.matches[0]?.sourceVersion).toBe(await computeContentHash(content));
+
+        const finalRequest = f.requests[2];
+        const finalText = requestText(finalRequest);
+        expect(finalText).toContain(quoteSentence);
+        expect(finalText).toContain(path);
+        expect(finalText).toContain(await computeContentHash(content));
     });
 });

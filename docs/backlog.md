@@ -1,6 +1,6 @@
 # Project Backlog
 
-Updated: 2026-11-29
+Updated: 2026-12-02
 
 这里是被用户明确要求持久记录，或达到产品决策、版本候选、跨会话研究/执行条件，但尚未开始或仍未完成的项目事项清单；随口 PA idea 留在当前对话，不自动制造低信号条目。已完成的版本、feature、SDD 和验证记录不在此重复；需要历史依据时进入 [Archive](./archive/README.md)。需要跨会话研究或讨论时先创建 [Discovery Brief](./development/discovery/README.md)；获批进入开发后按 [Documentation Workflow](./development/documentation-workflow.md) 建立活跃开发包。
 
@@ -29,7 +29,7 @@ Updated: 2026-11-29
 | B-148 | PA Agent 回答事实核实与证据适配 | B-146/F-24 已证实引用网页与结论支持范围脱节。Owner 接受按任务需要加强核实，并要求方法泛化：Agent 根据问题、已获证据和不确定性自行决定是否补查、如何核对和何时收束；不按关键词、领域清单或每次联网固定追加验证。Host 只记录可确定的来源与执行事实，不裁决自然语言主张真假；不能承诺零错误。启动时核对搜索结果目前仅向 Agent 投影标题、URL、摘要的能力边界；设计可复用的原文取证和 Agent 自检，再用跨主题、跨模型样例验收主张与来源、模型、评测条件和结论是否匹配，不做 AGI 特例。 另保留 B-174 接口修正重验的行号 13/14 表述偏差，根因未继续确认；用户选择来源定位语义或复现影响实际定位/引用时再分析，本轮不追加实现或模型采样。 | Owner discussion 2026-09-24；[B-146 事实核查](./archive/2026/b146-agent-task-source-boundary-validation.md#findings-and-follow-up)；[B-174 行号证据](./archive/2026/b174-interface-consistency-validation.md#残余与文档处置) |
 | B-102 | Obsidian Operations CLI adapter (v1B) | Desktop CLI reads 的用户价值足以覆盖 probe、allowlist、timeout、argv execution 与 vault confinement 成本时，重新开启 SPEC-05 | [Architecture plan](./architecture/obsidian-operations-agent-plan.md) |
 | B-103 | 用户自定义 Skills | 先确认产品价值、工具权限、Settings UX 与 vault-side discovery 边界，再写 SDD | [Historical tracker](./archive/v2-post-release-spec-driven-development.md) |
-| B-104 | PA Agent latency levers | 必须先有同口径 p50/p95 样本；再评估 read-only batch、compact final-answer 与 direct route | [Historical plan](./archive/pa-agent-latency-optimization-plan.md) |
+| B-104 | D3 获接纳引文的提前交付与保留 | 维护者于 2026-12-02 暂缓开发。等实测能量化首条合格引文相较当前 Chat 可提前多少秒，再由维护者决定是否排期。合格引文须经主 Agent 接纳、来源核实并满足任务的排序等条件。 | [产品决定](./product/decisions/dec-081-pa-agent-foreground-performance.md#decision)、[容量与逐轮取材复核](./archive/2026/b104-foreground-performance-validation.md#容量与逐轮取材复核)、[历史方案](./archive/pa-agent-latency-optimization-plan.md) |
 | B-105 | DOM / WebWorker 类型检查边界 | 编译环境拆分已搁置。 | [当前构建决定](./development/governance/gov-009-architecture-convergence.md#authority-and-change-boundary) · [原先选择](./archive/architecture-refactor-development-tracker.md) |
 | B-107 | UI/UX 延后项 | Community submission 前复议 Settings collapse 的 `localStorage`；出现并发 confirm caller 时处理 count atomicity；仅在高级 diagnostics 进入普通 UI 时做 jargon 清理 | [Historical UI tracker](./archive/pa-ui-ux-optimization-tracker.md) |
 | B-109 | Memory Control Center 扩展 | Cross-vault understanding、自动同步、独立 Memory UI、import/export 或更大 action authority 都需要新的产品批准，不是当前迭代漏项 | [Current product spec](./product/specs/pa-memory-control-center-product-spec.md) |

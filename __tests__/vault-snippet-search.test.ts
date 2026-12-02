@@ -9,6 +9,17 @@ import { chatToolResultToPaAgentToolExecutionResult } from "../src/ai-services/p
 import type { ChatToolRegistryDefinition } from "../src/ai-services/chat-tool-types";
 import { createChatToolCapability } from "../src/ai-services/capability-adapter";
 import { computeContentHash } from "../src/vss-helpers";
+import {
+    prepareVaultObservationProjection,
+    revalidateVaultObservationFromApp,
+} from "../src/ai-services/vault-observation-evidence";
+import type { AiServiceHost } from "../src/ai-services/AiServiceHost";
+import type { PaAgentMessage } from "../src/ai-services/chat-types";
+import { isSafeSourceFreeToolObservation } from "../src/ai-services/pa-agent-runtime";
+import {
+    executeVaultSnippetSearch,
+    SequentialVaultSnippetIdentityRegistry,
+} from "../src/ai-services/vault-snippet-search-tool-helpers";
 
 jest.mock("obsidian");
 jest.mock("../src/vss-helpers", () => ({
@@ -104,6 +115,15 @@ describe("search_vault_snippets multi-match source locating", () => {
         expect(limited.matchCount).toBe(99);
         expect(limited.matches).toHaveLength(5);
         expect(cachedRead).toHaveBeenCalledTimes(200);
+
+        const quoted = await execute(host, { query: "needle", mode: "quotes", limit: 2 });
+        expect(quoted.matchCount).toBe(99);
+        expect(quoted.matches).toHaveLength(2);
+        expect(quoted.matches.map(match => match.quotes?.length)).toEqual([2, 1]);
+        expect(quoted.quoteCount).toBe(3);
+        expect(quoted.quoteCoverage).toEqual({ state: "complete", returnedNotes: 2, quotedNotes: 2 });
+        expect(quoted.coverage).toMatchObject({ state: "complete", readNotes: 100 });
+        expect(cachedRead).toHaveBeenCalledTimes(300);
     });
 
     it("checks each read file directly without enumerating the vault again", async () => {
@@ -117,8 +137,8 @@ describe("search_vault_snippets multi-match source locating", () => {
 
         expect(result.matchCount).toBe(12);
         expect(f.cachedRead).toHaveBeenCalledTimes(12);
-        // Initial candidate snapshot and two whole-source-set checks, independent of body read count.
-        expect(enumerate).toHaveBeenCalledTimes(3);
+        // Initial candidate snapshot and the final whole-source-set check, independent of body read count.
+        expect(enumerate).toHaveBeenCalledTimes(2);
     });
 
     it("keeps original UTF-16 offsets and line/column ranges for NFKC-sensitive text", async () => {
@@ -190,9 +210,16 @@ describe("search_vault_snippets multi-match source locating", () => {
         expect(body.matches.map(match => match.part)).toEqual(["body"]);
         expect(all.matches.map(match => match.part)).toEqual(["body"]);
         expect(exactCase.matches).toEqual([]);
+        const quoted = await execute(host, { query: "needle", mode: "quotes", scope: "notes/parts.md" });
+        expect(quoted.matches[0]?.quotes?.map(quote => [quote.part, quote.text])).toEqual([
+            ["properties", "status: needle"],
+            ["body", "Alpha NeedLE tail"],
+        ]);
         expect(searchTool.prepareArguments?.({ q: "  preserved query  " }, { userInput: "" })).toEqual({
             query: "  preserved query  ",
         });
+        expect(() => searchTool.validateInput({ query: "needle", mode: "summary" }))
+            .toThrow("snippet search input.mode must be quotes");
         expect(() => searchTool.validateInput({ query: " \t\r\n" })).toThrow("non-empty");
         expect(() => searchTool.validateInput({ query: "x".repeat(161) })).toThrow("at most 160");
     });
@@ -264,7 +291,7 @@ describe("search_vault_snippets multi-match source locating", () => {
         await expect(execute(host, { query: "needle" })).rejects.toThrow("getMarkdownFiles is unavailable");
     });
 
-    it("rejects an in-place stat change after another file is read and after the final snapshot hash", async () => {
+    it("rejects an in-place stat change after reads during the final source-set enumeration", async () => {
         const files = [
             { path: "notes/a.md", basename: "a", stat: { mtime: 1, size: 9 } },
             { path: "notes/b.md", basename: "b", stat: { mtime: 2, size: 9 } },
@@ -304,11 +331,19 @@ describe("search_vault_snippets multi-match source locating", () => {
             { path: "notes/a.md", basename: "a", stat: { mtime: 1, size: 9 } },
             { path: "notes/b.md", basename: "b", stat: { mtime: 2, size: 9 } },
         ];
-        const stableRead = jest.fn(async (file: VaultFile) => fileContents[file.path] ?? "");
+        let readStableFirstFile = false;
+        let verifyFinalSourceSet = false;
+        const stableRead = jest.fn(async (file: VaultFile) => {
+            if (verifyFinalSourceSet && file.path === "notes/a.md") readStableFirstFile = true;
+            return fileContents[file.path] ?? "";
+        });
         const stableHost = {
             app: {
                 vault: {
-                    getMarkdownFiles: () => stableFiles,
+                    getMarkdownFiles: () => {
+                        if (verifyFinalSourceSet && readStableFirstFile) stableFiles[0]!.stat!.mtime = 100;
+                        return stableFiles;
+                    },
                     getAbstractFileByPath: (path: string) => stableFiles.find(file => file.path === path) ?? null,
                     cachedRead: stableRead,
                 },
@@ -318,34 +353,14 @@ describe("search_vault_snippets multi-match source locating", () => {
         await expect(execute(stableHost, { query: "needle", scope: "notes" })).resolves.toMatchObject({
             matchCount: 2,
         });
+        verifyFinalSourceSet = true;
 
-        const hashMock = computeContentHash as jest.Mock;
-        const digest = async (input: unknown) => {
-            const value = input as string;
-            try {
-                const parsed = JSON.parse(value) as Array<{ path?: string }>;
-                if (Array.isArray(parsed) && parsed[0]?.path === "notes/a.md") {
-                    stableFiles[0]!.stat!.mtime = 100;
-                }
-            } catch {
-                // Non-snapshot hashes are returned unchanged below.
-            }
-            const { createHash } = jest.requireActual("node:crypto") as typeof import("node:crypto");
-            return createHash("sha1").update(value, "utf8").digest("hex");
-        };
-        const originalHash = hashMock.getMockImplementation();
-        hashMock.mockImplementation(digest);
-        let finalHashResult: Awaited<ReturnType<typeof searchTool.execute>>;
-        try {
-            finalHashResult = await searchTool.execute(
-                searchTool.validateInput({ query: "needle", scope: "notes" }) as never,
-                { host: stableHost },
-            );
-        } finally {
-            hashMock.mockImplementation(originalHash ?? digest);
-        }
-        expect(finalHashResult.ok).toBe(false);
-        expect(finalHashResult.error).toContain("sources changed");
+        const finalSourceSetResult = await searchTool.execute(
+            searchTool.validateInput({ query: "needle", scope: "notes" }) as never,
+            { host: stableHost },
+        );
+        expect(finalSourceSetResult.ok).toBe(false);
+        expect(finalSourceSetResult.error).toContain("sources changed");
     });
 
     it.each([
@@ -718,6 +733,341 @@ describe("search_vault_snippets multi-match source locating", () => {
             evaluatedBytes: Buffer.byteLength(content, "utf8") * 4,
         });
         expect(result.matches).toHaveLength(4);
+    });
+});
+
+describe("search_vault_snippets opt-in quote mode", () => {
+    const quoteDataset = () => {
+        const content = "# 标题\n校验短句：青樽叩石，霁色临窗。\n他说：“青樽叩石。”她走开。\n🐉 dragon needle tail.\nSame needle text. Same needle text.\nHe said, \"English needle.\" Next.\nValue 3.5… needle?";
+        const files = [
+            { path: "notes/quotes.md", basename: "quotes", stat: { mtime: 1, size: Buffer.byteLength(content) } },
+            { path: "notes/other.md", basename: "other", stat: { mtime: 2, size: 5 } },
+        ];
+        return {
+            content,
+            fixture: () => createHost({
+                markdownFiles: files,
+                fileContents: { "notes/quotes.md": content, "notes/other.md": "other" },
+            }),
+        };
+    };
+
+    it("keeps lightweight default output while quote mode uses raw platform sentences", async () => {
+        const dataset = quoteDataset();
+        const { host } = dataset.fixture();
+
+        const legacy = await execute(host, { query: "青樽叩石", scope: "notes/quotes.md" });
+        expect(legacy.matches).toHaveLength(1);
+        expect(legacy.matches[0]).not.toHaveProperty("quotes");
+        expect(legacy).not.toHaveProperty("mode");
+        expect(legacy).not.toHaveProperty("quoteCount");
+        expect(legacy).not.toHaveProperty("quoteCoverage");
+
+        const quoted = await execute(host, { query: "青樽叩石", mode: "quotes", scope: "notes/quotes.md" });
+        expect(quoted.mode).toBe("quotes");
+        expect(quoted.matchCount).toBe(1);
+        expect(quoted.quoteCount).toBe(2);
+        expect(quoted.quoteCoverage).toEqual({ state: "complete", returnedNotes: 1, quotedNotes: 1 });
+        expect(quoted.matches[0]?.range).toEqual(legacy.matches[0]?.range);
+        expect(quoted.matches[0]?.quotes?.map(quote => [quote.text, quote.part])).toEqual([
+            ["校验短句：青樽叩石，霁色临窗。", "body"],
+            ["他说：“青樽叩石。”", "body"],
+        ]);
+        expect(quoted.matches[0]?.quotes?.map(quote => quote.range)).toEqual([
+            { startOffset: 5, endOffset: 20, startLine: 2, endLine: 2, startColumn: 1, endColumn: 16 },
+            { startOffset: 21, endOffset: 31, startLine: 3, endLine: 3, startColumn: 1, endColumn: 11 },
+        ]);
+
+        const nextSentence = await execute(host, { query: "她走开", mode: "quotes", scope: "notes/quotes.md" });
+        expect(nextSentence.matches[0]?.quotes).toEqual([{
+            text: "她走开。",
+            part: "body",
+            range: { startOffset: 31, endOffset: 35, startLine: 3, endLine: 3, startColumn: 11, endColumn: 15 },
+        }]);
+
+        const utf16 = await execute(host, { query: "needle", mode: "quotes", scope: "notes/quotes.md" });
+        expect(utf16.matches[0]?.range).toMatchObject({ startOffset: 46, endOffset: 52 });
+        expect(utf16.matches[0]?.quotes?.map(quote => quote.text)).toEqual([
+            "🐉 dragon needle tail.",
+            "Same needle text.",
+            "Same needle text.",
+            "He said, \"English needle.\"",
+            "Value 3.5… needle?",
+        ]);
+        expect(utf16.matches[0]?.quotes?.map(quote => [quote.range.startOffset, quote.range.endOffset]))
+            .toEqual([[36, 58], [59, 76], [77, 94], [95, 121], [128, 146]]);
+        expect(await execute(host, { query: "🐉", mode: "quotes", scope: "notes/quotes.md" }))
+            .toMatchObject({ matchCount: 1 });
+    });
+
+    it("quotes one cross-boundary span with original CRLF and whitespace semantics", async () => {
+        const content = "Alpha needle\r\n  next line. Tail";
+        const { host } = createHost({
+            markdownFiles: [{ path: "notes/crlf.md", basename: "crlf" }],
+            fileContents: { "notes/crlf.md": content },
+        });
+
+        const crossLine = await execute(host, {
+            query: "needle\r\n  next",
+            mode: "quotes",
+            part: "body",
+            scope: "notes/crlf.md",
+        });
+        expect(crossLine.matches[0]?.quotes).toHaveLength(1);
+        expect(crossLine.matches[0]?.quotes?.[0]?.text).toBe("Alpha needle\r\n  next line.");
+        expect(crossLine.matches[0]?.quotes?.[0]?.range).toEqual({
+            startOffset: 0,
+            endOffset: 26,
+            startLine: 1,
+            endLine: 2,
+            startColumn: 1,
+            endColumn: 13,
+        });
+
+        const crossSentence = await execute(host, {
+            query: "line. Tail",
+            mode: "quotes",
+            part: "body",
+            scope: "notes/crlf.md",
+        });
+        expect(crossSentence.matches[0]?.quotes).toHaveLength(1);
+        expect(crossSentence.matches[0]?.quotes?.[0]?.text).toBe("next line. Tail");
+        expect(crossSentence.matches[0]?.quotes?.[0]?.range).toMatchObject({
+            startOffset: 16,
+            endOffset: 31,
+        });
+
+        const leading = await execute(host, {
+            query: " next",
+            mode: "quotes",
+            part: "body",
+            scope: "notes/crlf.md",
+        });
+        expect(leading.matches[0]?.quotes?.[0]).toMatchObject({
+            text: " next line.",
+            range: { startOffset: 15, endOffset: 26 },
+        });
+
+        const unterminated = await execute(host, {
+            query: "Tail",
+            mode: "quotes",
+            part: "body",
+            scope: "notes/crlf.md",
+        });
+        expect(unterminated.matches[0]?.quotes?.[0]).toMatchObject({
+            text: "Tail",
+            range: { startOffset: 27, endOffset: 31 },
+        });
+    });
+
+    it("cancels a high-frequency quote scan inside one long note", async () => {
+        const content = "needle. ".repeat(600);
+        const { host } = createHost({
+            markdownFiles: [{ path: "notes/long.md", basename: "long" }],
+            fileContents: { "notes/long.md": content },
+        });
+        const controller = new AbortController();
+        let checkpointCalls = 0;
+
+        await expect(executeVaultSnippetSearch({
+            input: { query: "needle", mode: "quotes", scope: "notes/long.md" },
+            host,
+            identities: new SequentialVaultSnippetIdentityRegistry(),
+            signal: controller.signal,
+            dependencyPaths: new Set<string>(),
+            isPathReadable: () => true,
+            assertCurrent: () => {},
+            checkpoint: async () => {
+                if (++checkpointCalls === 10) controller.abort();
+                controller.signal.throwIfAborted();
+            },
+        })).rejects.toMatchObject({ name: "AbortError" });
+        expect(checkpointCalls).toBe(10);
+    });
+
+    it("reports an exact quote-mode zero without inventing incomplete success", async () => {
+        const { host } = createHost({
+            markdownFiles: [{ path: "notes/none.md", basename: "none" }],
+            fileContents: { "notes/none.md": "nothing here" },
+        });
+
+        const result = await searchTool.execute(
+            searchTool.validateInput({ query: "needle", mode: "quotes", scope: "notes/none.md" }) as never,
+            { host },
+        );
+        expect(result.ok).toBe(true);
+        const content = result.content as VaultSnippetSearchOutput;
+        expect(content).toMatchObject({
+            matches: [],
+            matchCount: 0,
+            matchCountKind: "exact",
+            mode: "quotes",
+            quoteCount: 0,
+            quoteCoverage: { state: "complete", returnedNotes: 0, quotedNotes: 0 },
+        });
+        expect(result.resultFact).toMatchObject({ kind: "no_match", search: "snippet" });
+
+        const emptyHost = createHost({ markdownFiles: [] });
+        const emptyResult = await searchTool.execute(
+            searchTool.validateInput({ query: "needle", mode: "quotes" }) as never,
+            { host: emptyHost.host },
+        );
+        expect(emptyResult.ok).toBe(true);
+        expect(emptyResult.resultFact).toMatchObject({ kind: "no_match", search: "snippet" });
+        const execution = chatToolResultToPaAgentToolExecutionResult({
+            type: "toolCall",
+            index: 0,
+            id: "call-quote-zero",
+            name: "search_vault_snippets",
+            input: { query: "needle", mode: "quotes" },
+        }, emptyResult);
+        const zeroMessage = {
+            role: "toolResult",
+            id: "tool-quote-zero",
+            toolCallId: "call-quote-zero",
+            toolName: "search_vault_snippets",
+            content: { ...execution, includeInNextPrompt: true },
+            isError: false,
+            timestamp: 0,
+        } as never as Extract<PaAgentMessage, { role: "toolResult" }>;
+        expect(isSafeSourceFreeToolObservation(zeroMessage)).toBe(true);
+    });
+
+    it("keeps quote-mode facts partial when the note set cannot be scanned completely", async () => {
+        const file = { path: "notes/a.md", basename: "a", stat: { mtime: 1, size: 6 } };
+        const unavailableHost = {
+            app: {
+                vault: {
+                    getMarkdownFiles: () => [file],
+                    getAbstractFileByPath: (path: string) => path === file.path ? file : null,
+                },
+                metadataCache: { getFileCache: () => null, resolvedLinks: {}, unresolvedLinks: {} },
+            },
+        } as never;
+
+        const unavailable = await searchTool.execute(
+            searchTool.validateInput({ query: "needle", mode: "quotes", scope: "notes/a.md" }) as never,
+            { host: unavailableHost },
+        );
+        expect(unavailable.ok).toBe(true);
+        expect(unavailable.content).toMatchObject({
+            matchCount: 0,
+            matchCountKind: "lower-bound",
+            mode: "quotes",
+            quoteCount: 0,
+            quoteCoverage: { state: "partial", returnedNotes: 0, quotedNotes: 0 },
+        });
+        expect(unavailable.resultFact?.kind).not.toBe("no_match");
+
+        const readableContent = "Readable needle sentence.";
+        const partialHost = createHost({
+            markdownFiles: [
+                { path: "notes/unknown.md", basename: "unknown", stat: undefined },
+                { path: "notes/readable.md", basename: "readable",
+                    stat: { mtime: 2, size: Buffer.byteLength(readableContent) } },
+            ],
+            fileContents: { "notes/readable.md": readableContent },
+            preserveMissingStat: true,
+        });
+        const partial = await searchTool.execute(
+            searchTool.validateInput({ query: "needle", mode: "quotes", scope: "notes" }) as never,
+            { host: partialHost.host },
+        );
+        expect(partial.ok).toBe(true);
+        const observation = partial.content as VaultSnippetSearchOutput;
+        expect(observation).toMatchObject({
+            matchCountKind: "lower-bound",
+            coverage: { state: "partial", unknownFileSize: true },
+            matches: [{ path: "notes/readable.md" }],
+            quoteCount: 1,
+            quoteCoverage: { state: "complete", returnedNotes: 1, quotedNotes: 1 },
+        });
+        expect(observation.matches[0]?.quotes?.map(quote => quote.text))
+            .toEqual(["Readable needle sentence."]);
+        expect(partial.resultFact?.kind).not.toBe("no_match");
+    });
+
+    it("withdraws stale quotes through existing revalidation and recomputes quote facts", async () => {
+        const initialContents: Record<string, string> = {
+            "notes/a.md": "A_QUOTE_SENTINEL needle first. A needle second.",
+            "notes/b.md": "B_QUOTE_SENTINEL needle only.",
+        };
+        const liveContents = { ...initialContents };
+        const files = ["notes/a.md", "notes/b.md"].map((path, index) => ({
+            path,
+            basename: path.slice(0, -3),
+            stat: { mtime: index + 1, size: Buffer.byteLength(initialContents[path] ?? "") },
+        }));
+        const cachedRead = jest.fn(async (file: VaultFile) => liveContents[file.path] ?? "");
+        const host = {
+            app: {
+                vault: {
+                    getMarkdownFiles: () => files,
+                    getAbstractFileByPath: (path: string) => files.find(file => file.path === path) ?? null,
+                    cachedRead,
+                },
+                metadataCache: { getFileCache: () => null, resolvedLinks: {}, unresolvedLinks: {} },
+            },
+        } as never;
+
+        const result = await searchTool.execute(
+            searchTool.validateInput({ query: "needle", mode: "quotes", scope: "notes" }) as never,
+            { host },
+        );
+        expect(result.ok).toBe(true);
+        const observation = result.content as VaultSnippetSearchOutput;
+        expect(observation.matches.map(match => match.quotes?.length)).toEqual([2, 1]);
+        expect(JSON.stringify(observation)).toContain("A_QUOTE_SENTINEL");
+        expect(JSON.stringify(result.vaultObservationEvidence)).not.toContain("A_QUOTE_SENTINEL");
+
+        const execution = chatToolResultToPaAgentToolExecutionResult({
+            type: "toolCall",
+            index: 0,
+            id: "call-quotes",
+            name: "search_vault_snippets",
+            input: { query: "needle", mode: "quotes", scope: "notes" },
+        }, result);
+        const transcript = [{
+            role: "toolResult",
+            id: "tool-quotes",
+            toolCallId: "call-quotes",
+            toolName: "search_vault_snippets",
+            content: execution,
+            isError: false,
+            timestamp: 0,
+        }] as never as PaAgentMessage[];
+
+        liveContents["notes/a.md"] = "A_QUOTE_SENTINEL needle CHANGED";
+        const projection = await prepareVaultObservationProjection({
+            transcript,
+            history: [],
+            revalidate: (evidence, options) => revalidateVaultObservationFromApp(
+                host as unknown as AiServiceHost,
+                evidence,
+                options,
+            ),
+            getEpoch: () => "vault-epoch-stable",
+            isPathAllowed: () => true,
+            validationMode: "current",
+        });
+        const projected = projection.transcript[0];
+        expect(projected?.role).toBe("toolResult");
+        if (projected?.role !== "toolResult") throw new Error("expected tool result");
+        const projectedObservation = (JSON.parse(projected.content.promptText) as {
+            observation: VaultSnippetSearchOutput;
+        }).observation;
+        expect(projected.content.promptText).not.toContain("A needle second");
+        expect(projectedObservation.matches).toHaveLength(1);
+        expect(projectedObservation.matches[0]?.path).toBe("notes/b.md");
+        expect(projectedObservation.matches[0]?.quotes?.map(quote => quote.text))
+            .toEqual(["B_QUOTE_SENTINEL needle only."]);
+        expect(projectedObservation).toMatchObject({
+            mode: "quotes",
+            quoteCount: 1,
+            quoteCoverage: { state: "complete", returnedNotes: 1, quotedNotes: 1 },
+            matchCountKind: "lower-bound",
+            coverage: { state: "partial" },
+        });
     });
 });
 

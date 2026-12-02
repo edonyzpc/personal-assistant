@@ -192,8 +192,9 @@ export function createOperationsStatusTool(host: OperationsStatusHost): ChatTool
         description: 'Read the current owner-reported status of one visible Operations intent. This read-only check never confirms, retries, resumes, or undoes it.',
         plannerGuidance: [
             'Use this only for an intentId already visible in the current conversation history.',
+            'Use get_operations_status directly or obsidian.operations.getStatus in a script. Both query the same owner.',
             'A lost owner or missing intent is not proof that no effect occurred. Report the observation limit without retrying a write.',
-            'Read the current status fresh each time; do not infer it from an earlier answer or tool result.',
+            'Read the current status fresh each time; do not infer it from an earlier answer or tool result. For unknown status, query only the original intent and never replay it.',
         ],
         inputSchema: {
             type: 'object',

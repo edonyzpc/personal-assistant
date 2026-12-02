@@ -755,6 +755,17 @@ export function resolvePaAgentModelBudgetFacts(input: {
             maxTokens: 393_216, contextWindowSource: 'verified_metadata',
             outputReserveSource: 'verified_metadata' };
     }
+    if (normalizeCapabilityValue(input.provider) === 'qwen'
+        && normalizeCapabilityValue(input.model) === 'deepseek-v4.1-flash'
+        && isDashScopeCompatibleBaseURL(input.baseURL)) {
+        // Verified 2026-12-02 for this exact DashScope model/endpoint only:
+        // https://help.aliyun.com/zh/model-studio/deepseek-v4-1-flash
+        // The reserve is the documented output ceiling, not a provider-default
+        // claim; local budgeting also subtracts the existing 512-token margin.
+        // Leave maxTokens unset on the answer request.
+        return { contextWindowTokens: 1_000_000, outputReserveTokens: 393_216,
+            contextWindowSource: 'verified_metadata', outputReserveSource: 'verified_metadata' };
+    }
     return { contextWindowSource: 'unknown', outputReserveSource: 'unknown' };
 }
 

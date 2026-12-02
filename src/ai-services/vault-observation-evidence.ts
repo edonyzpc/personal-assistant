@@ -8,6 +8,7 @@ import type {
     ReadNoteOutput,
     ReadNoteRange,
     SearchVaultSnippetPart,
+    SearchVaultSnippetsMode,
     VaultSnippetRange,
     VaultSnippetSearchOutput,
 } from "./chat-tool-types";
@@ -22,6 +23,7 @@ import {
     type QueryNotesPublicSnapshot,
 } from "./query-notes-tool-helpers";
 import {
+    countVaultSnippetQuotes,
     captureVaultSnippetStat,
     createVaultSnippetMatcher,
     enumerateScopedFilesCooperatively,
@@ -125,6 +127,8 @@ export interface SnippetObservationAggregate {
     scope?: string;
     part: SearchVaultSnippetPart;
     caseSensitive: boolean;
+    /** Echoed only for the opt-in quote mode; legacy observations omit it. */
+    mode?: SearchVaultSnippetsMode;
     candidateSetDigest: string;
     scannedVersionDigest: string;
     evaluatedCandidates: number;
@@ -300,6 +304,7 @@ export async function buildSnippetObservationEvidence(options: {
             ...(options.output.scope === undefined ? {} : { scope: options.output.scope }),
             part: options.output.part,
             caseSensitive: options.output.caseSensitive,
+            ...(options.output.mode === undefined ? {} : { mode: options.output.mode }),
             candidateSetDigest: await hashObservationValue(options.candidatePaths, options.signal),
             scannedVersionDigest: await hashObservationValue(options.scannedVersions, options.signal),
             evaluatedCandidates: options.output.coverage.evaluatedCandidates,
@@ -569,7 +574,7 @@ function parseQuery(record: Record<string, unknown>, observationId: string, allo
 function parseSnippet(record: Record<string, unknown>, observationId: string, allowedPaths: string[] | null, excludedPaths: string[]): SnippetVaultObservationEvidence {
     const coverage = parseSnippetCoverage(record.coverage);
     const aggregate = asRecord(record.aggregate);
-    expectKeys(aggregate, ["kind", "query", "part", "caseSensitive", "candidateSetDigest", "scannedVersionDigest", "evaluatedCandidates"], ["scope"]);
+    expectKeys(aggregate, ["kind", "query", "part", "caseSensitive", "candidateSetDigest", "scannedVersionDigest", "evaluatedCandidates"], ["scope", "mode"]);
     if (aggregate.kind !== "snippets") throw new Error("Invalid snippets aggregate kind.");
     return {
         schemaVersion: 1,
@@ -584,6 +589,9 @@ function parseSnippet(record: Record<string, unknown>, observationId: string, al
             ...(aggregate.scope === undefined ? {} : { scope: string(aggregate.scope, "scope") }),
             part: parseSnippetPart(aggregate.part),
             caseSensitive: boolean(aggregate.caseSensitive),
+            ...(aggregate.mode === undefined
+                ? {}
+                : { mode: enumeration<SearchVaultSnippetsMode>(aggregate.mode, ["quotes"]) }),
             candidateSetDigest: hash(aggregate.candidateSetDigest),
             scannedVersionDigest: hash(aggregate.scannedVersionDigest),
             evaluatedCandidates: safeInteger(aggregate.evaluatedCandidates),
@@ -1714,6 +1722,9 @@ async function projectStructuredObservation(
         ...(observation.query === undefined ? {} : { query: observation.query }),
         ...(evidence.tool === "search_vault_snippets" && observation.scope !== undefined ? { scope: observation.scope } : {}),
         ...(evidence.tool === "search_vault_snippets" ? { part: observation.part, caseSensitive: observation.caseSensitive } : {}),
+        ...(evidence.tool === "search_vault_snippets"
+            ? projectSnippetQuoteFields(observation, projectedMatches)
+            : {}),
         matches: projectedMatches,
         matchCount: projectedMatches.length,
         matchCountKind: "lower-bound",
@@ -1735,6 +1746,24 @@ async function projectStructuredObservation(
     };
     synchronizeProjectedSearchFact(message, evidence, retainedIndexes);
     return projectedMatches.length > 0;
+}
+
+/** Quote facts describe the retained returned subset, never the withdrawn whole scan. */
+function projectSnippetQuoteFields(
+    observation: Record<string, unknown>,
+    matches: readonly unknown[],
+): Record<string, unknown> {
+    if (observation.mode !== "quotes") return {};
+    const { quoteCount, quotedNotes } = countVaultSnippetQuotes(matches);
+    return {
+        mode: "quotes",
+        quoteCount,
+        quoteCoverage: {
+            state: quotedNotes === matches.length ? "complete" : "partial",
+            returnedNotes: matches.length,
+            quotedNotes,
+        },
+    };
 }
 
 function synchronizeProjectedSearchFact(

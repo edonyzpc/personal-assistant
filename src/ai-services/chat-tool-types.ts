@@ -337,7 +337,14 @@ export interface SearchVaultSnippetsInput {
     scope?: string;
     part?: SearchVaultSnippetPart;
     caseSensitive?: boolean;
+    mode?: SearchVaultSnippetsMode;
 }
+
+/**
+ * Opt-in quotation mode. Absence keeps the legacy lightweight first-match
+ * locations; "quotes" additionally attaches full original raw sentences.
+ */
+export type SearchVaultSnippetsMode = "quotes";
 
 export interface ListVaultTagsInput {
     limit: number;
@@ -524,6 +531,15 @@ export interface VaultSnippetMatch {
     part: SearchVaultSnippetPart;
     sourceVersion: string;
     range: VaultSnippetRange;
+    /** Present only in explicit quote mode. */
+    quotes?: VaultSnippetQuote[];
+}
+
+/** One verbatim original sentence (or merged sentence span) containing a literal match. */
+export interface VaultSnippetQuote {
+    text: string;
+    part: Exclude<SearchVaultSnippetPart, "all">;
+    range: VaultSnippetRange;
 }
 
 export interface VaultSnippetSearchOutput {
@@ -532,9 +548,15 @@ export interface VaultSnippetSearchOutput {
     scope?: string;
     part: SearchVaultSnippetPart;
     caseSensitive: boolean;
+    /** Echoed only when the explicit quote mode was requested. */
+    mode?: SearchVaultSnippetsMode;
     matches: VaultSnippetMatch[];
     matchCount: number;
     matchCountKind: "exact" | "lower-bound";
+    /** Number of quoted passages attached across the returned notes; quote mode only. */
+    quoteCount?: number;
+    /** Quote materialization coverage among the returned notes; quote mode only. */
+    quoteCoverage?: VaultSnippetQuoteCoverage;
     coverage: VaultSnippetCoverage;
     partialResultGuidance?: string;
     scannedFiles?: number;
@@ -550,6 +572,12 @@ export interface VaultSnippetSearchOutput {
 }
 
 export type SearchVaultSnippetPart = "body" | "properties" | "all";
+
+export interface VaultSnippetQuoteCoverage {
+    state: "complete" | "partial";
+    returnedNotes: number;
+    quotedNotes: number;
+}
 
 export interface VaultSnippetRange {
     startOffset: number;
