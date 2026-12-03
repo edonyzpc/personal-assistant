@@ -8,6 +8,8 @@ import type { AgentRunCoordinatorPort } from "./agent-run-coordinator";
 import type { AgentCapabilityTier } from "./capability-types";
 import type { MemoryManagementReadPort } from "./memory-management-types";
 import type { MemoryActionPort } from "./memory-action-types";
+import type { ConversationHistorySearchPort } from "./conversation-history-tool";
+import type { AgentInsightStagePort } from "./agent-insight-tool";
 import type { InsightReadPort } from "../pa/insight-read-port";
 import type { InsightActionPort } from "../pa/insight-action-port";
 import type { AIConnectionsSettings } from './ai-connection-types';
@@ -137,6 +139,16 @@ export interface AiServiceHost {
 
     /** Narrow governed Memory action port; absent disables the fixed action tool. */
     readonly memoryActions?: MemoryActionPort;
+    /** On-demand retained-conversation search; absent disables the fixed read tool. */
+    readonly conversationHistory?: ConversationHistorySearchPort;
+    /** Structured insight proposal/revision staging port. */
+    readonly agentInsightActions?: AgentInsightStagePort;
+    /** Request-relevant governed insight projection; ordinary background excludes it. */
+    getAgentInsightPromptContext?(prompt: string, allowsDependency: (dependency: import("./input-lineage").InputDependency) => boolean): {
+        context: import("./context/PaAgentContextProjector").PaAgentInjectedContext["agentInsightContext"];
+        selections: NonNullable<import("./context/PaAgentContextProjector").PaAgentInjectedContext["agentInsightSelections"]>;
+        dependencies: NonNullable<import("./context/PaAgentContextProjector").PaAgentInjectedContext["agentInsightDependencies"]>;
+    };
 
     /**
      * Return one invocation-local, epoch-checked graph source. The classifier

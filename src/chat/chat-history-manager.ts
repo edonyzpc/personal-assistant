@@ -372,6 +372,7 @@ export class ChatHistoryManager {
         };
         if (!this.isAvailable()) return updated;
         const turn = this.serializeTurn(input.entry, input.conversationId, input.turnIndex);
+        turn.recordedAt = updated.updatedAt;
         await this.mutateSources(input.conversationId, () => this.store.appendTurnAndUpdateConversation(turn, updated));
         return updated;
     }
@@ -396,7 +397,7 @@ export class ChatHistoryManager {
     ): Promise<boolean> {
         if (!this.isAvailable()) throw new Error('Chat history is unavailable for an elapsed time update.');
         const turn = this.serializeTurn(input.entry, input.conversationId, input.turnIndex);
-        return this.mutateSources(input.conversationId, () => this.store.updateExecutionElapsedMs(turn, elapsedMs));
+        return this.store.updateExecutionElapsedMs(turn, elapsedMs);
     }
 
     async deleteTurn(conversationId: string, turnIndex: number): Promise<void> {

@@ -400,7 +400,7 @@ describe("IndexedDbMemoryGovernanceRepository", () => {
             seedLegacyFactory(factory, source);
             factory.backend.version = boundary === 'database-version' ? 4 : 3;
             factory.backend.getStore('meta').set('device-state-v1', {
-                schemaVersion: 4,
+                schemaVersion: 5,
                 commitSequence: source.commitSequence,
             });
             const revision = factory.backend.getStore('revisions').get('0') as Record<string, unknown>;

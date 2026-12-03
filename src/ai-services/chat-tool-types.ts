@@ -37,10 +37,16 @@ export interface ChatToolContext {
     imageRequestLineage?: InputLineage;
     /** Host-prepared lineage for a dynamically admitted child call. */
     childInputLineage?: InputLineage;
+    allowsConversationHistoryLineage?: (lineage: InputLineage) => Promise<boolean>;
+    allowsMemoryQueryDependency?: import("./memory-management-types").MemoryQueryDependencyAdmission;
     /** Existing Debug/usage ownership for a host-side image preparation model call. */
     createImageRuntime?: CreateImageHostRuntime;
     /** Per-call Host binding for composed QuickJS execution. */
     executeObsidianRuntime?: import("./independent-computation/obsidian-code-capability").ExecuteObsidianCodeRuntime;
+    /** Host-owned source scope selected for the current Chat request. */
+    runSourceSelection?: import("./chat-source-scope").RunSourceSelection;
+    /** Exact provider tool-call identity for Host-side staging. */
+    toolCallId?: string;
     obsidianSdkHost?: import("./independent-computation/obsidian-resource-sdk").ObsidianSdkHost;
     /** Current tool's observation ownership for automatic Ghost metadata generation. */
     ghostMetadataDebug?: import("./ghost-metadata").GhostMetadataDebugScope;

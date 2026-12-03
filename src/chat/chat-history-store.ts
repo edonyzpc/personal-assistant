@@ -118,6 +118,8 @@ export interface PersistedChatMessage {
 export interface PersistedTurn {
     conversationId: string;
     turnIndex: number;
+    /** First delivery time, when available on this device. Older turns have no exact date. */
+    recordedAt?: string;
     user: PersistedChatMessage;
     assistant: PersistedChatMessage;
     memoryMetadata?: ChatTurnMemoryMetadata;
@@ -424,8 +426,10 @@ export class MemoryChatHistoryStore extends ChatDebugDeletionNotifications imple
 
     private commitTurn(turn: PersistedTurn): void {
         const copy = cloneTurn(turn);
-        preserveLatestActionStates(copy, this.turns.get(buildTurnRecordKey(turn.conversationId, turn.turnIndex)));
-        preserveLatestCanvasArtifacts(copy, this.turns.get(buildTurnRecordKey(turn.conversationId, turn.turnIndex)));
+        const previous = this.turns.get(buildTurnRecordKey(turn.conversationId, turn.turnIndex));
+        if (previous?.recordedAt) copy.recordedAt = previous.recordedAt;
+        preserveLatestActionStates(copy, previous);
+        preserveLatestCanvasArtifacts(copy, previous);
         assertTurnWritingVersions(copy, (id) => this.writingVersions.get(id));
         const assets = applyTurnAssetOwners([...this.assets.values()], copy);
         for (const asset of assets) this.assets.set(asset.id, asset);
@@ -1330,6 +1334,7 @@ export class IndexedDbChatHistoryStore extends ChatDebugDeletionNotifications im
     private async writeTurn(transaction: IDBTransaction, turn: PersistedTurn): Promise<void> {
         const turnStore = transaction.objectStore(TURNS_STORE);
         const prior = await requestToPromise<TurnRecord | undefined>(turnStore.get(buildTurnRecordKey(turn.conversationId, turn.turnIndex)));
+        if (prior?.turn.recordedAt) turn.recordedAt = prior.turn.recordedAt;
         preserveLatestActionStates(turn, prior?.turn);
         preserveLatestCanvasArtifacts(turn, prior?.turn);
         const versions = new Map<string, WritingVersion>();
@@ -1819,6 +1824,8 @@ function cloneTurn(turn: PersistedTurn, discardInvalidGenerationInput = false): 
         conversationId: turn.conversationId,
         turnIndex: turn.turnIndex,
         user: cloneMessage(turn.user, discardInvalidGenerationInput),
+        ...(typeof turn.recordedAt === "string" && Number.isFinite(Date.parse(turn.recordedAt))
+            ? { recordedAt: turn.recordedAt } : {}),
         assistant,
         ...(turn.memoryMetadata ? { memoryMetadata: clonePersistedChatTurnMemoryMetadata(turn.memoryMetadata) } : {}),
         ...(turn.vaultObservationContractVersion === 1 ? clonePersistedVaultObservationEvidenceState(turn) : {}),
@@ -2032,6 +2039,12 @@ export function clonePersistedChatTurnMemoryMetadata(metadata: ChatTurnMemoryMet
         ...(cloneRecordedInputLineage(metadata.inputLineage)
             ? { inputLineage: cloneRecordedInputLineage(metadata.inputLineage) } : {}),
         ...(metadata.contextTrace ? { contextTrace: clonePersistedContextTrace(metadata.contextTrace) } : {}),
+        ...(metadata.availableInsightMentions ? {
+            availableInsightMentions: metadata.availableInsightMentions.map(entry => ({ ...entry })),
+        } : {}),
+        ...(metadata.insightMentions ? {
+            insightMentions: metadata.insightMentions.map(entry => ({ ...entry })),
+        } : {}),
         ...(metadata.vaultObservationContractVersion === 1 ? clonePersistedVaultObservationEvidenceState(metadata) : {}),
         ...(metadata.memoryManagementContractVersion === 1 ? cloneManagementEvidenceState(metadata) : {}),
     };

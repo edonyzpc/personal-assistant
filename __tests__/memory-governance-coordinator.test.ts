@@ -1564,7 +1564,10 @@ describe("MemoryGovernanceCoordinator", () => {
                 revisions: [revision("claim-a", secretBefore, "explicit_user", secretPath)],
                 compatibility: true,
             });
-            state.memoryQueueItems = [queueItem("queue-target", VAULT_A, secretBefore)];
+            state.memoryQueueItems = [
+                queueItem("queue-target", VAULT_A, secretBefore),
+                queueItem("retired-queue", VAULT_A, "Prior observation"),
+            ];
             state.rollbackPayloadEntries.push(rollbackEntry(
                 "base-queue-target",
                 "queue-target",
@@ -1588,6 +1591,13 @@ describe("MemoryGovernanceCoordinator", () => {
                 state: linkedCopiesAlreadyRedacted ? "redacted" : "active",
                 sourceFingerprintId: "source-queue",
                 ruleFingerprint: "rule-queue",
+                createdAt: NOW.toISOString(),
+            }, {
+                id: "retired-queue-link",
+                claimId: "claim-a",
+                target: { kind: "review_queue", itemId: "retired-queue" },
+                relation: "origin",
+                state: "redacted",
                 createdAt: NOW.toISOString(),
             }];
             const repo = repository(state);

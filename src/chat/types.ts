@@ -126,6 +126,7 @@ export type CanonicalLifecycleUiState = {
 export type UiTurn = {
     id: number;
     prompt: string;
+    availableInsightMentions?: ChatTurnMemoryMetadata['availableInsightMentions'];
     images?: MessageImage[];
     userProvenance?: ChatHostProvenance;
     runSourceSelection?: import('../ai-services/chat-source-scope').RunSourceSelection;

@@ -1,11 +1,12 @@
 # Documentation Disposition Log
 
 Document status: Current
-Updated: 2026-12-02
+Updated: 2026-12-03
 Authority: 曾被当前文档入链/索引、带稳定身份，或无法证明内容连续移动的 tracked Markdown 紧凑吸收记录。
 
 | Date | Original path | Disposition | Current destination | Reason |
 | --- | --- | --- | --- | --- |
+| 2026-12-03 | `docs/development/active/pa-agent-insight-memory/**` | deleted-after-absorption | [DEC-082](../product/decisions/dec-082-pa-agent-insight-memory.md)、[产品规格](../product/specs/pa-agent-insight-memory-product-spec.md)、[架构](../architecture/pa-agent-architecture-plan.md#conversation-history-and-insight-memory)、[最终验收](./2026/b199-agent-insight-memory-validation.md) | 开发包收尾，保留实际模型与界面证据，出处状态后续评估由 T-018 承接。 |
 | 2026-12-02 | `docs/development/discovery/pa-agent-foreground-performance.md`、`docs/development/discovery/pa-agent-foreground-performance/development-and-test-tasks.md`、`docs/development/active/pa-agent-foreground-performance/**` | deleted-after-absorption | [DEC-081](../product/decisions/dec-081-pa-agent-foreground-performance.md)、[产品规格](../product/specs/pa-agent-foreground-performance-product-spec.md)、[通用阶段验证](./2026/b104-foreground-performance-validation.md)、[D2 与容量修复最终验收](./2026/b104-quote-and-capacity-validation.md) | 通用 T0–T6、D2 与 Flash 容量修复完成验收。独有现场数据、开发测试结果及适用构件分别归档，移除 Feature Home、Plan、SDD、Tracker 及 Active 登记。D3 按重启条件留在 Backlog。 |
 | 2026-11-29 | `docs/development/active/architecture-convergence/**` | deleted-after-absorption | [GOV-009](../development/governance/gov-009-architecture-convergence.md)、[所有权地图](../architecture/module-ownership.md)、[独有验证与处置](./2026/b198-architecture-convergence-validation.md)、[B-105](../backlog.md#已延期的产品与工程工作) | 量化基线、兼容对照和真实宿主验证压缩归档，可执行约束由源码、工具与 CI 持续维护。 |
 | 2026-11-14 | `docs/development/active/memory-preparation-lifecycle/**` | deleted-after-absorption | [DEC-080](../product/decisions/dec-080-memory-preparation-lifecycle.md)、[Spec](../product/specs/pa-memory-preparation-lifecycle-product-spec.md)、[Architecture](../architecture/vss-embedding-refresh.md)、[最终验证](./2026/b197-memory-preparation-lifecycle-validation.md)、[T-014](../backlog.md#触发型评估) | Owner明确授权B-197收尾、提交及推送master。AC-01–06与F01–17闭环，独立复核无阻塞；稳定设计与测试已吸收，保留紧凑跨设备/真实Prepare/正式包对照证据，删除Home/Tracker/SDD并移出Active。未提交过程原文及终态Tracker留本机副本，不声称旧Git保存全部Mac过程。既有诊断卡裁切转T-014；无tag或发布。 |

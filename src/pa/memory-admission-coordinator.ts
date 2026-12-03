@@ -18,6 +18,7 @@ import {
     cloneGovernedMemoryClaim,
     cloneMemoryPartition,
     invalidatePriorUndoSnapshots,
+    MEMORY_GOVERNANCE_SCHEMA_VERSION,
     isGovernedProfileKey,
 } from "./memory-governance-persistence";
 import type {
@@ -47,6 +48,14 @@ import {
 import { checksumLegacyRollbackValue } from "./memory-governance-rollback-checksum";
 import { CHAT_MEMORY_SEMANTIC_RULE, chatMemorySemanticSourceFingerprint, isChatSemanticConversationProvenance, parseChatMemorySemanticReceipt, verifyChatMemorySemanticReceipt,
     type ChatMemorySemanticReceipt, type ChatMemorySemanticProjection } from "./chat-memory-semantic-receipt";
+import {
+    AGENT_INSIGHT_REVISION_RULE,
+    agentInsightEvidenceSetFingerprint,
+    agentInsightSourceFingerprint,
+    agentInsightSummary,
+    parseAgentInsightRevision,
+    type AgentInsightRevision,
+} from "./agent-insight-memory";
 import { buildLegacyMemoryRollbackProjection } from "./memory-governance-rollback";
 import {
     validateConfirmedMemoryRecord,
@@ -94,6 +103,9 @@ export interface GovernedMemoryAdmissionInput {
     actionIdentity?: string;
     actionFingerprint?: string;
     chatSemanticReceipt?: ChatMemorySemanticReceipt;
+    /** Host-verified structured insight proposal. */
+    agentInsight?: AgentInsightRevision;
+    insightTarget?: MemoryQueueAdmissionEnvelope["insightTarget"];
     /** Host-owned extraction snapshot. Never read from model output or Queue metadata. */
     chatSemanticEvidence?: ChatSemanticAdmissionEvidence;
     /** Required for Type-A; compared transactionally before any durable write. */
@@ -193,6 +205,7 @@ export class MemoryAdmissionCoordinator {
             && (!lifetime || !lifetime.isCurrent() || lifetime.signal?.aborted)) {
             return Promise.resolve(failure("explicit_lifetime_required"));
         }
+        if (input.agentInsight && !lifetime) return Promise.resolve(failure("insight_source_unavailable"));
         const prepared = prepareAdmission(input, this.opaqueVaultKey, this.now(), this.idFactory);
         if (!prepared.ok) return Promise.resolve(prepared);
         const summary = input.summary.trim();
@@ -281,8 +294,14 @@ export class MemoryAdmissionCoordinator {
                     return { decision };
                 }
                 if (prepared.value.envelope.chatSemanticReceipt
+                    || prepared.value.envelope.agentInsight
                     || input.policy.origin === "explicit_user_instruction") {
                     journal = requireAdmissionEnvelope(draft, this.opaqueVaultKey, this.now(), true);
+                }
+                if (prepared.value.envelope.agentInsight) {
+                    // Only a vault that actually stores an insight needs the newer reader.
+                    draft.schemaVersion = MEMORY_GOVERNANCE_SCHEMA_VERSION;
+                    verifyInsightAdmission(draft, prepared.value.envelope, prepared.value.partition);
                 }
 
                 const queueItem = cloneDeviceQueueItem({
@@ -391,9 +410,10 @@ export class MemoryAdmissionCoordinator {
                 const envelope = readAdmissionEnvelope(item);
                 if (!envelope) throw new AdmissionError("admission_envelope_missing");
                 semanticReceipt = envelope.chatSemanticReceipt;
+                if (envelope.agentInsight && !input.lifetime) throw new AdmissionError("insight_source_unavailable");
                 summary = item.claim.trim();
                 assertCurrent();
-                if (semanticReceipt) journal = requireAdmissionEnvelope(draft, this.opaqueVaultKey, occurredAt, true);
+                if (semanticReceipt || envelope.agentInsight) journal = requireAdmissionEnvelope(draft, this.opaqueVaultKey, occurredAt, true);
                 if (item.status === "applied") {
                     const claim = findExistingAdmissionClaim(
                         draft,
@@ -408,6 +428,7 @@ export class MemoryAdmissionCoordinator {
                 }
                 if (!input.dataBoundaryAllowed) throw new AdmissionError("data_boundary_denied");
                 const partition: MemoryPartitionKey = { kind: "vault", key: this.opaqueVaultKey };
+                if (envelope.agentInsight) verifyInsightAdmission(draft, envelope, partition);
                 if (hasSuppressionMatch(
                     draft,
                     partition,
@@ -427,9 +448,11 @@ export class MemoryAdmissionCoordinator {
                     opaqueVaultKey: this.opaqueVaultKey,
                     envelope: {
                         ...envelope,
-                        authority: envelope.authority === "user_correction"
-                            ? "user_correction"
-                            : "explicit_user",
+                        authority: envelope.agentInsight
+                            ? envelope.agentInsight.authorityOrigin
+                            : envelope.authority === "user_correction"
+                                ? "user_correction"
+                                : "explicit_user",
                     },
                     summary: item.claim.trim(),
                     queueItemId: item.id,
@@ -578,6 +601,22 @@ function prepareAdmission(
                 : "explicit_target_precondition_missing");
         }
     }
+    const agentInsight = input.agentInsight === undefined
+        ? undefined : parseAgentInsightRevision(input.agentInsight);
+    if (agentInsight === null) return failure("invalid_agent_insight");
+    if (agentInsight && (
+        input.policy.origin !== "memory_candidate"
+        || input.memoryType !== "project_context"
+        || input.authority !== agentInsight.authorityOrigin
+        || input.ruleFingerprint !== AGENT_INSIGHT_REVISION_RULE
+        || input.sourceFingerprintId !== agentInsightSourceFingerprint(agentInsight)
+        || input.summary.trim() !== agentInsightSummary(agentInsight)
+    )) {
+        return failure("invalid_agent_insight");
+    }
+    if (input.insightTarget && (!agentInsight || !input.insightTarget.claimId || !input.insightTarget.revisionId)) {
+        return failure("invalid_insight_target");
+    }
     const actionIdentity = input.actionIdentity?.trim();
     const actionFingerprint = input.actionFingerprint?.trim();
     if (input.policy.origin === "explicit_user_instruction" && (!actionIdentity || !actionFingerprint)) {
@@ -606,6 +645,8 @@ function prepareAdmission(
         ...(input.profileRecordId?.trim() ? { profileRecordId: input.profileRecordId.trim() } : {}),
         ...(profileKey ? { profileKey } : {}),
         ...(semanticReceipt ? { chatSemanticReceipt: semanticReceipt } : {}),
+        ...(agentInsight ? { agentInsight } : {}),
+        ...(input.insightTarget ? { insightTarget: { ...input.insightTarget } } : {}),
     };
     if (!validateAdmissionEnvelope(envelope)) return failure("invalid_admission_envelope");
     const queueInput = input.queueInput;
@@ -745,6 +786,7 @@ function upsertGovernedClaim(input: {
         ...(input.envelope.actionIdentity ? { actionIdentity: input.envelope.actionIdentity } : {}),
         ...(input.envelope.actionFingerprint ? { actionFingerprint: input.envelope.actionFingerprint } : {}),
         ...(input.envelope.chatSemanticReceipt ? { chatSemanticReceipt: cloneJson(input.envelope.chatSemanticReceipt) } : {}),
+        ...(input.envelope.agentInsight ? { agentInsight: cloneJson(input.envelope.agentInsight) } : {}),
     };
     input.draft.revisions.push(revision);
 
@@ -999,11 +1041,41 @@ function resolveAdmissionProfileTarget(
         ...(envelope.profileKey ? { store: "governed", profileKey: envelope.profileKey } : {}) };
 }
 
+function verifyInsightAdmission(
+    state: DeviceMemoryGovernanceStateV1,
+    envelope: PersistedAdmissionEnvelope,
+    partition: MemoryPartitionKey,
+): void {
+    const insight = envelope.agentInsight!;
+    const evidenceKeys = insight.evidence.map(entry => agentInsightEvidenceSetFingerprint([entry]));
+    if (state.suppressionMarkers.some(marker => partitionsEqual(marker.partition, partition)
+        && marker.reason === "forgotten" && marker.ruleFingerprint === AGENT_INSIGHT_REVISION_RULE
+        && evidenceKeys.includes(marker.sourceFingerprintId))) throw new AdmissionError("suppression_matched");
+    const target = envelope.insightTarget;
+    const claim = findExistingAdmissionClaim(state, envelope, partition);
+    if (!target && !claim) return;
+    const previous = state.revisions.find(item => item.claimId === claim?.id && item.id === claim?.activeRevisionId);
+    if (!claim || claim.lifecycle !== "active" || !previous?.agentInsight || previous.authority !== "pa_inference") {
+        throw new AdmissionError("insight_target_unavailable");
+    }
+    if (previous.agentInsight.runId === insight.runId && previous.agentInsight.callId === insight.callId
+        && previous.summary === agentInsightSummary(insight)) return;
+    if (!target || previous.id !== target.revisionId) throw new AdmissionError("insight_revision_changed");
+    const previousEvidence = new Set(previous.agentInsight.evidence.map(entry => agentInsightEvidenceSetFingerprint([entry])));
+    if (!insight.evidence.some((entry, index) => entry.role === "user" && !previousEvidence.has(evidenceKeys[index]))) {
+        throw new AdmissionError("no_new_insight_evidence");
+    }
+}
+
 function findExistingAdmissionClaim(
     state: DeviceMemoryGovernanceStateV1,
     envelope: PersistedAdmissionEnvelope,
     partition: MemoryPartitionKey,
 ): GovernedMemoryClaim | undefined {
+    if (envelope.insightTarget) {
+        return state.claims.find(claim => claim.id === envelope.insightTarget!.claimId
+            && partitionsEqual(claim.partition, partition));
+    }
     const linkBelongsToPartition = (link: MemoryProjectionLink): boolean => state.claims.some((claim) => (
         claim.id === link.claimId && partitionsEqual(claim.partition, partition)
     ));
@@ -1254,6 +1326,13 @@ function validateAdmissionEnvelope(value: unknown): value is PersistedAdmissionE
         if (value.profileRecordId && !value.profileKey) return false;
         if (!isChatSemanticConversationProvenance(receipt, value.provenance)) return false;
     }
+    if (Object.prototype.hasOwnProperty.call(value, "agentInsight")
+        || value.ruleFingerprint === AGENT_INSIGHT_REVISION_RULE) {
+        const insight = parseAgentInsightRevision(value.agentInsight);
+        if (!insight || value.origin !== "memory_candidate" || value.memoryType !== "project_context"
+            || value.authority !== insight.authorityOrigin
+            || value.ruleFingerprint !== AGENT_INSIGHT_REVISION_RULE) return false;
+    }
     return true;
 }
 
@@ -1374,6 +1453,7 @@ function cloneRevision(revision: MemoryClaimRevision): MemoryClaimRevision {
         ...revision,
         provenance: revision.provenance.map(cloneProvenance),
         ...(revision.chatSemanticReceipt ? { chatSemanticReceipt: cloneJson(revision.chatSemanticReceipt) } : {}),
+        ...(revision.agentInsight ? { agentInsight: cloneJson(revision.agentInsight) } : {}),
     };
 }
 
@@ -1441,7 +1521,8 @@ function admissionClaimIsCurrent(
         && claim.memoryType === envelope.memoryType
         && claim.sensitivity === envelope.sensitivity
         && claim.effect === envelope.effect
-        && JSON.stringify(claim.applicability) === JSON.stringify(envelope.applicability);
+        && JSON.stringify(claim.applicability) === JSON.stringify(envelope.applicability)
+        && JSON.stringify(revision.agentInsight) === JSON.stringify(envelope.agentInsight);
 }
 
 function failure<T>(reason: string): MemoryAdmissionCoordinatorResult<T> {

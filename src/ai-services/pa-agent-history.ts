@@ -146,6 +146,12 @@ export function readChatHistoryTurnMetadata(
         }
         const inputLineage = cloneInputLineage(assistantMessage.inputLineage ?? canonical.inputLineage);
         return { ...canonical, ...(runSourceSelection ? { runSourceSelection } : {}),
+            ...(metadata?.availableInsightMentions ? {
+                availableInsightMentions: metadata.availableInsightMentions.map(entry => ({ ...entry })),
+            } : {}),
+            ...(metadata?.insightMentions ? {
+                insightMentions: metadata.insightMentions.map(entry => ({ ...entry })),
+            } : {}),
             ...(inputLineage ? { inputLineage } : {}) };
     }
     return metadata ? { ...cloneTurnMetadata(metadata), ...(runSourceSelection ? { runSourceSelection } : {}),
@@ -281,6 +287,12 @@ function cloneTurnMetadata(metadata: ChatTurnMemoryMetadata): ChatTurnMemoryMeta
         ...(cloneInputLineage(metadata.inputLineage)
             ? { inputLineage: cloneInputLineage(metadata.inputLineage) } : {}),
         ...(metadata.contextTrace ? { contextTrace: clonePersistedContextTrace(metadata.contextTrace) } : {}),
+        ...(metadata.availableInsightMentions ? {
+            availableInsightMentions: metadata.availableInsightMentions.map(entry => ({ ...entry })),
+        } : {}),
+        ...(metadata.insightMentions ? {
+            insightMentions: metadata.insightMentions.map(entry => ({ ...entry })),
+        } : {}),
         ...(metadata.vaultObservationContractVersion === 1 ? {
             ...(metadata.vaultObservationEvidenceInvalid ? {
                 vaultObservationEvidence: [],

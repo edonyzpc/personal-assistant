@@ -10,6 +10,13 @@ import type { ObservedSourceRevision, SourceRecord } from './chat-types';
 /** Host-owned ancestry of content that actually entered a model request. */
 export type InputDependency =
     | { kind: 'user-text'; messageId: string }
+    | {
+        kind: 'conversation';
+        conversationId: string;
+        messageId: string;
+        contentHash: string;
+        role: 'user' | 'assistant' | 'unclassified';
+    }
     | { kind: 'attachment'; ownerMessageId: string; ref: ImageRef }
     | { kind: 'vault'; path: string; via: 'note' | 'memory' | 'pagelet'; resourceRef?: string }
     | { kind: 'run-notes-observation'; runId: string; owner: 'vault' | 'memory';
@@ -29,9 +36,13 @@ export interface InputLineage {
 const identity = z.string().trim().min(1).max(4096);
 const shortIdentity = z.string().trim().min(1).max(256);
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
+const shortHash = z.string().regex(/^[a-f0-9]{8,64}$/);
 const path = identity.refine(value => validateSourceRefPathShape({ path: value }).ok);
 const dependencySchema = z.discriminatedUnion('kind', [
     z.object({ kind: z.literal('user-text'), messageId: shortIdentity }).strict(),
+    z.object({ kind: z.literal('conversation'), conversationId: shortIdentity,
+        messageId: shortIdentity, contentHash: shortHash,
+        role: z.enum(['user', 'assistant', 'unclassified']) }).strict(),
     z.object({ kind: z.literal('attachment'), ownerMessageId: shortIdentity,
         ref: z.object({ assetId: shortIdentity, contentHash: hash }).strict() }).strict(),
     z.object({ kind: z.literal('vault'), path, via: z.enum(['note', 'memory', 'pagelet']),
@@ -110,6 +121,7 @@ export interface InputLineageAdmission {
     isInsightAllowed?(source: Exclude<GenerationInputInsightsSource, { state: 'none' }>): boolean;
     isWritingStyleAllowed?(revisionIds: readonly string[]): boolean;
     isWritingVersionAllowed?(versionId: string, textHash: string): boolean;
+    isConversationAllowed?(dependency: Extract<InputDependency, { kind: 'conversation' }>): boolean;
 }
 
 export function admitsInputLineage(value: unknown, scope: ChatSourceScope, admission: InputLineageAdmission): boolean {
@@ -123,6 +135,11 @@ export function admitsValidatedInputDependency(dependency: InputDependency, scop
     try {
         switch (dependency.kind) {
             case 'user-text': return true;
+            // Local conversation history is private-capable material: it is
+            // admitted by the notes scope as well, and excluded only when the
+            // actual request is web-only.
+            case 'conversation': return scope !== 'web'
+                && admission.isConversationAllowed?.(dependency) === true;
             case 'attachment': return admission.isAttachmentAllowed?.(dependency.ref) === true;
             case 'vault': return scope !== 'web'
                 && admission.isVaultAllowed(dependency.path, dependency.via, dependency.resourceRef);
@@ -134,8 +151,8 @@ export function admitsValidatedInputDependency(dependency: InputDependency, scop
             case 'writing-version': return scope !== 'web'
                 && admission.isWritingVersionAllowed?.(dependency.versionId, dependency.textHash) === true;
             case 'web': return scope !== 'notes' && admission.isWebAllowed(dependency.providerId, dependency.resultKey);
+            default: return false;
         }
-        return false;
     } catch { return false; }
 }
 
@@ -172,9 +189,13 @@ export function toGenerationInputLineage(
 ): GenerationInputLineage {
     const lineage = parseInputLineage(value);
     if (!lineage || lineage.completeness !== 'complete') return { state: 'unknown' };
+    if (lineage.dependencies.some(dependency => dependency.kind === 'conversation')) {
+        return { state: 'unknown' };
+    }
     const kind = (dependency: InputDependency): Extract<GenerationInputLineage, { state: 'complete' }>['dependencies'][number]['kind'] => {
         switch (dependency.kind) {
             case 'user-text': return 'current_input';
+            case 'conversation': return 'conversation';
             case 'attachment': return 'image';
             case 'vault': return dependency.via === 'pagelet' ? 'pagelet' : 'vault';
             case 'run-notes-observation': return 'vault';
@@ -209,6 +230,7 @@ export function generationInputSnapshotInputLineage(source: GenerationInputSnaps
         if (!parsed) { valid = false; continue; }
         const dependency = parsed.dependencies[0];
         const expectedKind = dependency.kind === 'user-text' ? 'current_input'
+            : dependency.kind === 'conversation' ? 'conversation'
             : dependency.kind === 'attachment' ? 'image'
             : dependency.kind === 'vault' ? dependency.via === 'pagelet' ? 'pagelet' : 'vault'
             : dependency.kind === 'run-notes-observation' ? 'vault'

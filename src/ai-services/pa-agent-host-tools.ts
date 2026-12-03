@@ -103,7 +103,15 @@ export interface PaAgentCapabilityToolExecutorOptions {
     memorySearchTool?: Pick<import("./memory-search-tool").MemorySearchTool, "prepareForChat">;
     currentMemoryUsage?: () => MemoryManagementCurrentUsageInput | undefined;
     memoryActionRequest?: MemoryActionHostBinding;
+    runSourceSelection?: import("./chat-source-scope").RunSourceSelection;
     getImageRequestLineage?: (turnId?: string) => import("./input-lineage").InputLineage | undefined;
+    admitsHistoryLineage?: (lineage: import("./input-lineage").InputLineage, signal?: AbortSignal) => Promise<boolean>;
+    allowsMemoryQueryDependency?: import("./memory-management-types").MemoryQueryDependencyAdmission;
+    /** Exact ancestry of the model call that produced a tool call, by call id. */
+    getChildInputLineage?: (
+        turnId: string | undefined,
+        toolCallId: string,
+    ) => import("./input-lineage").InputLineage | undefined;
     getCreateImageRuntime?: (turnId?: string) => import("./chat-tool-types").CreateImageHostRuntime | undefined;
     getExecuteObsidianRuntime?: (
         turnId: string | undefined,
@@ -678,8 +686,15 @@ export function createPaAgentCapabilityToolExecutor(
                         platform: options.platform ?? "desktop",
                         currentMemoryUsage: options.currentMemoryUsage,
                         memoryActionRequest: options.memoryActionRequest,
+                        runSourceSelection: options.runSourceSelection,
+                        toolCallId: toolCall.id,
+                        allowsConversationHistoryLineage: options.admitsHistoryLineage
+                            ? lineage => options.admitsHistoryLineage!(lineage, signal)
+                            : undefined,
+                        allowsMemoryQueryDependency: options.allowsMemoryQueryDependency,
                         imageRequestLineage: input.inputLineage ?? options.getImageRequestLineage?.(input.turnId),
-                        childInputLineage: input.inputLineage,
+                        childInputLineage: input.inputLineage ?? (toolCall.name === "manage_agent_insight"
+                            ? options.getChildInputLineage?.(input.turnId, toolCall.id) : undefined),
                         createImageRuntime: options.getCreateImageRuntime?.(input.turnId),
                         executeObsidianRuntime,
                         ghostMetadataDebug: toolCall.name === "prepare_ghost_post"

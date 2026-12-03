@@ -195,7 +195,8 @@ function selectClaim(
     claimCounts: ReadonlyMap<string, number>,
 ): SelectedClaim | null {
     const revision = selectEligibleRevision(claim, input, revisions, claimCounts);
-    if (!revision || revision.writingStyle || !scopeApplies(claim.applicability, input.currentScope)) return null;
+    if (!revision || revision.writingStyle || revision.agentInsight
+        || !scopeApplies(claim.applicability, input.currentScope)) return null;
     const summary = sanitizeClaimSummary(revision.summary);
     return summary ? { claim, revision, summary } : null;
 }

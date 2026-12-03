@@ -269,6 +269,10 @@ export interface ChatTurnMemoryMetadata {
     memoryManagementContractVersion?: 1;
     /** Fail-closed marker for persisted management evidence that could not be parsed. */
     memoryManagementEvidenceInvalid?: boolean;
+    /** Host-selected insight identities available in this request; never model authority. */
+    availableInsightMentions?: Array<{ claimId: string; revisionId: string; mentionId: string }>;
+    /** Exact insight revisions actually mentioned by the delivered assistant message. */
+    insightMentions?: Array<{ claimId: string; revisionId: string }>;
 }
 
 export type ChatContextUsedCategory =
@@ -724,6 +728,7 @@ export type ChatToolName =
     | "create_image"
     | "prepare_ghost_post"
     | "search_memory"
+    | "search_conversations"
     | "get_memory_status"
     | "query_memories"
     | "get_memory_usage"
@@ -731,6 +736,7 @@ export type ChatToolName =
     | "query_saved_insights"
     | "manage_saved_insight"
     | "manage_memory"
+    | "manage_agent_insight"
     | "get_current_note_context"
     | "search_vault_metadata"
     | "list_recent_notes"

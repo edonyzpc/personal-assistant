@@ -9,6 +9,7 @@ import { actionHistoryMessages, canProjectNativeActionHistory, projectPaAgentAct
     additionalHistoricalActionStates, type PaAgentActionGroup } from "./pa-agent-action-history";
 import type { PaAgentProjectedHistory, PaAgentProjectedHistoryEntry } from "./context/PaAgentContextProjector";
 import { renderProjectedHistoryEntries } from './context/PaAgentContextProjector';
+import { historicalInsightReferences } from './context/PaAgentHistoryContextPlan';
 import { countTokenCharacters, estimateApproximateTokens } from "../token-estimate";
 import { createCooperativeTask } from './cooperative-task';
 import { stringifyContextAsync } from './context/PaAgentContextSerialization';
@@ -370,6 +371,7 @@ function currentRequestMessages(currentInput: string, history: PaAgentProjectedH
 function historicalTextMessage(message: ChatMessage): BaseMessage {
     const content = `<historical_message role="${message.role}" context_only="true" format="json">\n${
         escapeTaggedBoundary(JSON.stringify({ content: message.content,
+            ...historicalInsightReferences(message),
             ...(message.pageletAttachment ? { pageletAttachment: pageletAttachmentReference(message.pageletAttachment) } : {}),
         }), 'historical_message')}\n</historical_message>`;
     return message.role === 'user' ? new HumanMessage(content) : new AIMessage(content);

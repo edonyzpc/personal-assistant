@@ -39,6 +39,7 @@ import {
     type MemoryUndoSnapshot,
     type PersistedMemoryProvenance,
 } from "./memory-governance-persistence";
+import { AGENT_INSIGHT_REVISION_RULE, agentInsightEvidenceSetFingerprint, type AgentInsightRevision } from "./agent-insight-memory";
 
 const COMPLETED_HISTORY_RETENTION_MS = 7 * 24 * 60 * 60_000;
 const MAX_FORGET_TRANSITIONS_PER_RUN = 10_000;
@@ -236,6 +237,9 @@ export class MemoryGovernanceCoordinator {
         expectedRevisionId?: string;
         action?: MemoryGovernanceActionIdentity;
         isCurrent?: () => boolean;
+        /** Host-built corrected typed insight; required when the prior revision is an insight. */
+        agentInsight?: AgentInsightRevision;
+        signal?: AbortSignal;
     }): Promise<MemoryGovernanceCoordinatorResult<MemoryGovernanceActionReceipt>> {
         return this.serialize(async () => {
             const revisionId = this.idFactory();
@@ -248,9 +252,10 @@ export class MemoryGovernanceCoordinator {
             if (!input.scopeAllowed) return failure("scope_not_allowed");
             if (!input.dataBoundaryAllowed) return failure("data_boundary_denied");
             const isCurrent = input.isCurrent;
-            const assertSourceCurrent = isCurrent ? () => {
+            const assertSourceCurrent: MemoryGovernanceCommitGuard | undefined = isCurrent ? () => {
                 if (!isCurrent()) throw new CoordinatorError("writing_style_source_changed");
             } : undefined;
+            if (assertSourceCurrent) assertSourceCurrent.signal = input.signal;
 
             return this.runDomainMutation(async () => {
                 return this.repository.transact((draft) => {
@@ -268,7 +273,13 @@ export class MemoryGovernanceCoordinator {
                     if (isCurrent && !isCurrent()) throw new CoordinatorError("writing_style_source_changed");
                     const writingStyle = input.writingStyle ? parseWritingStyle(input.writingStyle) : undefined;
                     if (Boolean(previousRevision.writingStyle) !== Boolean(writingStyle)) throw new CoordinatorError("writing_style_correction_required");
-                    if (previousRevision.summary.trim() === summary && JSON.stringify(previousRevision.writingStyle) === JSON.stringify(writingStyle)) {
+                    const agentInsight = input.agentInsight;
+                    if (Boolean(previousRevision.agentInsight) !== Boolean(agentInsight)) {
+                        throw new CoordinatorError("agent_insight_correction_required");
+                    }
+                    if (previousRevision.summary.trim() === summary
+                        && JSON.stringify(previousRevision.writingStyle) === JSON.stringify(writingStyle)
+                        && JSON.stringify(previousRevision.agentInsight) === JSON.stringify(agentInsight)) {
                         throw new CoordinatorError("no_effect");
                     }
                     const event = this.createUndoableEvent(
@@ -304,6 +315,7 @@ export class MemoryGovernanceCoordinator {
                         authority: "user_correction",
                         supersedesRevisionId: previousRevision.id,
                         createdAt: occurredAt,
+                        ...(agentInsight ? { agentInsight } : {}),
                         ...(writingStyle ? { writingStyle, writingStyleAuthorization: authorizeWritingStyle(writingStyle, claim.id, revisionId, this.opaqueVaultKey) } : {}),
                     };
                     draft.revisions.push(revision);
@@ -1009,6 +1021,15 @@ export class MemoryGovernanceCoordinator {
                         );
                     }
                     const suppressionMarkerIds: string[] = [];
+                    for (const revision of draft.revisions) {
+                        if (revision.claimId !== claim.id || !revision.agentInsight) continue;
+                        for (const source of revision.agentInsight.evidence) {
+                            const sourceFingerprintId = agentInsightEvidenceSetFingerprint([source]);
+                            fingerprints.set(`${sourceFingerprintId}\u0000${AGENT_INSIGHT_REVISION_RULE}`, {
+                                sourceFingerprintId, ruleFingerprint: AGENT_INSIGHT_REVISION_RULE,
+                            });
+                        }
+                    }
                     for (const fingerprint of fingerprints.values()) {
                         const matchingMarker = draft.suppressionMarkers.find((marker) => (
                             partitionsEqual(marker.partition, claim.partition)
@@ -1570,20 +1591,22 @@ export class MemoryGovernanceCoordinator {
         draft.pendingOperations = draft.pendingOperations.filter(
             (candidate) => candidate.kind === "forget" || candidate.claimId !== claim.id,
         );
-        for (const target of pending.targets) {
-            const link = draft.projectionLinks.find(
-                (candidate) => candidate.id === target.projectionLinkId
-                    && candidate.claimId === pending.claimId,
-            );
-            if (link?.target.kind !== "review_queue") continue;
-            const itemId = link.target.itemId;
-            draft.memoryQueueItems = draft.memoryQueueItems.filter(
-                (item) => item.id !== itemId,
-            );
+        // Replacing a revision retires its queue link, but its applied queue
+        // item still holds the old text. Include those copies on start and retry.
+        const queueItemIds = new Set<string>();
+        for (const link of draft.projectionLinks) {
+            if (link.claimId !== claim.id || link.target.kind !== "review_queue") continue;
+            queueItemIds.add(link.target.itemId);
             link.state = "redacted";
-            target.state = "done";
+            const target = pending.targets.find(item => item.projectionLinkId === link.id);
+            if (target) target.state = "done";
+            else pending.targets.push({ projectionLinkId: link.id, state: "done" });
         }
+        // A proposal awaiting review has an exact claim target but no projection
+        // link yet. Recovery cleanup needs its queue ID before removing the row.
         redactRecoveryContent(draft, pending);
+        draft.memoryQueueItems = draft.memoryQueueItems.filter(item =>
+            !queueItemIds.has(item.id) && !isQueuedRefinementForForget(item, pending));
     }
 
     private async replanLegacyCompatibilityForget(
@@ -1930,8 +1953,10 @@ export class MemoryGovernanceCoordinator {
         if (claim.effect !== "future_answers" && claim.effect !== "collaboration_default") {
             throw new CoordinatorError("no_effect");
         }
-        if (claim.sensitivity !== "low" || (!isUsableScope(claim.applicability) && !isGovernableWritingStyle(claim, revision, this.opaqueVaultKey))
-            || revision.provenance.length === 0) {
+        const usableScope = isUsableScope(claim.applicability)
+            || isGovernableWritingStyle(claim, revision, this.opaqueVaultKey)
+            || (claim.applicability.kind === "custom" && Boolean(revision.agentInsight));
+        if (claim.sensitivity !== "low" || !usableScope || revision.provenance.length === 0) {
             throw new CoordinatorError("no_effect");
         }
         if (claim.partition.kind === "vault" && claim.partition.key !== this.opaqueVaultKey) {
@@ -1955,7 +1980,9 @@ export class MemoryGovernanceCoordinator {
         claim: GovernedMemoryClaim,
         revision: MemoryClaimRevision,
     ): void {
-        if ((!isUsableScope(claim.applicability) && !isGovernableWritingStyle(claim, revision, this.opaqueVaultKey)) || revision.provenance.length === 0) {
+        if ((!isUsableScope(claim.applicability)
+            && !isGovernableWritingStyle(claim, revision, this.opaqueVaultKey)
+            && !revision.agentInsight) || revision.provenance.length === 0) {
             throw new CoordinatorError("claim_not_governable");
         }
         if (claim.partition.kind === "vault" && claim.partition.key !== this.opaqueVaultKey) {
@@ -2421,11 +2448,19 @@ function redactRecoveryContent(
     ));
 }
 
+function isQueuedRefinementForForget(item: DeviceMemoryQueueItem, operation: MemoryForgetOperation): boolean {
+    return partitionsEqual(item.partition, operation.partition)
+        && item.governanceAdmission?.insightTarget?.claimId === operation.claimId;
+}
+
 function collectForgetRecoveryEntityIds(
     state: DeviceMemoryGovernanceStateV1,
     operation: MemoryForgetOperation,
 ): Set<string> {
     const exactRecoveryEntityIds = new Set<string>([operation.claimId]);
+    for (const item of state.memoryQueueItems) {
+        if (isQueuedRefinementForForget(item, operation)) exactRecoveryEntityIds.add(item.id);
+    }
     for (const target of operation.targets) {
         const link = state.projectionLinks.find(
             (candidate) => candidate.id === target.projectionLinkId
@@ -2449,20 +2484,18 @@ function forgetNeedsLocalRedaction(
     }
     if (state.revisions.some((revision) => revision.claimId === operation.claimId)
         || state.undoSnapshots.some((snapshot) => snapshot.claimId === operation.claimId)
+        || state.memoryQueueItems.some(item => isQueuedRefinementForForget(item, operation))
         || state.pendingOperations.some((candidate) => (
             candidate.kind !== "forget" && candidate.claimId === operation.claimId
         ))) {
         return true;
     }
 
-    for (const target of operation.targets) {
-        const link = state.projectionLinks.find(
-            (candidate) => candidate.id === target.projectionLinkId
-                && candidate.claimId === operation.claimId,
-        );
-        if (link?.target.kind !== "review_queue") continue;
+    for (const link of state.projectionLinks) {
+        if (link.claimId !== operation.claimId || link.target.kind !== "review_queue") continue;
+        const target = operation.targets.find(item => item.projectionLinkId === link.id);
         const itemId = link.target.itemId;
-        if (target.state !== "done" || link.state !== "redacted"
+        if (target?.state !== "done" || link.state !== "redacted"
             || state.memoryQueueItems.some((item) => item.id === itemId)) {
             return true;
         }

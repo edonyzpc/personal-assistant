@@ -12,6 +12,8 @@ import {
     type MemoryGovernanceRepository,
     type MemoryGovernanceTransaction,
     type MemoryGovernanceCommitGuard,
+    type GovernedMemoryClaim,
+    type MemoryClaimRevision,
 } from "../src/pa/memory-governance-persistence";
 import { checksumLegacyRollbackValue } from "../src/pa/memory-governance-rollback-checksum";
 import { buildLegacyMemoryRollbackProjection } from "../src/pa/memory-governance-rollback";
@@ -22,6 +24,16 @@ import {
     LEGACY_TYPE_A_ADOPTION_RULE_FINGERPRINT,
     TYPE_A_TARGET_SUPPRESSION_RULE_FINGERPRINT,
 } from "../src/pa/memory-governance-migration-coordinator";
+import {
+    agentInsightAdmissionKey,
+    agentInsightSourceFingerprint,
+    agentInsightSummary,
+    selectAgentInsights,
+    AGENT_INSIGHT_REVISION_RULE,
+    type AgentInsightRevision,
+} from "../src/pa/agent-insight-memory";
+import { selectGovernedMemoryUse } from "../src/pa/memory-use-projection";
+import { stableHash } from "../src/pa/helpers";
 
 const NOW = new Date("2026-07-11T08:00:00.000Z");
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60_000;
@@ -1510,3 +1522,415 @@ function createDeferred(): { promise: Promise<void>; resolve: () => void } {
     });
     return { promise, resolve };
 }
+
+describe("B-199 agent insight memory", () => {
+    it("silently admits a low-risk typed insight, excludes it from ordinary background, and selects it per request", async () => {
+        const repository = repositoryForReadyState();
+        const insight = agentInsight();
+        const summary = agentInsightSummary(insight);
+        const input = agentInsightInput(insight, summary, { conflict: "absent" });
+        await expect(createCoordinator(repository).admit(input, { isCurrent: () => true }))
+            .resolves.toMatchObject({ ok: true, value: { decision: "silent_durable" } });
+        const state = await repository.initialize();
+        const claim = state.claims.find(candidate => candidate.memoryType === "project_context")!;
+        const revision = state.revisions.find(candidate => candidate.id === claim.activeRevisionId)!;
+        expect(claim.applicability).toEqual({ kind: "custom", label: "cross-team handoff scheduling" });
+        expect(revision.agentInsight).toEqual(insight);
+        expect(revision.authority).toBe("pa_inference");
+
+        expect(selectGovernedMemoryUse({
+            vaultScopeKey: "vault-a",
+            currentScope: { tags: [] },
+            claims: state.claims,
+            revisions: state.revisions,
+            suppressionMarkers: state.suppressionMarkers,
+            pendingOperations: state.pendingOperations,
+            claimSuppressionFingerprints: {},
+            includeVaultInsights: false,
+            vaultInsights: null,
+            currentDataBoundaryFingerprint: "boundary-a",
+            dataBoundaryAllowed: () => true,
+        }).usedClaimIds).toEqual([]);
+
+        const selected = selectAgentInsights({
+            prompt: "Schedule the cross-team handoff for the next release",
+            vaultScopeKey: "vault-a",
+            claims: state.claims,
+            revisions: state.revisions,
+            suppressionMarkers: state.suppressionMarkers,
+            pendingOperations: state.pendingOperations,
+            isDependencyAllowed: () => true,
+        });
+        expect(selected.selected).toEqual([{
+            claimId: claim.id,
+            revisionId: revision.id,
+            mentionId: `PA-insight:${revision.id}`,
+        }]);
+        expect(selected.context).toContain("cross-team handoff");
+        expect(selected.context).toContain(`PA-insight:${revision.id}`);
+    });
+
+    it("keeps PA authorship when a user confirms a conflicting typed insight", async () => {
+        const repository = repositoryForCompatibilityState();
+        const insight = agentInsight();
+        const summary = agentInsightSummary(insight);
+        const input = agentInsightInput(insight, summary, { conflict: "present" });
+        const queued = await createCoordinator(repository).admit(input, { isCurrent: () => true });
+        if (!queued.ok || !queued.value.queueItem) throw new Error("typed insight review queue was not created");
+        const queueItemId = queued.value.queueItem.id;
+        const pending = await repository.initialize();
+        expect(pending.schemaVersion).toBe(4);
+        expect(pending.migrationStates["vault-a"].phase).toBe("governed_preserving_legacy");
+
+        await expect(createCoordinator(repository).confirmQueueItem({
+            queueItemId,
+            dataBoundaryAllowed: true,
+        })).resolves.toMatchObject({ ok: false, reason: "insight_source_unavailable" });
+        await expect(createCoordinator(repository).confirmQueueItem({
+            queueItemId,
+            dataBoundaryAllowed: true,
+            lifetime: { isCurrent: () => true },
+        })).resolves.toMatchObject({ ok: true });
+        const state = await repository.initialize();
+        const claim = state.claims.find(candidate => candidate.memoryType === "project_context")!;
+        const revision = state.revisions.find(candidate => candidate.id === claim.activeRevisionId)!;
+        expect(revision.authority).toBe("pa_inference");
+        expect(revision.agentInsight?.authorityOrigin).toBe("pa_inference");
+        expect(state.memoryQueueItems.find(item => item.id === queueItemId)?.status).toBe("applied");
+    });
+
+    it("refines PA's observation under its original claim and forgets every revision's queue copy", async () => {
+        const repository = repositoryForReadyState();
+        const coordinator = createCoordinator(repository);
+        const lifetime = { isCurrent: () => true };
+        const original = agentInsight();
+        await coordinator.admit(agentInsightInput(original, agentInsightSummary(original), {}), lifetime);
+        const [claim] = (await repository.initialize()).claims;
+        const extra = { ...original.evidence[0], conversationId: "handoff-b", messageId: "second-user",
+            contentHash: stableHash("The buyer confirmed the procurement wait in this handoff.") };
+        const refined = agentInsight({ runId: "next-run", callId: "next-call",
+            evidence: [...original.evidence, extra],
+            dependencies: [...original.dependencies, { kind: "conversation", conversationId: extra.conversationId,
+                messageId: extra.messageId, role: extra.role, contentHash: extra.contentHash }],
+            conclusion: "Check procurement lead time when a handoff needs a purchase." });
+        const update = agentInsightInput(refined, agentInsightSummary(refined), {});
+        update.insightTarget = { claimId: claim.id, revisionId: claim.activeRevisionId! };
+        await expect(coordinator.admit(update, lifetime)).resolves.toMatchObject({
+            ok: true, value: { decision: "silent_durable", claimId: claim.id },
+        });
+        const after = await repository.initialize();
+        expect(after.claims).toHaveLength(1);
+        expect(after.revisions.find(revision => revision.id === after.claims[0].activeRevisionId))
+            .toMatchObject({ claimId: claim.id, supersedesRevisionId: claim.activeRevisionId,
+                authority: "pa_inference", agentInsight: refined });
+        const queueCopies = after.memoryQueueItems.map(item => item.claim);
+        expect(queueCopies).toEqual(expect.arrayContaining([original.conclusion, refined.conclusion]));
+        const contested = agentInsight({
+            ...refined, runId: "review-run", callId: "review-call", conclusion: "A different cause is possible.",
+            evidence: [...refined.evidence, { ...extra, messageId: "third-user" }],
+        });
+        const review = agentInsightInput(contested, contested.conclusion, { conflict: "present" });
+        review.insightTarget = { claimId: claim.id, revisionId: after.claims[0].activeRevisionId! };
+        await expect(coordinator.admit(review, lifetime)).resolves.toMatchObject({
+            ok: true, value: { decision: "require_prior_review", queueItem: { claim: contested.conclusion } },
+        });
+        const governance = new MemoryGovernanceCoordinator({
+            repository, opaqueVaultKey: "vault-a", now: () => NOW,
+            projectionCleanupPort: { cleanupExactProjection: async () => {} },
+        });
+        await expect(governance.forget({ claimId: claim.id })).resolves.toMatchObject({ ok: true });
+        expect((await repository.initialize()).memoryQueueItems).toHaveLength(0);
+    });
+
+    it("corrects the active insight while retaining the old revision and body-free dependencies", async () => {
+        const repository = repositoryForReadyState();
+        const insight = agentInsight();
+        const summary = agentInsightSummary(insight);
+        const admitted = await createCoordinator(repository).admit(
+            agentInsightInput(insight, summary, { conflict: "absent" }),
+            { isCurrent: () => true },
+        );
+        if (!admitted.ok || !admitted.value.claimId) throw new Error("typed insight setup failed");
+        const before = await repository.initialize();
+        const oldRevision = before.revisions.find(candidate => candidate.id === before.claims
+            .find(claim => claim.id === admitted.value.claimId)!.activeRevisionId)!;
+        const corrected: AgentInsightRevision = {
+            ...insight,
+            conclusion: "Wait primarily for procurement approval during cross-team scheduling.",
+            authorityOrigin: "user_correction",
+            correction: {
+                origin: "chat_user_message",
+                observedAt: NOW.toISOString(),
+                runId: "run-b",
+                userMessageId: "user-b",
+                userPromptHash: stableHash("The waits were procurement approvals."),
+            },
+        };
+        const governance = new MemoryGovernanceCoordinator({
+            repository,
+            opaqueVaultKey: "vault-a",
+            now: () => NOW,
+            idFactory: () => `correction-${Math.random().toString(36).slice(2, 8)}`,
+        });
+        const correction = await governance.correct({
+            claimId: admitted.value.claimId,
+            summary: agentInsightSummary(corrected),
+            scopeAllowed: true,
+            dataBoundaryAllowed: true,
+            expectedRevisionId: oldRevision.id,
+            agentInsight: corrected,
+        });
+        expect(correction).toMatchObject({ ok: true });
+        const after = await repository.initialize();
+        const claim = after.claims.find(candidate => candidate.id === admitted.value.claimId)!;
+        const newRevision = after.revisions.find(candidate => candidate.id === claim.activeRevisionId)!;
+        expect(newRevision.authority).toBe("user_correction");
+        expect(newRevision.agentInsight?.correction?.origin).toBe("chat_user_message");
+        expect(newRevision.agentInsight?.dependencies).toEqual(insight.dependencies);
+        expect(after.revisions).toContainEqual(oldRevision);
+    });
+
+    it("keeps one stable evidence identity across runs and blocks revival after real governance Forget", async () => {
+        const repository = repositoryForReadyState();
+        const first = agentInsight();
+        const admitted = await createCoordinator(repository).admit(
+            agentInsightInput(first, agentInsightSummary(first), { conflict: "absent" }),
+            { isCurrent: () => true },
+        );
+        if (!admitted.ok || !admitted.value.claimId) throw new Error("typed insight setup failed");
+        const governance = new MemoryGovernanceCoordinator({
+            repository,
+            opaqueVaultKey: "vault-a",
+            now: () => NOW,
+            idFactory: () => `forget-${Math.random().toString(36).slice(2, 8)}`,
+            projectionCleanupPort: { cleanupExactProjection: async () => {} },
+        });
+        const forgotten = await governance.forget({ claimId: admitted.value.claimId });
+        if (!forgotten.ok) throw new Error(forgotten.reason);
+
+        const second = agentInsight({ runId: "run-b", callId: "call-b" });
+        expect(agentInsightSourceFingerprint(second)).toBe(agentInsightSourceFingerprint(first));
+        expect(agentInsightAdmissionKey(second, agentInsightSummary(second)))
+            .not.toBe(agentInsightAdmissionKey(first, agentInsightSummary(first)));
+        await expect(createCoordinator(repository).admit(
+            agentInsightInput(second, agentInsightSummary(second), { conflict: "absent" }),
+            { isCurrent: () => true },
+        )).resolves.toMatchObject({ ok: true, value: { decision: "reject" } });
+
+        const state = await repository.initialize();
+        const relearned = agentInsight({ runId: "run-c", callId: "call-c" });
+        expect(selectAgentInsights({
+            prompt: "Schedule the cross-team handoff",
+            vaultScopeKey: "vault-a",
+            claims: state.claims.map(claim => claim.id === admitted.value.claimId
+                ? { ...claim, lifecycle: "active" as const, activeRevisionId: "revision-relearned" } : claim),
+            revisions: [{ ...state.revisions[0], id: "revision-relearned", agentInsight: relearned }],
+            suppressionMarkers: state.suppressionMarkers,
+            pendingOperations: state.pendingOperations,
+            isDependencyAllowed: () => true,
+        }).selected).toEqual([]);
+    });
+
+    it("does not let a corrected marker hide the effective user correction that preserved evidence", async () => {
+        const repository = repositoryForReadyState();
+        const insight = agentInsight();
+        const admitted = await createCoordinator(repository).admit(
+            agentInsightInput(insight, agentInsightSummary(insight), { conflict: "absent" }),
+            { isCurrent: () => true },
+        );
+        if (!admitted.ok || !admitted.value.claimId) throw new Error("typed insight setup failed");
+        const before = await repository.initialize();
+        const oldRevision = before.revisions.find(candidate => candidate.id === before.claims
+            .find(claim => claim.id === admitted.value.claimId)!.activeRevisionId)!;
+        const corrected: AgentInsightRevision = {
+            ...insight,
+            conclusion: "Wait primarily for procurement approval during cross-team scheduling.",
+            authorityOrigin: "user_correction",
+            correction: { origin: "panel_user_edit", observedAt: NOW.toISOString() },
+        };
+        const governance = new MemoryGovernanceCoordinator({
+            repository,
+            opaqueVaultKey: "vault-a",
+            now: () => NOW,
+            idFactory: () => `correction-${Math.random().toString(36).slice(2, 8)}`,
+        });
+        await expect(governance.correct({
+            claimId: admitted.value.claimId,
+            summary: agentInsightSummary(corrected),
+            scopeAllowed: true,
+            dataBoundaryAllowed: true,
+            expectedRevisionId: oldRevision.id,
+            agentInsight: corrected,
+        })).resolves.toMatchObject({ ok: true });
+
+        const after = await repository.initialize();
+        expect(selectAgentInsights({
+            prompt: "Schedule the cross-team handoff",
+            vaultScopeKey: "vault-a",
+            claims: after.claims,
+            revisions: after.revisions,
+            suppressionMarkers: after.suppressionMarkers,
+            pendingOperations: after.pendingOperations,
+            isDependencyAllowed: () => true,
+        }).selected).toEqual([expect.objectContaining({ revisionId: after.claims[0].activeRevisionId })]);
+    });
+
+    it("matches naturally worded Chinese prompts without treating them as one whole term", () => {
+        const insight = agentInsight({
+            subject: "跨团队交接排期",
+            applicability: "跨团队交接排期",
+            conclusion: "承诺日期前应先核对等待原因。",
+        });
+        const input = {
+            prompt: "帮我安排另一个跨团队交接的发布排期",
+            vaultScopeKey: "vault-a",
+            claims: [agentInsightClaim("claim-cjk", "revision-cjk")],
+            revisions: [agentInsightRevision("claim-cjk", "revision-cjk", insight)],
+            suppressionMarkers: [],
+            pendingOperations: [],
+            isDependencyAllowed: () => true,
+            isEvidenceSourceAvailable: () => true,
+        };
+        const selected = selectAgentInsights(input);
+        expect(selected.selected).toHaveLength(1);
+        expect(selected.context).toContain("跨团队交接排期");
+        expect(selected.context).toContain("\"sourceAvailable\":true");
+
+        expect(selectAgentInsights({ ...input, prompt: "帮我把这段中文翻译成英文" }).selected).toEqual([]);
+    });
+
+    it("keeps selected revision ids aligned with whole included context entries under the budget", () => {
+        const long = `${"insight ".repeat(52)}detail`;
+        const first = agentInsight({
+            subject: "cross-team handoff scheduling",
+            applicability: long,
+            conclusion: long,
+            evidence: Array.from({ length: 8 }, (_, index) => ({
+                ...agentInsight().evidence[0],
+                conversationId: `handoff-conversation-${index}`,
+                messageId: `handoff-message-${index}`,
+            })),
+        });
+        const second = agentInsight({
+            subject: "cross-team handoff scheduling",
+            applicability: long,
+            conclusion: long,
+            evidence: [{
+                conversationId: "conversation-b",
+                messageId: "user-b",
+                role: "user" as const,
+                contentHash: stableHash("Another handoff waited for confirmation."),
+                turnIndex: 0,
+                observedAt: NOW.toISOString(),
+                hostKind: "ordinary_user_statement",
+            }],
+            dependencies: [{
+                kind: "conversation" as const,
+                conversationId: "conversation-b",
+                messageId: "user-b",
+                contentHash: stableHash("Another handoff waited for confirmation."),
+                role: "user" as const,
+            }],
+        });
+        const selection = selectAgentInsights({
+            prompt: "Schedule the cross-team handoff",
+            vaultScopeKey: "vault-a",
+            claims: [agentInsightClaim("claim-one", "revision-one"),
+                agentInsightClaim("claim-two", "revision-two")],
+            revisions: [agentInsightRevision("claim-one", "revision-one", first),
+                agentInsightRevision("claim-two", "revision-two", second)],
+            suppressionMarkers: [],
+            pendingOperations: [],
+            isDependencyAllowed: () => true,
+        });
+        expect(selection.selected).toHaveLength(1);
+        expect(selection.selected[0].revisionId).toBe("revision-one");
+        expect(selection.context.length).toBeLessThanOrEqual(2000);
+        expect(selection.context).toContain("PA-insight:revision-one");
+        expect(selection.context).toContain('"evidenceCount":8');
+        expect(selection.context).toContain("handoff-message-0");
+        expect(selection.context).not.toContain("PA-insight:revision-two");
+        expect(selection.context.trim().endsWith("</agent_insight_context>")).toBe(true);
+    });
+
+    function agentInsightClaim(id: string, activeRevisionId: string): GovernedMemoryClaim {
+        return { id, activeRevisionId, partition: VAULT_A_PARTITION, memoryType: "project_context",
+            lifecycle: "active", sensitivity: "low", effect: "future_answers", applicability: { kind: "whole_vault" },
+            createdAt: NOW.toISOString(), updatedAt: NOW.toISOString() };
+    }
+
+    function agentInsightRevision(claimId: string, id: string, insight: AgentInsightRevision): MemoryClaimRevision {
+        return { id, claimId, summary: agentInsightSummary(insight), authority: insight.authorityOrigin,
+            provenance: [{ kind: "conversation", conversationIds: insight.evidence.map(item => item.conversationId),
+                observedAt: NOW.toISOString() }], agentInsight: insight, createdAt: NOW.toISOString() };
+    }
+
+    function agentInsight(overrides: Partial<AgentInsightRevision> = {}): AgentInsightRevision {
+        const evidence = {
+            conversationId: "conversation-a",
+            messageId: "user-a",
+            role: "user" as const,
+            contentHash: stableHash("The interface handoff waited on another team."),
+            turnIndex: 0,
+            observedAt: NOW.toISOString(),
+            hostKind: "ordinary_user_statement",
+        };
+        return {
+            version: 1,
+            subject: "cross-team handoff scheduling",
+            conclusion: "Handoff windows are worth checking before committing dates.",
+            applicability: "cross-team handoff scheduling",
+            evidence: [evidence],
+            dependencies: [{
+                kind: "conversation",
+                conversationId: evidence.conversationId,
+                messageId: evidence.messageId,
+                contentHash: evidence.contentHash,
+                role: evidence.role,
+            }],
+            runId: "run-a",
+            callId: "call-a",
+            proposedAt: NOW.toISOString(),
+            authorityOrigin: "pa_inference",
+            ...overrides,
+        };
+    }
+
+    function agentInsightInput(
+        insight: AgentInsightRevision,
+        summary: string,
+        policyOverrides: Partial<GovernedMemoryAdmissionInput["policy"]>,
+    ): GovernedMemoryAdmissionInput {
+        return {
+            policy: silentPolicy("memory_candidate", {
+                memoryType: "project_context",
+                ...policyOverrides,
+            }),
+            summary,
+            memoryType: "project_context",
+            sensitivity: "low",
+            authority: insight.authorityOrigin,
+            effect: "future_answers",
+            applicability: { kind: "custom", label: insight.applicability },
+            provenance: insight.evidence.map(entry => ({
+                kind: "conversation" as const,
+                conversationIds: [entry.conversationId],
+                observedAt: entry.observedAt,
+            })),
+            sourceFingerprintId: agentInsightSourceFingerprint(insight),
+            ruleFingerprint: AGENT_INSIGHT_REVISION_RULE,
+            admissionKey: agentInsightAdmissionKey(insight, summary),
+            agentInsight: insight,
+            queueInput: {
+                type: "memory_candidate",
+                title: "Agent insight",
+                claim: summary,
+                scope: { kind: "custom", label: insight.applicability },
+                sourceRefs: [],
+                originSurface: "chat",
+                admissionReason: "memory_confirmation_required",
+                dataBoundarySnapshotId: "boundary-a",
+            },
+        };
+    }
+});

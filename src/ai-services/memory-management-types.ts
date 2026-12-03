@@ -1,4 +1,7 @@
 import type { GenerationInputBackgroundSources, GenerationInputSnapshot } from "./generation-input-snapshot";
+import type { InputDependency } from "./input-lineage";
+
+export type MemoryQueryDependencyAdmission = (dependency: InputDependency) => boolean;
 
 export type MemoryManagementOperation = "status" | "query" | "usage" | "action" | "vault_insights" | "saved_insights";
 
@@ -118,6 +121,18 @@ export interface MemoryManagementQueryItem {
         generatedAt?: string;
     }>;
     supportedActions: string[];
+    insight?: {
+        subject: string;
+        applicability: string;
+        conclusion: string;
+        evidence: Array<{
+            conversationId: string;
+            messageId: string;
+            role: "user" | "assistant" | "unclassified";
+            observedAt: string;
+            sourceAvailable: boolean;
+        }>;
+    };
     detailTarget: { kind: "memory-settings"; targetId: string };
 }
 
@@ -158,6 +173,7 @@ export interface MemoryManagementCurrentUsageInput {
     }>;
     generationInputSources?: GenerationInputBackgroundSources;
     writingGenerationInput?: GenerationInputSnapshot;
+    agentInsightSelections?: Array<{ claimId: string; revisionId: string; mentionId: string }>;
 }
 
 export interface MemoryManagementUsageRecord {
@@ -188,9 +204,11 @@ export interface MemoryManagementReadPort {
         aggregateFingerprint?: string;
         request?: Record<string, string>;
         items?: import("./memory-management-evidence").MemoryManagementEvidenceItem[];
-    }, currentUsage?: () => MemoryManagementCurrentUsageInput | undefined): Promise<MemoryManagementObservation>;
+    }, currentUsage?: () => MemoryManagementCurrentUsageInput | undefined,
+    allowsDependency?: MemoryQueryDependencyAdmission): Promise<MemoryManagementObservation>;
     getStatus(): Promise<MemoryManagementStatusOutput>;
-    queryMemories(input: MemoryManagementQueryInput): Promise<MemoryManagementQueryOutput | MemoryManagementUnavailableOutput<"query">>;
+    queryMemories(input: MemoryManagementQueryInput, allowsDependency?: MemoryQueryDependencyAdmission):
+        Promise<MemoryManagementQueryOutput | MemoryManagementUnavailableOutput<"query">>;
     getUsage(
         input: { conversationId?: string; turnId?: string },
         currentUsage?: () => MemoryManagementCurrentUsageInput | undefined,

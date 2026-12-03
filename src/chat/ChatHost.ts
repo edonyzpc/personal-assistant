@@ -111,7 +111,9 @@ export interface ChatHost {
     invalidateOperationsReviewSession?(reviewId: string): void;
     onSettingsChanged(listener: () => void | Promise<void>): () => void;
     scheduleMemoryExtractionAfterChatTurn(conversationId: string, turnCount: number): void;
-    openMemorySettings?(claimId?: string): void;
+    openMemorySettings?(targetId?: string): void | Promise<void>;
+    hasPendingMemoryReview?(queueItemId: string): boolean;
+    getPendingInsightReviewsByRun?(): ReadonlyMap<string, readonly string[]>;
     openAISettings?(target?: AIPurpose): void;
     completeAISetup?(input: AISetupInput): Promise<AISetupResult>;
 }

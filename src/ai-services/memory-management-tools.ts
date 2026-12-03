@@ -160,7 +160,8 @@ async function executeManagementTool<Input, Output>(
     if (!port) return unavailableResult(tool, input, "port_missing");
     let observation: MemoryManagementObservation;
     try {
-        observation = await port.prepareObservation({ operation, request: requestFor(tool, input) });
+        observation = await port.prepareObservation({ operation, request: requestFor(tool, input) },
+            undefined, context.allowsMemoryQueryDependency);
         assertDomain();
     } catch {
         return unavailableResult(tool, input, "not_ready");
@@ -194,7 +195,8 @@ async function executeManagementTool<Input, Output>(
         assertDomain();
         let content: Output;
         if (tool === "get_memory_status") content = await port.getStatus() as Output;
-        else if (tool === "query_memories") content = await port.queryMemories(input as MemoryManagementQueryInput) as Output;
+        else if (tool === "query_memories") content = await port.queryMemories(input as MemoryManagementQueryInput,
+            context.allowsMemoryQueryDependency) as Output;
         else content = await port.getUsage(input as { conversationId?: string; turnId?: string }, context.currentMemoryUsage) as Output;
         const provisional = buildMemoryManagementEvidence({
             tool,
@@ -203,10 +205,14 @@ async function executeManagementTool<Input, Output>(
             request: requestFor(tool, input),
             content,
         });
-        const current = await port.prepareObservation(provisional, context.currentMemoryUsage);
+        const current = await port.prepareObservation(provisional, context.currentMemoryUsage, context.allowsMemoryQueryDependency);
         assertDomain();
         if (!current.ready) return unavailableResult(tool, input, current.reason ?? "not_ready");
         if (!current.stateFingerprint) return unavailableResult(tool, input, "not_ready");
+        if (tool === "query_memories" && (content as MemoryManagementQueryOutput).available && current.projectedContent) {
+            content = current.projectedContent as Output;
+        }
+        current.guard?.assertCurrent();
         const evidence: MemoryManagementEvidence = buildMemoryManagementEvidence({
             tool,
             operation,

@@ -3,6 +3,7 @@ import type {
     MemoryManagementObservation,
     MemoryManagementQueryInput,
     MemoryManagementQueryItem,
+    MemoryQueryDependencyAdmission,
     MemoryManagementQueryOutput,
     MemoryManagementReadPort,
     MemoryManagementStatusOutput,
@@ -20,6 +21,7 @@ import {
 import type { GenerationInputPersonalSource } from "../ai-services/generation-input-snapshot";
 import type { ChatHistoryManager } from "../chat/chat-history-manager";
 import type { WritingVersionService } from "../chat/writing-versions";
+import { agentInsightDependencyAllowed } from "./agent-insight-memory";
 import type {
     DeviceMemoryGovernanceStateV1,
     MemoryClaimRevision,
@@ -41,6 +43,7 @@ export interface MemoryManagementReadDependencies {
     getVaultKey(): string | null;
     getDataBoundaryFingerprint(): string;
     isDataBoundaryAllowedPath(path: string): boolean;
+    isAgentInsightDependencyAllowed: MemoryQueryDependencyAdmission;
     getHistoryManager(): ChatHistoryManager | undefined;
     getWritingVersions(): WritingVersionService | undefined;
 }
@@ -54,6 +57,8 @@ interface PreparedManagementState {
     vaultKey: string | null;
     boundary: string;
     cacheTarget: number;
+    availableConversationIds: ReadonlySet<string>;
+    allowsQueryDependency?: MemoryQueryDependencyAdmission;
 }
 
 export function createMemoryManagementReadPort(
@@ -91,7 +96,7 @@ export function createMemoryManagementReadPort(
         },
     });
 
-    const loadState = async (): Promise<PreparedManagementState | null> => {
+    const loadState = async (allowsQueryDependency?: MemoryQueryDependencyAdmission): Promise<PreparedManagementState | null> => {
         if (dependencies.isRuntimeCurrent?.() === false) return null;
         let legacySourceValidity: (() => boolean) | null | undefined = null;
         if (dependencies.captureLegacySourceValidity) {
@@ -116,6 +121,12 @@ export function createMemoryManagementReadPort(
             || dependencies.getDataBoundaryFingerprint() !== boundary) return null;
         const governed = dependencies.getGovernedState();
         if (governed && governed.commitSequence < dependencies.getCacheTarget()) return null;
+        const historyManager = dependencies.getHistoryManager();
+        const availableConversationIds = new Set<string>(
+            historyManager?.isAvailable() ? await historyManager.listConversations().then(
+                conversations => conversations.map(conversation => conversation.id),
+            ) : [],
+        );
         const state = {
             deps: dependencies,
             legacySourceValidity: legacySourceValidity ?? null,
@@ -125,15 +136,17 @@ export function createMemoryManagementReadPort(
             vaultKey,
             boundary,
             cacheTarget: dependencies.getCacheTarget(),
+            availableConversationIds,
+            allowsQueryDependency,
         };
         if (!stateIsCurrent(state)) return null;
         return state;
     };
 
-    const readStateForObservation = async (): Promise<
+    const readStateForObservation = async (allowsQueryDependency?: MemoryQueryDependencyAdmission): Promise<
         { ready: true; state: PreparedManagementState } | { ready: false; reason: "not_ready" | "cache_refresh_pending" }
     > => {
-        const state = await loadState();
+        const state = await loadState(allowsQueryDependency);
         if (state) return { ready: true, state };
         const governed = dependencies.getGovernedState();
         return governed && governed.commitSequence < dependencies.getCacheTarget()
@@ -142,8 +155,8 @@ export function createMemoryManagementReadPort(
     };
 
     const port: MemoryManagementReadPort = {
-        async prepareObservation(expected, currentUsage) {
-            const loaded = await readStateForObservation();
+        async prepareObservation(expected, currentUsage, allowsQueryDependency) {
+            const loaded = await readStateForObservation(allowsQueryDependency);
             if (!loaded.ready) {
                 return {
                     purpose: "memory_management",
@@ -287,8 +300,8 @@ export function createMemoryManagementReadPort(
             return statusOutput(loaded);
         },
 
-        async queryMemories(input) {
-            const loaded = await loadState();
+        async queryMemories(input, allowsQueryDependency) {
+            const loaded = await loadState(allowsQueryDependency);
             if (!loaded) {
                 return {
                     kind: "memory-query",
@@ -596,7 +609,11 @@ function permittedItems(state: PreparedManagementState): MemoryManagementQueryIt
         const permitted = forgotten
             || provenanceAllowed(governedClaim && revision ? revision.provenance : item.provenance, state);
         if (!permitted) continue;
-        items.push(projectItem(item, governedClaim?.activeRevisionId, revision, forgotten));
+        if (!forgotten && revision?.agentInsight
+            && !agentInsightDependencyAllowed(revision.agentInsight, dependency =>
+                state.deps.isAgentInsightDependencyAllowed(dependency)
+                && (state.allowsQueryDependency?.(dependency) ?? true))) continue;
+        items.push(projectItem(item, governedClaim?.activeRevisionId, revision, forgotten, state));
     }
     return items;
 }
@@ -628,6 +645,7 @@ function projectItem(
     revisionId: string | undefined,
     revision: MemoryClaimRevision | undefined,
     forgotten: boolean,
+    state: PreparedManagementState,
 ): MemoryManagementQueryItem {
     const governed = Boolean(item.claimId && revisionId && revision);
     const text = forgotten ? undefined : revision?.summary ?? item.label;
@@ -657,6 +675,20 @@ function projectItem(
         ...(item.observedAt && !forgotten ? { observedAt: item.observedAt } : {}),
         ...(item.updatedAt ? { updatedAt: item.updatedAt } : {}),
         sources: forgotten ? [] : projectSources(revision?.provenance ?? item.provenance),
+        ...(revision?.agentInsight && !forgotten ? {
+            insight: {
+                subject: revision.agentInsight.subject,
+                applicability: revision.agentInsight.applicability,
+                conclusion: revision.agentInsight.conclusion,
+                evidence: revision.agentInsight.evidence.map(entry => ({
+                    conversationId: entry.conversationId,
+                    messageId: entry.messageId,
+                    role: entry.role,
+                    observedAt: entry.observedAt,
+                    sourceAvailable: state.availableConversationIds.has(entry.conversationId),
+                })),
+            },
+        } : {}),
         supportedActions: [...item.supportedActions],
         detailTarget: {
             kind: "memory-settings",
@@ -800,6 +832,7 @@ function queryStateFingerprint(state: PreparedManagementState, input: MemoryMana
         items: permittedItems(state).filter(item => matchesQuery(item, input)).map(item => ({
             id: item.id, claimId: item.claimId, revisionId: item.revisionId,
             lifecycle: item.lifecycle, effect: item.effect, sources: item.sources,
+            insight: item.insight,
             updatedAt: item.updatedAt, legacyFingerprint: item.legacyFingerprint,
         })),
     });

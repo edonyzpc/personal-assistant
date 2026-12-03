@@ -5,6 +5,11 @@ import { createChatMemorySemanticReceipt, chatMemorySemanticSourceFingerprint } 
 import { stableHash as semanticSourceHash } from '../src/pa/helpers';
 import { ChatHistoryManager } from '../src/chat/chat-history-manager';
 import { MemoryChatHistoryStore } from '../src/chat/chat-history-store';
+import { ChatService } from '../src/ai-services/chat-service';
+import { AIUtils } from '../src/ai-services/ai-utils';
+import { RetrievalDiagnosticsController } from '../src/ai-services/retrieval-diagnostics';
+import { completeInputLineage, type InputLineage } from '../src/ai-services/input-lineage';
+import { AGENT_INSIGHT_REVISION_RULE, agentInsightEvidenceSetFingerprint } from '../src/pa/agent-insight-memory';
 import { MemoryUserProfileStore } from '../src/ai-services/memory-extraction/profile-store';
 import { MemoryExtractionScheduler } from '../src/ai-services/memory-extraction/extraction-scheduler';
 import { computeContentHash } from '../src/vss-helpers';
@@ -404,6 +409,7 @@ import {
     InMemoryMemoryGovernanceBackend,
     InMemoryMemoryGovernanceRepository,
     IndexedDbMemoryGovernanceRepository,
+    MEMORY_GOVERNANCE_SCHEMA_VERSION,
     createEmptyDeviceMemoryGovernanceStateV1,
     getMemoryGovernanceDeviceDbName,
     type DeviceMemoryGovernanceStateV1,
@@ -1601,6 +1607,88 @@ describe('Memory governance plugin bootstrap', () => {
     const createdAt = new Date(Date.now() - 2 * 24 * 60 * 60_000).toISOString();
     const bootstrapPlugins = new Set<any>(); // eslint-disable-line @typescript-eslint/no-explicit-any
 
+    it('projects only admitted historical text and neighbors, including after Forget', async () => {
+        const history = new ChatHistoryManager({ store: new MemoryChatHistoryStore(), generateId: () => 'handoff' });
+        await history.initialize();
+        const privateTitle = '受限交接标题';
+        const firstBatch = '槐棠交接第一批：周一联调已完成，接口组周四才交字段说明，验收组在这期间一直等资料。给项目经理拟两句进展。';
+        let conversation = await history.startConversation(privateTitle);
+        const restricted = completeInputLineage([{ kind: 'vault', path: '排除.md', via: 'note' }]);
+        const allowed = completeInputLineage([{ kind: 'user-text', messageId: 'user-1' }]);
+        for (const [turnIndex, [user, assistant, lineage]] of ([
+            [privateTitle, '受限交接原文', restricted],
+            ['其他项目的交接与验收已结束。', '已结束。', allowed],
+            [firstBatch, '第一批验收在等待接口资料。', completeInputLineage([{ kind: 'user-text', messageId: 'user-2' }])],
+        ] as const).entries()) {
+            conversation = await history.recordTurn({
+                conversationId: conversation.id, conversation, turnIndex, userPrompt: user,
+                entry: { kind: 'history', user: { role: 'user', content: user, inputLineage: lineage,
+                    hostProvenance: { version: 1, kind: 'ordinary_user_statement', messageId: `user-${turnIndex}` } },
+                    assistant: { role: 'assistant', content: assistant, inputLineage: lineage,
+                        hostProvenance: { version: 1, kind: 'ai_draft', messageId: `assistant-${turnIndex}` } } },
+            });
+        }
+        const plugin = Object.create(PluginManager.prototype);
+        Object.defineProperty(plugin, 'chatHistoryManager', { value: history });
+        Object.defineProperty(plugin, 'settings', { value: { memoryEnabled: true } });
+        plugin.surfaceChatInsightNotice = jest.fn();
+        const markers: Array<{ partition: { kind: string; key: string }; reason: string;
+            ruleFingerprint: string; sourceFingerprintId: string }> = [];
+        plugin.governanceStorage = plugin.createGovernanceStorage();
+        plugin.memoryGovernanceOpaqueVaultKey = 'test';
+        plugin.memoryGovernanceSourceHash = 'fixture';
+        plugin.memoryGovernanceBootstrapState = 'ready';
+        const state = {
+            commitSequence: 1, suppressionMarkers: markers,
+            migrationStates: { test: { phase: 'finalized', sourceHash: 'fixture' } },
+            policyStates: { test: { mode: 'effect_based', contextProjectionMode: 'governed' } },
+        };
+        plugin.currentDeviceMemoryGovernanceState = state;
+        const search = () => plugin.searchChatConversations({ query: '槐棠 交接 第二批 数据组 验收 第三批', limit: 1, sourceScope: 'notes',
+            allowsLineage: async (lineage: InputLineage) => lineage.dependencies.every(item => item.kind !== 'vault') });
+        const initial = await search();
+        expect(initial.matches[0]).toMatchObject({ message: { messageId: 'user-2', snippet: firstBatch },
+            neighbors: expect.arrayContaining([expect.objectContaining({ messageId: 'assistant-2', snippet: '第一批验收在等待接口资料。' })]) });
+        expect(JSON.stringify(initial)).not.toContain('受限交接');
+        const retained = await plugin.captureConversationSources(conversation.id);
+        const source = { kind: 'conversation' as const, conversationId: conversation.id, messageId: 'user-2',
+            role: 'user' as const, contentHash: semanticSourceHash(firstBatch) };
+        expect(retained.includes(source)).toBe(true);
+        const answer = { ...source, role: 'assistant' as const, messageId: 'assistant-2',
+            contentHash: semanticSourceHash('第一批验收在等待接口资料。') };
+        expect(retained.includes(answer)).toBe(true);
+        markers.push({ partition: { kind: 'vault', key: 'test' }, reason: 'forgotten',
+            ruleFingerprint: AGENT_INSIGHT_REVISION_RULE, sourceFingerprintId: agentInsightEvidenceSetFingerprint([source]) });
+        expect(retained.includes(source)).toBe(false);
+        expect(retained.includes(answer)).toBe(false);
+        const afterForget = await search();
+        expect(afterForget.matches[0].message.messageId).toBe('user-1');
+        expect(JSON.stringify(afterForget)).not.toContain(firstBatch);
+        expect(JSON.stringify(afterForget)).not.toContain('第一批验收在等待接口资料。');
+        expect(JSON.stringify(afterForget)).not.toContain('受限交接');
+
+        const independent = { ...source, messageId: 'user-1', contentHash: semanticSourceHash('其他项目的交接与验收已结束。') };
+        plugin.memoryGovernanceBootstrapState = 'failed';
+        expect(await search()).toMatchObject({ available: false, reason: 'history_unavailable' });
+        expect(retained.includes(independent)).toBe(false);
+        expect(await plugin.captureConversationSources(conversation.id)).toBeUndefined();
+        plugin.memoryGovernanceBootstrapState = 'ready';
+        plugin.currentDeviceMemoryGovernanceState = null;
+        expect(await search()).toMatchObject({ available: false });
+        expect(retained.isCurrent()).toBe(false);
+
+        plugin.currentDeviceMemoryGovernanceState = { ...state,
+            policyStates: { test: { mode: 'legacy_threshold', contextProjectionMode: 'legacy' } } };
+        expect(await search()).toEqual(afterForget);
+        const legacy = await plugin.captureConversationSources(conversation.id);
+        expect(legacy.includes(independent)).toBe(true);
+        expect(legacy.includes(answer)).toBe(false);
+        plugin.deviceMemoryCacheRefreshTargetSequence = state.commitSequence + 1;
+        expect(await search()).toMatchObject({ available: false });
+        expect(legacy.includes(independent)).toBe(false);
+        expect((await history.getTurns(conversation.id))[2].user.content).toBe(firstBatch);
+    });
+
     function ordinaryTypeAEvidence(text: string, conversationId: string, throughTurnIndex: number) {
         const sources = collectChatMemorySources(conversationId, [{ conversationId, turnIndex: throughTurnIndex,
             user: { role: 'user', content: text, hostProvenance: { version: 1,
@@ -2653,6 +2741,108 @@ describe('Memory governance plugin bootstrap', () => {
 
         expect(ensureMemoryReadyForChat).not.toHaveBeenCalled();
         expect(syncMemoryExtractionRuntime).not.toHaveBeenCalled();
+    });
+
+    it('sends a relevant saved insight to Chat only while its actual sources and use are allowed', async () => {
+        const { DEFAULT_SETTINGS } = jest.requireActual<typeof import('../src/settings')>('../src/settings');
+        const { plugin, repository } = createBootstrapHarness(undefined, {
+            ...DEFAULT_SETTINGS, ...rawSettings(), webSearchEnabled: true,
+        });
+        const note = createTFile('handoffs/Planning.md');
+        Object.assign(plugin.app.vault, {
+            getAbstractFileByPath: (path: string) => path === note.path ? note : null,
+            getMarkdownFiles: () => [note],
+            cachedRead: async () => 'Background for a previous handoff.',
+        });
+        plugin.app.workspace = { getActiveFile: () => null, getActiveViewOfType: () => null };
+        plugin.app.metadataCache = { getFileCache: () => null, resolvedLinks: {}, unresolvedLinks: {} };
+        plugin.retrievalDiagnostics = new RetrievalDiagnosticsController();
+        await plugin.initializeMemoryGovernanceBootstrap();
+        const key = plugin.memoryGovernanceOpaqueVaultKey as string;
+        const claimId = 'handoff-insight';
+        const revisionId = 'handoff-revision';
+        const conclusion = 'Check the Juniper approval window.';
+        const preference = 'Use concise answers in Chinese.';
+        const now = new Date().toISOString();
+        const source = {
+            conversationId: 'earlier-chat', messageId: 'source', role: 'user' as const,
+            contentHash: semanticSourceHash('handoff'),
+        };
+        await repository.transact(draft => {
+            draft.schemaVersion = MEMORY_GOVERNANCE_SCHEMA_VERSION;
+            draft.migrationStates[key].phase = 'governed_preserving_legacy';
+            draft.claims.push({
+                id: 'language', partition: { kind: 'vault', key }, memoryType: 'preference', sensitivity: 'low',
+                applicability: { kind: 'whole_vault' }, activeRevisionId: 'language-revision',
+                effect: 'future_answers', lifecycle: 'active', createdAt: now, updatedAt: now,
+            });
+            draft.revisions.push({
+                id: 'language-revision', claimId: 'language', summary: preference, authority: 'explicit_user',
+                provenance: [{ kind: 'conversation', conversationIds: ['language-chat'], observedAt: now }], createdAt: now,
+            });
+            draft.projectionLinks.push({
+                id: 'language-link', claimId: 'language', target: { kind: 'prompt_projection', projectionId: 'prompt:language' },
+                relation: 'derived_copy', state: 'active', sourceFingerprintId: 'language-source',
+                ruleFingerprint: 'language-rule', createdAt: now,
+            });
+            draft.claims.push({
+                id: claimId, partition: { kind: 'vault', key }, memoryType: 'project_context', sensitivity: 'low',
+                applicability: { kind: 'custom', label: 'handoff planning' }, activeRevisionId: revisionId,
+                effect: 'future_answers', lifecycle: 'active', createdAt: now, updatedAt: now,
+            });
+            draft.revisions.push({
+                id: revisionId, claimId, summary: conclusion, authority: 'pa_inference', createdAt: now,
+                provenance: [{ kind: 'conversation', conversationIds: [source.conversationId], observedAt: now }],
+                agentInsight: {
+                    version: 1, subject: 'Juniper', applicability: 'handoff planning', conclusion,
+                    authorityOrigin: 'pa_inference', runId: 'earlier-run', callId: 'insight-call', proposedAt: now,
+                    evidence: [{ ...source, turnIndex: 0, observedAt: now, hostKind: 'ordinary_user_statement' }],
+                    dependencies: [{ kind: 'conversation', ...source }, { kind: 'vault', via: 'note', path: note.path },
+                        { kind: 'web', providerId: 'search', resultKey: 'approval-calendar' }],
+                },
+            });
+        });
+        await plugin.refreshDeviceMemoryCaches();
+
+        const inputs: string[] = [];
+        const model = {
+            bindTools: () => model,
+            async *stream(input: unknown) {
+                inputs.push(JSON.stringify(input));
+                yield { content: 'Done.', response_metadata: { finish_reason: 'stop' } };
+            },
+        };
+        const transport = jest.spyOn(AIUtils.prototype, 'createChatModel').mockResolvedValue(
+            model as unknown as Awaited<ReturnType<AIUtils['createChatModel']>>);
+        const service = new ChatService(plugin.createAiServiceHost('chat'));
+        const request = async (scope: 'combined' | 'web' | 'notes' = 'combined') => {
+            const sequence = inputs.length + 1;
+            await service.streamLLM('Plan the next Juniper handoff.', jest.fn(), undefined, [], {
+                conversationId: `new-chat-${sequence}`,
+                runSourceSelection: { schemaVersion: 1, scope, selectionId: `selection-${sequence}`, userMessageId: `user-${sequence}` },
+            });
+            expect(inputs).toHaveLength(sequence);
+            return inputs[sequence - 1];
+        };
+        try {
+            expect(await request()).toContain(conclusion);
+            const notesOnly = await request('notes');
+            expect(notesOnly).toContain(preference);
+            expect(notesOnly).not.toContain(conclusion);
+            expect(await request('web')).not.toContain(conclusion);
+            plugin.settings.dataBoundary.excludedFolders.push('handoffs');
+            expect(await request()).not.toContain(conclusion);
+            plugin.settings.dataBoundary.excludedFolders.pop();
+            expect(await plugin.runMemoryControlCenterAction('pause_use', claimId)).toMatchObject({ ok: true });
+            expect(await request()).not.toContain(conclusion);
+            expect(await plugin.runMemoryControlCenterAction('resume_use', claimId)).toMatchObject({ ok: true });
+            expect(await request()).toContain(conclusion);
+            plugin.settings.memoryEnabled = false;
+            expect(await request()).not.toContain(conclusion);
+        } finally {
+            service.dispose();
+            transport.mockRestore();
+        }
     });
 
     it('keeps the compatibility barrier active until the rollback terminal commit succeeds', async () => {
@@ -4379,6 +4569,53 @@ describe('Memory governance plugin bootstrap', () => {
             provenanceValidity: 'invalid',
             sourceBacking: 'unbacked',
             dataBoundary: 'denied',
+        });
+    });
+
+    it('keeps an explicitly confirmed Chat task constraint and lets Chat correct it', async () => {
+        const { plugin, repository } = createBootstrapHarness();
+        const profile = new MemoryUserProfileStore();
+        plugin.createGovernedUserProfileStore = () => profile;
+        plugin.retrievalDiagnostics = new RetrievalDiagnosticsController();
+        await plugin.initializeMemoryGovernanceBootstrap();
+        const prompt = 'For future handoffs, check the approval deadline.';
+        const conversationId = 'handoff-planning';
+        const action = await plugin.createAiServiceHost('chat').memoryActions.execute({
+            action: 'remember', content: prompt, userExpression: prompt,
+            memoryType: 'task_constraint', sensitivity: 'low',
+            binding: { conversationId, runId: 'handoff-run', userMessageId: 'handoff-user',
+                userPrompt: prompt, userPromptHash: semanticSourceHash(prompt), isCurrent: () => true },
+        });
+        expect(action.status).toBe('needs_confirmation');
+        const queued = plugin.getReviewQueueItemById(action.queueItemId);
+        expect(queued).toMatchObject({
+            status: 'suggested', originSurface: 'chat', scope: { kind: 'whole_vault' }, sourceRefs: [],
+        });
+        const { confirmUserAction } = jest.requireMock<typeof import('../src/confirm')>('../src/confirm');
+        jest.mocked(confirmUserAction).mockResolvedValueOnce(true);
+        await plugin.openMemorySettings(action.queueItemId);
+        expect(confirmUserAction).toHaveBeenCalledWith(plugin.app, expect.objectContaining({ message: prompt }));
+        const state = await repository.initialize();
+        expect(state.memoryQueueItems.find(item => item.id === queued.id)?.status).toBe('applied');
+        const revision = state.revisions.find(item => item.summary === prompt);
+        expect(revision).toMatchObject({ authority: 'explicit_user',
+            provenance: [expect.objectContaining({ kind: 'conversation', conversationIds: [conversationId] })] });
+        const claim = state.claims.find(item => item.activeRevisionId === revision?.id);
+        expect(claim).toMatchObject({
+            memoryType: 'task_constraint', lifecycle: 'active', effect: 'future_answers',
+        });
+        const corrected = 'For future handoffs, check the approval owner.';
+        const correction = await plugin.createAiServiceHost('chat').memoryActions.execute({
+            action: 'correct', targetId: claim!.id, expectedRevisionId: revision!.id,
+            content: corrected, userExpression: corrected,
+            binding: { conversationId, runId: 'correction-run', userMessageId: 'correction-user',
+                userPrompt: corrected, userPromptHash: semanticSourceHash(corrected), isCurrent: () => true },
+        });
+        expect(correction.status).toBe('applied');
+        const after = await repository.initialize();
+        const active = after.claims.find(item => item.id === claim!.id)?.activeRevisionId;
+        expect(after.revisions.find(item => item.id === active)).toMatchObject({
+            summary: corrected, authority: 'user_correction',
         });
     });
 

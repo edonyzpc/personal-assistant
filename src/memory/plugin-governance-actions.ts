@@ -334,6 +334,12 @@ export class PluginGovernanceActions {
             options: { expectedRevisionId?: string; eventId?: string } | undefined,
             domainAction: MemoryGovernanceActionIdentity,
             isCurrent: () => boolean,
+            agentInsightCorrection?: {
+                origin: "chat_user_message" | "panel_user_edit";
+                runId?: string;
+                userMessageId?: string;
+                userPromptHash?: string;
+            },
         ) => Promise<MemoryRecordActionResult>,
     ): Promise<MemoryActionGovernanceResult> {
         if (input.action === "remember") {
@@ -351,6 +357,12 @@ export class PluginGovernanceActions {
             } : undefined,
             { actionIdentity, actionFingerprint },
             input.binding.isCurrent,
+            input.action === "correct" ? {
+                origin: "chat_user_message",
+                runId: input.binding.runId,
+                userMessageId: input.binding.userMessageId,
+                userPromptHash: input.binding.userPromptHash,
+            } : undefined,
         );
         const status = result.actionStatus ?? (result.ok ? "applied" : "failed");
         return {

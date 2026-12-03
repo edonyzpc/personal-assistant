@@ -295,6 +295,18 @@ function* escapeHistorySteps(body: string, preserveCase = false): Generator<void
     return chunks.join('');
 }
 
+/** Only a delivered reference backed by this admitted answer can identify a correction target. */
+export function historicalInsightReferences(message: ChatMessage): Record<string, unknown> {
+    const mentions = message.role === 'assistant' ? message.memoryMetadata?.insightMentions : undefined;
+    if (!mentions?.length) return {};
+    const lineage = message.inputLineage ?? message.memoryMetadata?.inputLineage ?? message.canonicalTurn?.inputLineage;
+    if (lineage?.completeness !== 'complete') return {};
+    const delivered = mentions.filter(mention => lineage.dependencies.some(dependency => dependency.kind === 'personal'
+        && dependency.source.revisions.some(revision => revision.claimId === mention.claimId
+            && revision.revisionId === mention.revisionId)));
+    return delivered.length ? { mentionedInsights: delivered } : {};
+}
+
 export function historyRecord(message: ChatMessage, content: unknown = message.content): Record<string, unknown> {
     const actions = message.role === "assistant" && message.canonicalTurn
         ? projectPaAgentActionHistory(message.canonicalTurn.messages)
@@ -302,6 +314,7 @@ export function historyRecord(message: ChatMessage, content: unknown = message.c
     return {
         role: message.role,
         content,
+        ...historicalInsightReferences(message),
         ...chatHistoryImageMetadata(message),
         ...(message.pageletAttachment ? { pageletAttachment: pageletAttachmentReference(message.pageletAttachment) } : {}),
         ...(actions.length ? { actionHistory: actions } : {}),
@@ -339,7 +352,7 @@ export function* historySummaryContentSteps(message: ChatMessage): Generator<voi
     // Closed owner facts travel in retained_action_facts. Prose and original
     // call/result content are the free sources and can be split into chunks.
     delete record.actionStates;
-    if (!message.images?.length && !record.actionHistory && !message.pageletAttachment) {
+    if (!message.images?.length && !record.actionHistory && !message.pageletAttachment && !record.mentionedInsights) {
         return message.content;
     }
     const facts = { ...record };

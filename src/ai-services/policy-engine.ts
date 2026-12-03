@@ -106,7 +106,7 @@ export class PolicyEngine {
             // Non-action capability: retain PA v1 chat constraints. Fixed
             // domain tools may use narrow host ports for governed mutations.
             const fixedMemoryManagement = capability.permission === "memory-management"
-                && capability.name === "manage_memory"
+                && (capability.name === "manage_memory" || capability.name === "manage_agent_insight")
                 && capability.sourceBoundary === "memory";
             const fixedInsightManagement = capability.permission === "insight-management"
                 && capability.name === "manage_saved_insight"

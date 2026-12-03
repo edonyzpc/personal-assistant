@@ -93,7 +93,7 @@ import {
 import { getVaultConfigDirStorageScope, getVaultLocalPath } from './obsidian-paths';
 import { confirmUserAction } from './confirm';
 import { createVSSIndexStateStore, type VSSIndexStateStore } from './vss/local-state-store';
-import type { ChatHistoryStore } from './chat/chat-history-store';
+import type { ChatHistoryStore, PersistedTurn } from './chat/chat-history-store';
 import type { ChatHistoryManager } from './chat/chat-history-manager';
 import type { ImageAssetService } from './chat/image-assets';
 import type { ImageGenerationService } from './chat/image-generation-service';
@@ -107,7 +107,34 @@ import { WritingStyleUnavailableError, type WritingStyleService } from './chat/w
 import { hashWritingText, type WritingScene } from './chat/writing-types';
 import type { ChatTurnMemoryMetadata, ChatWritingRecovery } from './ai-services/chat-types';
 import type { MessageImage } from './chat/image-types';
-import { collectChatMemorySemanticSources, isChatMemoryRecordAdmissible, projectChatMemorySemanticText } from './pa/chat-memory-admission';
+import { classifyChatUserProvenanceKind, collectChatMemorySemanticSources, isChatMemoryRecordAdmissible, projectChatMemorySemanticText } from './pa/chat-memory-admission';
+import {
+    agentInsightDependencyAllowed,
+    agentInsightSummary,
+    selectAgentInsights,
+    AGENT_INSIGHT_REVISION_RULE,
+    agentInsightAdmissionKey,
+    agentInsightEvidenceSetFingerprint,
+    createConversationHistoryScorer,
+    agentInsightSourceFingerprint,
+    agentInsightUseSuppressed,
+    type AgentInsightEvidenceIdentity,
+    type AgentInsightRevision,
+} from './pa/agent-insight-memory';
+import type {
+    AgentInsightToolInput,
+    AgentInsightToolResult,
+} from './ai-services/agent-insight-tool';
+import type {
+    ConversationHistorySearchResult,
+    ConversationHistorySearchRequest,
+    ConversationHistorySearchMatch,
+    ConversationHistorySearchMessage,
+    ConversationSourceProof,
+} from './ai-services/conversation-history-tool';
+import type { ChatHostProvenance } from './ai-services/chat-provenance';
+import { cloneInputLineage, type InputDependency, type InputLineage } from './ai-services/input-lineage';
+import type { MemoryActionHostBinding } from './ai-services/memory-action-types';
 import { CHAT_MEMORY_SEMANTIC_RULE, chatMemorySemanticSourceFingerprint,
     verifyChatMemorySemanticReceipt, type ChatMemorySemanticReceipt } from './pa/chat-memory-semantic-receipt';
 import type { ProfileWriteGuard } from './ai-services/memory-extraction/profile-store';
@@ -340,6 +367,7 @@ import {
     type MemoryControlCenterProvenance,
     type MemoryControlCenterRecentChange,
     type MemoryControlCenterSnapshot,
+    type MemoryInsightSourceMessage,
     type MemoryControlCenterSourceError,
     type MemoryControlCenterVaultInsightsInput,
     type VaultInsightsReadSnapshot,
@@ -367,10 +395,45 @@ const PAGELET_MAINTENANCE_ONBOARDING_MIN_NOTES = 50;
 // Scope widening still requires the explicit user action enforced below.
 const DEVICE_COLLABORATION_SCOPE_VALIDATED = true;
 
+const CHAT_HISTORY_RECENT_CONVERSATION_LIMIT = 100;
+const CHAT_HISTORY_SCAN_TURN_LIMIT = 1000;
+const CHAT_HISTORY_SOURCE_REF_LIMIT = 8;
+
+interface ConversationHistoryCandidate {
+    messageId: string;
+    role: "user" | "assistant" | "unclassified";
+    contentHash: string;
+    turnIndex: number;
+    observedAt: string;
+    dateBasis?: "conversation_update";
+    hostKind: string;
+    content: string;
+    dependencies: InputDependency[];
+    sourceRefs: string[];
+}
+
 interface AiInsightsMemoryTarget {
     claimId: string;
     summary: string;
     effect: "future_answers" | "collaboration_default";
+}
+
+interface StagedAgentInsightProposal {
+    proposalId: string;
+    action: "propose" | "revise";
+    insight: AgentInsightRevision;
+    summary: string;
+    runId: string;
+    callId: string;
+    conversationId?: string;
+    userMessageId: string;
+    userPromptHash: string;
+    dependencies: InputDependency[];
+    targetClaimId?: string;
+    expectedRevisionId?: string;
+    sensitivity?: MemorySensitivity;
+    conflict: "present" | "absent" | "unknown";
+    committed?: boolean;
 }
 
 interface GovernedMemoryUiGateInput {
@@ -496,6 +559,7 @@ function collectStringValues(value: unknown, output: Set<string>): void {
 }
 
 const VAULT_INSIGHTS_INJECTION_NOTICE_KEY = "pa-vault-insights-injection-notice";
+const CHAT_INSIGHT_NOTICE_KEY = "pa-chat-insight-memory-notice";
 const PAGELET_RATE_LIMIT_STORAGE_KEY_PREFIX = "pa-pagelet-rate-limit";
 const PAGELET_ATTENTION_STORAGE_KEY_PREFIX = "pa-pagelet-attention";
 const PAGELET_RELATED_NOTES_TIMEOUT_MS = 8000;
@@ -559,17 +623,17 @@ function cloneSerializable<T>(value: T): T {
     return JSON.parse(JSON.stringify(value)) as T;
 }
 
-function readVaultInsightsInjectionNoticeFlag(): boolean {
+function readMemoryNoticeFlag(key: string): boolean {
     try {
-        return getPlatformLocalStorage()?.getItem(VAULT_INSIGHTS_INJECTION_NOTICE_KEY) === "1";
+        return getPlatformLocalStorage()?.getItem(key) === "1";
     } catch {
         return false;
     }
 }
 
-function writeVaultInsightsInjectionNoticeFlag(): void {
+function writeMemoryNoticeFlag(key: string): void {
     try {
-        getPlatformLocalStorage()?.setItem(VAULT_INSIGHTS_INJECTION_NOTICE_KEY, "1");
+        getPlatformLocalStorage()?.setItem(key, "1");
     } catch {
         /* localStorage unavailable — silently skip */
     }
@@ -1133,6 +1197,8 @@ export class PluginManager extends Plugin {
             scheduleMemoryExtractionAfterChatTurn: (conversationId, turnCount) =>
                 this.scheduleMemoryExtractionAfterChatTurn(conversationId, turnCount),
             openMemorySettings: (claimId) => this.openMemorySettings(claimId),
+            hasPendingMemoryReview: id => Boolean(this.getPendingMemoryReview(id)),
+            getPendingInsightReviewsByRun: () => this.getPendingInsightReviewsByRun(),
             openAISettings: (target) => this.openAISettings(target),
             completeAISetup: (input) => this.completeAISetup(input),
         },
@@ -1386,6 +1452,11 @@ export class PluginManager extends Plugin {
     private readonly retrievalDiagnostics = new RetrievalDiagnosticsController();
     /** Shared capacity-one lane: Chat owns run-level priority over Pagelet turns. */
     private readonly agentRunCoordinator = new AgentRunCoordinator();
+    /** Host-staged typed insights; no durable write occurs before Chat persistence. */
+    private readonly stagedAgentInsightProposals = new Map<string, StagedAgentInsightProposal>();
+    private chatInsightNoticeChecked = false;
+    private agentInsightSourceConversationIds: Set<string> | null = null;
+    private agentInsightHistoryDeletionUnsubscribe: (() => void) | undefined;
     /** Shared provider/policy composition root; mutable intent state stays per surface. */
     private operationsService: OperationsService | null = null;
     private readonly operationsReviewRouter = new OperationsReviewRouter();
@@ -3522,6 +3593,12 @@ export class PluginManager extends Plugin {
         expectedRevisionId?: string,
         action?: MemoryGovernanceActionIdentity,
         isCurrent?: () => boolean,
+        agentInsightCorrection?: {
+            origin: "chat_user_message" | "panel_user_edit";
+            runId?: string;
+            userMessageId?: string;
+            userPromptHash?: string;
+        },
     ): Promise<MemoryRecordActionResult> {
         const displayedRevisionId = expectedRevisionId
             ?? (record as PanelMemoryGovernanceRecord).revisionId;
@@ -3531,17 +3608,58 @@ export class PluginManager extends Plugin {
         return this.runGovernedMemoryLifecycleAction(
             record.id,
             "correct",
-            (coordinator, dataBoundaryAllowed) => coordinator.correct({
-                claimId: record.id,
-                summary,
-                scopeAllowed: true,
-                dataBoundaryAllowed,
-                expectedRevisionId: displayedRevisionId,
-                action,
-                isCurrent,
-            }),
+            (coordinator, dataBoundaryAllowed) => {
+                // Both front doors share this owner. The target active revision,
+                // not the calling surface, decides whether this is a typed
+                // insight correction or an ordinary governed fact correction.
+                const correctedInsight = this.buildCorrectedAgentInsight(record.id, displayedRevisionId, summary,
+                    agentInsightCorrection ?? { origin: "panel_user_edit" });
+                return coordinator.correct({
+                    claimId: record.id,
+                    summary,
+                    scopeAllowed: true,
+                    dataBoundaryAllowed,
+                    expectedRevisionId: displayedRevisionId,
+                    action,
+                    isCurrent,
+                    ...(correctedInsight ? { agentInsight: correctedInsight } : {}),
+                });
+            },
             ...(action !== undefined ? [true] as const : []),
         );
+    }
+
+    private buildCorrectedAgentInsight(
+        claimId: string,
+        revisionId: string | undefined,
+        conclusion: string,
+        correction: {
+            origin: "chat_user_message" | "panel_user_edit";
+            runId?: string;
+            userMessageId?: string;
+            userPromptHash?: string;
+        },
+    ): AgentInsightRevision | undefined {
+        const snapshot = this.getGovernedMemoryProjectionSnapshot();
+        const claim = snapshot?.state.claims.find(candidate => candidate.id === claimId);
+        const revision = revisionId
+            ? snapshot?.state.revisions.find(candidate => candidate.id === revisionId && candidate.claimId === claimId)
+            : undefined;
+        const previous = revision?.agentInsight;
+        if (!snapshot || !claim || !revision || !previous) return undefined;
+        const observedAt = new Date().toISOString();
+        return {
+            ...previous,
+            conclusion,
+            authorityOrigin: "user_correction",
+            correction: {
+                origin: correction.origin,
+                observedAt,
+                ...(correction.runId ? { runId: correction.runId } : {}),
+                ...(correction.userMessageId ? { userMessageId: correction.userMessageId } : {}),
+                ...(correction.userPromptHash ? { userPromptHash: correction.userPromptHash } : {}),
+            },
+        };
     }
 
     correctWritingStyleMemory(claimId: string, exactText: string, scene: WritingScene): Promise<MemoryRecordActionResult> {
@@ -3787,6 +3905,12 @@ export class PluginManager extends Plugin {
         options?: { expectedRevisionId?: string; eventId?: string },
         domainAction?: MemoryGovernanceActionIdentity,
         isCurrent?: () => boolean,
+        agentInsightCorrection?: {
+            origin: "chat_user_message" | "panel_user_edit";
+            runId?: string;
+            userMessageId?: string;
+            userPromptHash?: string;
+        },
     ): Promise<MemoryRecordActionResult> {
         if (action === "retry_forget") return this.retryPendingForget(targetId, isCurrent);
         if (action === "undo_recent_change") {
@@ -3822,6 +3946,7 @@ export class PluginManager extends Plugin {
                     options.expectedRevisionId,
                     domainAction,
                     isCurrent,
+                    agentInsightCorrection,
                 )
                 : this.correctGovernedMemory(record, summary ?? "", options.expectedRevisionId);
         }
@@ -3859,7 +3984,7 @@ export class PluginManager extends Plugin {
     ): Promise<import("./pa/memory-action-port").MemoryActionGovernanceResult> {
         return this.governanceActions.executeActionForPort(
             input,
-            (action, targetId, content, options, domainAction, isCurrent) => (
+            (action, targetId, content, options, domainAction, isCurrent, agentInsightCorrection) => (
                 this.runMemoryControlCenterActionInternal(
                     action,
                     targetId,
@@ -3867,6 +3992,7 @@ export class PluginManager extends Plugin {
                     options,
                     domainAction,
                     isCurrent,
+                    agentInsightCorrection,
                 )
             ),
         );
@@ -4519,7 +4645,44 @@ export class PluginManager extends Plugin {
         await this.app.workspace.getLeaf(false).openFile(file);
     }
 
-    private openMemorySettings(targetId?: string): void {
+    private getPendingMemoryReview(id: string): ReviewQueueItem | null {
+        const snapshot = this.getGovernedMemoryProjectionSnapshot();
+        const pending = snapshot?.state.memoryQueueItems.find(item => item.id === id
+            && item.partition.key === snapshot.vaultScopeKey && item.partition.kind === "vault"
+            && item.type === "memory_candidate" && item.status === "suggested" && item.governanceAdmission);
+        return pending ? this.getReviewQueueItemById(id) : null;
+    }
+
+    private getPendingInsightReviewsByRun(): ReadonlyMap<string, readonly string[]> {
+        const snapshot = this.getGovernedMemoryProjectionSnapshot();
+        const byRun = new Map<string, string[]>();
+        if (!snapshot) return byRun;
+        for (const item of snapshot.state.memoryQueueItems) {
+            const proposal = item.governanceAdmission?.agentInsight;
+            if (!proposal || item.type !== "memory_candidate" || item.status !== "suggested"
+                || item.partition.kind !== "vault" || item.partition.key !== snapshot.vaultScopeKey) continue;
+            const ids = byRun.get(proposal.runId);
+            if (ids) ids.push(item.id);
+            else byRun.set(proposal.runId, [item.id]);
+        }
+        return byRun;
+    }
+
+    private async reviewMemoryCandidate(item: ReviewQueueItem): Promise<void> {
+        const keep = await confirmUserAction(this.app, {
+            title: this.t("plugin.chat.memory.reviewPending"),
+            message: item.claim,
+            confirmText: this.t("plugin.chat.memory.keep"),
+        });
+        if (keep) {
+            const result = await this.confirmMemoryCandidateFromQueueItem(item);
+            new Notice(result.message);
+        }
+    }
+
+    private openMemorySettings(targetId?: string): void | Promise<void> {
+        const pending = targetId ? this.getPendingMemoryReview(targetId) : null;
+        if (pending) return this.reviewMemoryCandidate(pending);
         openSettings(this.app);
         openSettingsTab(this.app, "personal-assistant");
         this.settingTab.openGroup("memory-personalization", targetId, { external: true });
@@ -4607,6 +4770,10 @@ export class PluginManager extends Plugin {
             };
         }
 
+        if (currentItem.type === "memory_candidate"
+            && this.memoryAdmissionCoordinator && this.getGovernedMemoryProjectionSnapshot()) {
+            return this.confirmGovernedMemoryQueueItem(currentItem);
+        }
         const candidate = memoryCandidateFromQueueItem(currentItem);
         if (!candidate.ok) {
             return {
@@ -4615,9 +4782,6 @@ export class PluginManager extends Plugin {
                     reason: candidate.reason,
                 }),
             };
-        }
-        if (this.memoryAdmissionCoordinator && this.getGovernedMemoryProjectionSnapshot()) {
-            return this.confirmGovernedMemoryQueueItem(currentItem);
         }
         let reserveResult: ReviewQueueResult<ReviewQueueItem>;
         try {
@@ -4721,20 +4885,29 @@ export class PluginManager extends Plugin {
                 (candidate) => candidate.id === item.id,
             );
             const receipt = stored?.governanceAdmission?.chatSemanticReceipt;
+            const insight = stored?.governanceAdmission?.agentInsight;
             const source = receipt ? await this.prepareChatSemanticSourceEvidence(receipt, stored.claim) : null;
             if (receipt && !source) {
                 return { ok: false, message: pageletT("pagelet.tab.memory.actionUnavailable", this.getPageletLocale()) };
             }
+            const insightSource = insight ? await this.validateStagedAgentInsightSources(insight, false) : null;
+            if (insight && !insightSource) {
+                return { ok: false, message: pageletT("pagelet.tab.memory.confirmFailed", this.getPageletLocale(), {
+                    reason: "agent_insight_source_unavailable",
+                }) };
+            }
             let result;
             try {
                 result = await coordinator.confirmQueueItem({
-                queueItemId: item.id,
-                dataBoundaryAllowed,
+                    queueItemId: item.id,
+                    dataBoundaryAllowed,
                     ...(source ? { chatSemanticEvidence: source.evidence,
                         lifetime: { isCurrent: source.isCurrent, signal: source.guard.signal } } : {}),
+                    ...(insightSource ? { lifetime: insightSource } : {}),
                 });
             } finally {
                 source?.release();
+                insightSource?.release();
             }
             if (!result.ok) {
                 this.log("Governed Memory candidate confirmation failed", {
@@ -5118,6 +5291,7 @@ export class PluginManager extends Plugin {
                 getControlCenterSnapshot: () => this.getMemoryControlCenterSnapshot(),
                 getGovernedState: () => this.getGovernedMemoryProjectionSnapshot()?.state ?? null,
                 getCacheTarget: () => this.deviceMemoryCacheRefreshTargetSequence,
+                isAgentInsightDependencyAllowed: dependency => this.isAgentInsightDependencyAllowed(dependency),
                 getVaultKey: () => this.memoryGovernanceOpaqueVaultKey,
                 getDataBoundaryFingerprint: () => this.getMemoryDataBoundaryFingerprint(),
                 isDataBoundaryAllowedPath: path => this.isMemoryProviderPathAllowed(path),
@@ -5143,6 +5317,15 @@ export class PluginManager extends Plugin {
                 scheduleProfileProjectionRetry: () => this.scheduleMemoryProfileProjectionRetry(),
                 log: (message, metadata) => this.log(message, metadata),
             }),
+            conversationHistory: {
+                search: (input) => this.searchChatConversations(input),
+                captureSources: id => this.captureConversationSources(id),
+            },
+            agentInsightActions: {
+                stage: input => this.stageAgentInsightProposal(input.proposal, input.binding,
+                    input.toolCallId, input.inputLineage),
+            },
+            getAgentInsightPromptContext: (prompt, allowsDependency) => this.getAgentInsightPromptContext(prompt, allowsDependency),
             getMemoryEvidenceEpoch: () => this.getMemoryGraphTopologyEpoch("chat"),
             getPageletEvidenceEpoch: () => this.getMemoryGraphTopologyEpoch("pagelet"),
             getPageletHistorySourcePolicyPaths: () => {
@@ -5390,6 +5573,16 @@ export class PluginManager extends Plugin {
                 && candidate.claimId === claimId);
             if (claims.length !== 1 || revisions.length !== 1) return false;
             const claim = claims[0], revision = revisions[0];
+            if (revision.agentInsight) {
+                return claim.activeRevisionId === revision.id && claim.lifecycle === 'active'
+                    && !snapshot.state.pendingOperations.some(operation => operation.claimId === claim.id
+                        && (operation.kind === 'forget' || operation.state === 'pending'))
+                    && agentInsightDependencyAllowed(revision.agentInsight,
+                        dependency => this.isAgentInsightDependencyAllowed(dependency))
+                    && !agentInsightUseSuppressed(revision.agentInsight,
+                        snapshot.state.suppressionMarkers, snapshot.vaultScopeKey)
+                    && this.isGovernedMemoryRevisionAllowed(revision, boundary);
+            }
             let currentScope: { notePath?: string; folderPath?: string; tags: string[] } = { tags: [] };
             const paths = claim.applicability.paths ?? [];
             if (claim.applicability.kind === 'current_note' || claim.applicability.kind === 'selected_notes') {
@@ -6264,6 +6457,9 @@ export class PluginManager extends Plugin {
 
     private async unloadAsync(): Promise<void> {
         this.unloading = true;
+        this.agentInsightHistoryDeletionUnsubscribe?.();
+        this.agentInsightHistoryDeletionUnsubscribe = undefined;
+        this.agentInsightSourceConversationIds = null;
         this.tagAppearanceIntegration?.dispose();
         this.tagAppearanceIntegration = undefined;
         this.ghostPublishingIntegration?.dispose();
@@ -6430,6 +6626,98 @@ export class PluginManager extends Plugin {
                 code: "governed_projection_failed",
             });
             return { memoryContextMode: "governed" };
+        }
+    }
+
+    private getAgentInsightPromptContext(prompt: string, allowsDependency: (dependency: InputDependency) => boolean): {
+        context: PaAgentInjectedContext["agentInsightContext"];
+        selections: NonNullable<PaAgentInjectedContext["agentInsightSelections"]>;
+        dependencies: NonNullable<PaAgentInjectedContext["agentInsightDependencies"]>;
+    } {
+        const snapshot = this.getGovernedMemoryProjectionSnapshot();
+        const vaultKey = this.memoryGovernanceOpaqueVaultKey;
+        if (!snapshot || !vaultKey || this.unloading || this.settings.memoryEnabled !== true) {
+            return { context: undefined, selections: [], dependencies: [] };
+        }
+        try {
+            const currentScope = this.getGovernedMemoryCurrentScope();
+            const selectionPrompt = [
+                prompt,
+                currentScope.notePath ?? "",
+                currentScope.folderPath ?? "",
+                ...currentScope.tags,
+            ].filter(Boolean).join("\n");
+            const selection = selectAgentInsights({
+                prompt: selectionPrompt,
+                vaultScopeKey: vaultKey,
+                claims: snapshot.state.claims,
+                revisions: snapshot.state.revisions,
+                suppressionMarkers: snapshot.state.suppressionMarkers,
+                pendingOperations: snapshot.state.pendingOperations,
+                isDependencyAllowed: dependency => this.isAgentInsightDependencyAllowed(dependency) && allowsDependency(dependency),
+                isEvidenceSourceAvailable: conversationId =>
+                    this.isAgentInsightEvidenceSourceAvailable(conversationId),
+            });
+            if (selection.selected.length) {
+                this.surfaceChatInsightNotice();
+                if (!this.agentInsightHistoryDeletionUnsubscribe) this.scheduleAgentInsightSourceConversationRefresh();
+            }
+            return {
+                context: selection.context || undefined,
+                selections: selection.selected,
+                dependencies: [...new Map(selection.selected.flatMap(entry => {
+                    const revision = snapshot.state.revisions.find(candidate => candidate.id === entry.revisionId);
+                    return (revision?.agentInsight?.dependencies ?? [])
+                        .filter(dependency => dependency.kind !== 'conversation' && dependency.kind !== 'user-text')
+                        .map(dependency => [JSON.stringify(dependency), dependency] as const);
+                })).values()],
+            };
+        } catch {
+            this.log("Agent insight request projection unavailable", { code: "agent_insight_projection_failed" });
+            return { context: undefined, selections: [], dependencies: [] };
+        }
+    }
+
+    private scheduleAgentInsightSourceConversationRefresh(): void {
+        const manager = this.chatHistoryManager;
+        if (!manager || !manager.isAvailable() || this.unloading) return;
+        if (!this.agentInsightHistoryDeletionUnsubscribe) {
+            try {
+                this.agentInsightHistoryDeletionUnsubscribe = manager.subscribeDeletedConversations(ids => {
+                    if (!this.agentInsightSourceConversationIds) return;
+                    for (const id of ids) this.agentInsightSourceConversationIds.delete(id);
+                });
+            } catch (error) {
+                this.log("Agent insight history deletion subscription failed", { error });
+                return;
+            }
+        }
+        void manager.listConversations().then(conversations => {
+            if (this.unloading || this.chatHistoryManager !== manager) return;
+            this.agentInsightSourceConversationIds = new Set(conversations.map(conversation => conversation.id));
+        }).catch(() => undefined);
+    }
+
+    private isAgentInsightEvidenceSourceAvailable(conversationId: string): boolean | undefined {
+        // A retained conversation may have been truncated. The original message
+        // is verified on demand before it is displayed or quoted.
+        return this.agentInsightSourceConversationIds?.has(conversationId) === false ? false : undefined;
+    }
+
+    private isAgentInsightDependencyAllowed(dependency: InputDependency): boolean {
+        if (dependency.kind === "conversation" || dependency.kind === "user-text") return true;
+        if (this.unloading || this.settings.memoryEnabled !== true) return false;
+        switch (dependency.kind) {
+            case "vault":
+                if (dependency.via === "memory") return this.isMemoryProviderPathAllowed(dependency.path);
+                if (dependency.via === "pagelet") return this.isPageletProviderPathAllowed(dependency.path);
+                return this.isDataBoundaryAllowedPath(dependency.path);
+            case "personal":
+                return this.writingRecoveryPersonalSourceCurrent(dependency.source);
+            case "web":
+                return this.settings.webSearchEnabled === true;
+            default:
+                return false;
         }
     }
 
@@ -6973,6 +7261,7 @@ export class PluginManager extends Plugin {
                 : {}),
             label: projection.lifecycle === "forgotten_marker" ? "" : entry.record.summary,
             ...(entry.writingStyle && projection.lifecycle !== 'forgotten_marker' ? { writingStyle: cloneSerializable(entry.writingStyle) } : {}),
+            ...(entry.agentInsight ? { hasInsightSources: true } : {}),
             origin: profileLink
                 ? "user_profile"
                 : entry.effect === "collaboration_default"
@@ -6983,7 +7272,9 @@ export class PluginManager extends Plugin {
                 ? ""
                 : entry.effect === "collaboration_default"
                     ? this.t("plugin.settings.memoryControlCenter.deviceVaults")
-                    : this.memoryScopeLabel(entry.record.scope),
+                    : entry.agentInsight
+                        ? [entry.agentInsight.subject, entry.agentInsight.applicability].join(" · ")
+                        : this.memoryScopeLabel(entry.record.scope),
             effect: projection.effect,
             lifecycle: projection.lifecycle,
             provenance: entry.provenance.flatMap((provenance): MemoryControlCenterProvenance[] => {
@@ -7010,6 +7301,42 @@ export class PluginManager extends Plugin {
             updatedAt: entry.record.updatedAt,
             supportedActions,
         };
+    }
+
+    async readMemoryInsightSources(claimId: string, revisionId: string): Promise<MemoryInsightSourceMessage[]> {
+        const snapshot = this.getGovernedMemoryProjectionSnapshot();
+        const history = this.chatHistoryManager;
+        if (!snapshot || !history) return [];
+        const claim = snapshot.state.claims.find(item => item.id === claimId
+            && item.partition.kind === "vault" && item.partition.key === snapshot.vaultScopeKey);
+        if (!claim || claim.lifecycle === "forget_pending" || claim.activeRevisionId !== revisionId) return [];
+        const insight = snapshot.state.revisions.find(item => item.id === revisionId && item.claimId === claimId)?.agentInsight;
+        if (!insight) return [];
+
+        const messages: MemoryInsightSourceMessage[] = [];
+        for (const conversationId of new Set(insight.evidence.map(source => source.conversationId))) {
+            const current = history.captureSourceLifetime(conversationId);
+            const [conversation, turns] = await Promise.all([
+                history.findConversation(conversationId), history.getTurns(conversationId),
+            ]);
+            for (const source of insight.evidence.filter(item => item.conversationId === conversationId)) {
+                const { role, observedAt } = source;
+                const message: MemoryInsightSourceMessage = { role, observedAt };
+                if (conversation && current() && role !== "unclassified") {
+                    message.conversationTitle = conversation.title;
+                    const turn = turns.find(candidate => candidate[role].hostProvenance?.messageId === source.messageId)
+                        ?? turns.find(candidate => candidate.turnIndex === source.turnIndex && !candidate[role].hostProvenance);
+                    if (turn) {
+                        const identity = this.chatHistoryMessageIdentity(conversationId, turn, role, observedAt);
+                        if (identity?.messageId === source.messageId && identity.contentHash === source.contentHash) {
+                            message.text = turn[role].content;
+                        }
+                    }
+                }
+                messages.push(message);
+            }
+        }
+        return messages;
     }
 
     private getGovernedMemoryScopeAction(
@@ -7135,6 +7462,9 @@ export class PluginManager extends Plugin {
     }
 
     scheduleMemoryExtractionAfterChatTurn(conversationId: string, turnCount: number): void {
+        void this.commitStagedAgentInsightProposals(conversationId).catch(error => {
+            this.log("Failed to commit staged Agent insight proposals", { conversationId, error });
+        });
         this.memoryIntegration.scheduleExtractionAfterChatTurn(conversationId, turnCount);
     }
 
@@ -7607,6 +7937,796 @@ export class PluginManager extends Plugin {
         } finally {
             // Invalid snapshots never retain an observer; successful callers release after their write.
             if (!handedOff) lease.release();
+        }
+    }
+
+    private async searchChatConversations(input: ConversationHistorySearchRequest): Promise<ConversationHistorySearchResult> {
+        // Local conversation history is private-capable: a web-only request may
+        // not retrieve or inject it, while notes/combined requests may.
+        if (input.sourceScope === "web") {
+            return { kind: "conversation-search", available: false, reason: "private_sources_excluded" };
+        }
+        const manager = this.chatHistoryManager;
+        const unavailable = { kind: "conversation-search", available: false, reason: "history_unavailable" } as const;
+        const initialState = this.chatHistorySuppressionState();
+        if (!manager?.isAvailable() || this.unloading || this.settings.memoryEnabled !== true || !initialState) return unavailable;
+        const forgotten = this.forgottenChatEvidenceKeys(initialState);
+        try {
+            const since = input.since ? Date.parse(input.since) : undefined;
+            const until = input.until ? Date.parse(input.until.length === 10
+                ? input.until + "T23:59:59.999Z" : input.until) : undefined;
+            const query = input.query?.trim() ?? "";
+            const limit = input.limit ?? 5;
+            const recentMode = input.mode === "recent" && !query;
+            const conversations = (await manager.listConversations())
+                .filter(conversation => {
+                    if (conversation.id === input.currentConversationId) return false;
+                    const updated = Date.parse(conversation.updatedAt);
+                    if (!Number.isFinite(updated)) return false;
+                    if (since !== undefined || until !== undefined) {
+                        // A time clue may point at dated messages inside a
+                        // long-running conversation, so the retained span, not
+                        // only the latest conversation update, must overlap.
+                        const created = Date.parse(conversation.createdAt);
+                        const spanStart = Number.isFinite(created) ? created : updated;
+                        if (since !== undefined && (Number.isNaN(since) || updated < since)) return false;
+                        if (until !== undefined && (Number.isNaN(until) || spanStart > until)) return false;
+                    }
+                    return true;
+                })
+                .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt)
+                    || left.id.localeCompare(right.id));
+            const selectedConversations = input.conversationId
+                ? conversations.filter(conversation => conversation.id === input.conversationId)
+                : recentMode
+                    ? conversations.slice(0, CHAT_HISTORY_RECENT_CONVERSATION_LIMIT)
+                    // An explicit topic or date clue is an on-demand search. The
+                    // turn budget below still bounds the actual local scan.
+                    : conversations;
+            const scoreHistory = query ? createConversationHistoryScorer(query) : undefined;
+            const matches: Array<{ score: number; match: ConversationHistorySearchMatch }> = [];
+            let scannedTurns = 0;
+            let partial = false;
+            for (const conversation of selectedConversations) {
+                if (input.signal?.aborted) throw new DOMException("Aborted", "AbortError");
+                if (matches.length === limit && (!scoreHistory || matches[limit - 1].score === Infinity)) break;
+                if (scannedTurns >= CHAT_HISTORY_SCAN_TURN_LIMIT) { partial = true; break; }
+                const lease = manager.observeSourceLifetime(conversation.id);
+                try {
+                    const retainedTurns = await manager.getTurns(conversation.id);
+                    if (!lease.isCurrent()) { partial = true; continue; }
+                    const remaining = CHAT_HISTORY_SCAN_TURN_LIMIT - scannedTurns;
+                    if (retainedTurns.length > remaining) partial = true;
+                    const turns = retainedTurns.slice(-remaining).filter(turn => {
+                        if (!turn.recordedAt) return true;
+                        const time = Date.parse(turn.recordedAt);
+                        return (since === undefined || time >= since) && (until === undefined || time <= until);
+                    });
+                    scannedTurns += Math.min(retainedTurns.length, remaining);
+                    const projected = await this.projectConversationHistoryTurns(
+                        conversation.id, turns, conversation.updatedAt, input, retainedTurns, forgotten);
+                    if (!lease.isCurrent()) { partial = true; continue; }
+                    const candidates = recentMode
+                        ? this.recentConversationHistoryCandidates(projected)
+                        : scoreHistory ? projected : [...projected].reverse();
+                    for (const candidate of candidates) {
+                        const score = scoreHistory?.(candidate.content) ?? 1;
+                        if (!score || (matches.length === limit && score <= matches[limit - 1].score)) continue;
+                        const neighbors = (input.includeNeighbors ?? true)
+                            ? this.conversationHistoryNeighbors(projected, candidate.turnIndex, candidate.messageId)
+                            : [];
+                        const match: ConversationHistorySearchMatch = {
+                            conversationId: conversation.id,
+                            // Conversation titles are copied from the opening user message.
+                            // Only show one attested by a snippet actually admitted for this response.
+                            ...([candidate, ...neighbors].some(message => message.turnIndex === 0
+                                && message.role === "user" && message.content.startsWith(conversation.title))
+                                ? { title: conversation.title } : {}),
+                            updatedAt: conversation.updatedAt,
+                            sourceScope: conversation.sourceSelection?.scope ?? "combined",
+                            turnIndex: candidate.turnIndex,
+                            message: this.conversationHistorySearchMessage(candidate, "match", query.toLowerCase()),
+                            neighbors: neighbors.map(neighbor =>
+                                this.conversationHistorySearchMessage(neighbor, "neighbor", "")),
+                        };
+                        matches.push({ score, match });
+                        matches.sort((left, right) => right.score - left.score);
+                        if (matches.length > limit) matches.pop();
+                    }
+                } finally {
+                    lease.release();
+                }
+            }
+            // A Forget or an unavailable governance cache can invalidate an earlier batch while another is read.
+            const currentState = this.chatHistorySuppressionState();
+            if (!currentState || (currentState !== initialState
+                && [...this.forgottenChatEvidenceKeys(currentState)].some(key => !forgotten.has(key)))) return unavailable;
+            if (matches.length) this.surfaceChatInsightNotice();
+            return {
+                kind: "conversation-search",
+                mode: input.mode ?? "topic",
+                ...(input.query ? { query: input.query } : {}),
+                matches: matches.map(entry => entry.match),
+                coverage: partial
+                    ? { state: "partial", explanation: "Bounded local scan did not cover all retained conversations." }
+                    : { state: "complete" },
+            };
+        } catch (error) {
+            if (error instanceof DOMException && error.name === "AbortError") throw error;
+            this.log("Chat history search failed", { error });
+            return { kind: "conversation-search", available: false, reason: "history_unavailable" };
+        }
+    }
+
+    private async projectConversationHistoryTurns(
+        conversationId: string,
+        turns: readonly PersistedTurn[],
+        observedAt: string,
+        input: ConversationHistorySearchRequest,
+        retainedTurns: readonly PersistedTurn[],
+        forgotten: ReadonlySet<string>,
+    ): Promise<ConversationHistoryCandidate[]> {
+        const candidates: ConversationHistoryCandidate[] = [];
+        const userKeys = forgotten.size ? this.chatUserEvidenceKeys(conversationId, retainedTurns) : undefined;
+        for (const turn of turns) {
+            for (const role of ["user", "assistant"] as const) {
+                const message = role === "user" ? turn.user : turn.assistant;
+                if (typeof message.content !== "string" || !message.content.trim()) continue;
+                const identity = this.chatHistoryMessageIdentity(conversationId, turn, role, turn.recordedAt ?? observedAt);
+                if (forgotten.has(agentInsightEvidenceSetFingerprint([{ ...identity, conversationId }]))) continue;
+                const originalLineage = cloneInputLineage(message.inputLineage);
+                if (role === "assistant" && userKeys
+                    && this.chatAnswerUserEvidenceKeys(originalLineage, userKeys).some(key => forgotten.has(key))) continue;
+                // Only literal user text predating lineage receipts can stand on its own.
+                if (originalLineage) {
+                    if (originalLineage.completeness !== "complete" || !await input.allowsLineage(originalLineage)) continue;
+                } else {
+                    if (role !== "user" || message.inputLineage !== undefined || message.pageletAttachment
+                        || message.images?.length || message.writingAction || message.writingVersionId) continue;
+                    const kind = message.hostProvenance?.kind
+                        ?? classifyChatUserProvenanceKind(message.content, { hasImages: false, writingContext: false });
+                    if (kind !== "ordinary_user_statement") continue;
+                }
+                const originalDependencies = originalLineage?.dependencies ?? [];
+                candidates.push({
+                    ...identity,
+                    ...(!turn.recordedAt ? { dateBasis: "conversation_update" as const } : {}),
+                    content: message.content,
+                    dependencies: originalDependencies,
+                    sourceRefs: this.conversationHistorySourceRefs(originalDependencies),
+                });
+            }
+        }
+        return candidates;
+    }
+
+    private recentConversationHistoryCandidates(
+        projected: readonly ConversationHistoryCandidate[],
+    ): ConversationHistoryCandidate[] {
+        // Vague continuation needs distinct recent conversations and their
+        // recent authorized material, not the oldest turns of one newest chat.
+        for (let index = projected.length - 1; index >= 0; index -= 1) {
+            if (projected[index].role === "user") return [projected[index]];
+        }
+        return [];
+    }
+
+    private conversationHistoryNeighbors(
+        projected: readonly ConversationHistoryCandidate[],
+        turnIndex: number,
+        excludeMessageId: string,
+    ): ConversationHistoryCandidate[] {
+        const neighbors: ConversationHistoryCandidate[] = [];
+        for (const candidate of projected) {
+            if (Math.abs(candidate.turnIndex - turnIndex) > 1) continue;
+            if (candidate.messageId === excludeMessageId) continue;
+            neighbors.push(candidate);
+            if (neighbors.length >= 4) return neighbors;
+        }
+        return neighbors;
+    }
+
+    private conversationHistorySearchMessage(
+        candidate: ConversationHistoryCandidate,
+        relation: "match" | "neighbor",
+        query: string,
+    ): ConversationHistorySearchMessage {
+        return {
+            messageId: candidate.messageId,
+            role: candidate.role,
+            contentHash: candidate.contentHash,
+            turnIndex: candidate.turnIndex,
+            observedAt: candidate.observedAt,
+            ...(candidate.dateBasis ? { dateBasis: candidate.dateBasis } : {}),
+            hostKind: candidate.hostKind,
+            snippet: this.conversationSnippet(candidate.content, query),
+            relation,
+            ...(candidate.sourceRefs.length ? { sourceRefs: candidate.sourceRefs } : {}),
+            ...(candidate.dependencies.length ? { sourceDependencies: candidate.dependencies } : {}),
+        };
+    }
+
+    private conversationHistorySourceRefs(dependencies: readonly InputDependency[]): string[] {
+        const refs = new Set<string>();
+        for (const dependency of dependencies) {
+            if (dependency.kind === "vault") refs.add(`${dependency.via}:${dependency.path}`);
+            else if (dependency.kind === "web") refs.add(`web:${dependency.providerId}`);
+        }
+        return [...refs].slice(0, CHAT_HISTORY_SOURCE_REF_LIMIT);
+    }
+
+    private chatHistorySuppressionState(): DeviceMemoryGovernanceStateV1 | null {
+        const state = this.currentDeviceMemoryGovernanceState;
+        if (!state || state.commitSequence < this.deviceMemoryCacheRefreshTargetSequence
+            || this.getMemoryGovernanceUiMode() === "unavailable") return null;
+        return state;
+    }
+
+    private forgottenChatEvidenceKeys(state: DeviceMemoryGovernanceStateV1): Set<string> {
+        return new Set(state.suppressionMarkers
+            .filter(marker => marker.partition.kind === "vault" && marker.partition.key === this.memoryGovernanceOpaqueVaultKey
+                && marker.reason === "forgotten" && marker.ruleFingerprint === AGENT_INSIGHT_REVISION_RULE)
+            .map(marker => marker.sourceFingerprintId));
+    }
+
+    private chatUserEvidenceKeys(conversationId: string, turns: readonly PersistedTurn[]): Map<string, string> {
+        const keys = new Map<string, string>();
+        for (const turn of turns) {
+            const user = this.chatHistoryMessageIdentity(conversationId, turn, "user", "");
+            keys.set(user.messageId, agentInsightEvidenceSetFingerprint([{ ...user, conversationId }]));
+        }
+        return keys;
+    }
+
+    private chatAnswerUserEvidenceKeys(lineage: InputLineage | undefined, userKeys: ReadonlyMap<string, string>): string[] {
+        const keys: string[] = [];
+        for (const source of lineage?.dependencies ?? []) {
+            if (source.kind !== "user-text") continue;
+            const key = userKeys.get(source.messageId);
+            if (key) keys.push(key);
+        }
+        return keys;
+    }
+
+    private async captureConversationSources(conversationId: string): Promise<ConversationSourceProof | undefined> {
+        const manager = this.chatHistoryManager;
+        if (!manager?.isAvailable() || this.unloading || !this.settings.memoryEnabled || !this.chatHistorySuppressionState()) return undefined;
+        const valid = manager.captureSourceLifetime(conversationId);
+        const turns = await manager.getTurns(conversationId);
+        const userKeys = this.chatUserEvidenceKeys(conversationId, turns);
+        const identities = new Map<string, string[]>();
+        for (const userKey of userKeys.values()) identities.set(userKey, []);
+        for (const turn of turns) {
+            const answer = this.chatHistoryMessageIdentity(conversationId, turn, "assistant", "");
+            const key = agentInsightEvidenceSetFingerprint([{ ...answer, conversationId }]);
+            identities.set(key, this.chatAnswerUserEvidenceKeys(turn.assistant.inputLineage, userKeys));
+        }
+        const isCurrent = () => manager === this.chatHistoryManager && valid()
+            && !this.unloading && this.settings.memoryEnabled === true && this.chatHistorySuppressionState() !== null;
+        if (!isCurrent()) return undefined;
+        return { isCurrent, includes: source => {
+            const key = agentInsightEvidenceSetFingerprint([source]);
+            const parents = identities.get(key);
+            if (!parents) return false;
+            const currentState = this.chatHistorySuppressionState();
+            if (!currentState) return false;
+            const forgotten = this.forgottenChatEvidenceKeys(currentState);
+            return !forgotten.has(key) && !parents.some(parent => forgotten.has(parent));
+        } };
+    }
+
+    private chatHistoryMessageIdentity(
+        conversationId: string,
+        turn: { turnIndex: number; user: { content: string; hostProvenance?: ChatHostProvenance }; assistant: { content: string; hostProvenance?: ChatHostProvenance } },
+        role: "user" | "assistant",
+        observedAt: string,
+    ): { messageId: string; role: "user" | "assistant"; contentHash: string; turnIndex: number; observedAt: string; hostKind: string } {
+        const message = role === "user" ? turn.user : turn.assistant;
+        const provenance = message.hostProvenance;
+        if (provenance) {
+            return {
+                messageId: provenance.messageId,
+                role,
+                contentHash: stableHash(message.content),
+                turnIndex: turn.turnIndex,
+                observedAt,
+                hostKind: provenance.kind,
+            };
+        }
+        return {
+            messageId: `legacy-${stableHash(`${conversationId}\u0000${turn.turnIndex}\u0000${role}`)}`,
+            role,
+            contentHash: stableHash(message.content),
+            turnIndex: turn.turnIndex,
+            observedAt,
+            hostKind: "unclassified",
+        };
+    }
+
+    private conversationSnippet(content: string, query: string): string {
+        const normalized = content.replace(/\s+/g, " ").trim();
+        const index = query ? normalized.toLowerCase().indexOf(query) : 0;
+        const start = Math.max(0, index - 80);
+        const end = Math.min(normalized.length, start + 240);
+        return normalized.slice(start, end).trim();
+    }
+
+
+    private async stageAgentInsightProposal(
+        proposal: AgentInsightToolInput,
+        binding: MemoryActionHostBinding,
+        toolCallId: string,
+        inputLineage: InputLineage | undefined,
+    ): Promise<AgentInsightToolResult> {
+        const failed = (reason: string): AgentInsightToolResult => ({
+            kind: "agent-insight-action", action: proposal.action, status: "failed", reason,
+        });
+        if (this.unloading || !binding.isCurrent()) return failed("action_request_not_current");
+        if (!inputLineage || inputLineage.completeness !== "complete") return failed("input_lineage_unknown");
+        if (proposal.action === "propose") {
+            if (this.settings.memoryEnabled !== true) return failed("memory_disabled");
+            if (!this.canRunMemoryExtractionRuntime()) return failed("automatic_learning_paused");
+            if (!proposal.assessment || proposal.assessment === "unknown") return failed("insight_sensitivity_unknown");
+        }
+        if (proposal.assessment === "prohibited") return failed("policy_prohibited");
+        const sensitivity = proposal.assessment === "low" || proposal.assessment === "medium" || proposal.assessment === "high"
+            ? proposal.assessment : undefined;
+        const manager = this.chatHistoryManager;
+        const repository = this.deviceMemoryGovernanceRepository;
+        const coordinator = this.memoryAdmissionCoordinator;
+        const vaultKey = this.memoryGovernanceOpaqueVaultKey;
+        if (!manager || !repository || !coordinator || !vaultKey
+            || this.memoryGovernanceBootstrapState !== "ready") {
+            return failed("governance_unavailable");
+        }
+        const evidence: AgentInsightEvidenceIdentity[] = [];
+        // Keep the complete ancestry that actually entered the model call which
+        // produced this proposal. Non-cited history and neighbor dependencies stay
+        // bound so Memory can enforce the same source boundary later.
+        const dependencies = new Map<string, InputDependency>();
+        const targetRevision = proposal.targetClaimId
+            ? (await repository.initialize()).revisions.find(revision =>
+                revision.claimId === proposal.targetClaimId && revision.id === proposal.expectedRevisionId)?.agentInsight
+            : undefined;
+        if (proposal.targetClaimId && !targetRevision) return failed("insight_target_unavailable");
+        // Replacing an insight retires its old revision. Transfer that revision's actual
+        // source restrictions instead of making its successor depend on a retired id.
+        for (const dependency of targetRevision?.dependencies ?? []) {
+            dependencies.set(JSON.stringify(dependency), dependency);
+        }
+        for (const dependency of inputLineage.dependencies) {
+            if (targetRevision && dependency.kind === "personal") {
+                const revisions = dependency.source.revisions.filter(source =>
+                    source.claimId !== proposal.targetClaimId || source.revisionId !== proposal.expectedRevisionId);
+                if (revisions.length) {
+                    const retained: InputDependency = { ...dependency, source: { ...dependency.source, revisions } };
+                    dependencies.set(JSON.stringify(retained), retained);
+                }
+            } else {
+                dependencies.set(JSON.stringify(dependency), dependency);
+            }
+        }
+        for (const dependency of dependencies.values()) {
+            if (!this.isAgentInsightDependencyAllowed(dependency)) {
+                return failed(dependency.kind === "run-notes-observation"
+                    ? "notes_observation_limited_to_current_run" : "insight_source_unavailable");
+            }
+        }
+        const conversationDependencies = inputLineage.dependencies.filter((
+            dependency
+        ): dependency is Extract<InputDependency, { kind: "conversation" }> =>
+            dependency.kind === "conversation");
+        for (const cited of proposal.evidence) {
+            const isCurrentUserSelector = cited.current === true
+                || (cited.conversationId === "current" && cited.messageId === "current-user");
+            const isCurrentPrompt = cited.conversationId === binding.conversationId
+                && cited.messageId === binding.userMessageId;
+            if (isCurrentUserSelector || isCurrentPrompt) {
+                // The fresh user message is host-bound but not persisted yet.
+                // Verify its text now and bind the real conversation/turn/message
+                // identity at the finalization boundary below.
+                const contentHash = stableHash(binding.userPrompt);
+                if (contentHash !== binding.userPromptHash) return failed("current_user_text_changed");
+                if (cited.quote && !binding.userPrompt.includes(cited.quote)) {
+                    return failed("evidence_quote_invalid");
+                }
+                evidence.push({
+                    conversationId: binding.conversationId ?? "current",
+                    messageId: binding.userMessageId,
+                    role: "user",
+                    contentHash,
+                    turnIndex: -1,
+                    observedAt: new Date().toISOString(),
+                    hostKind: "unclassified",
+                });
+                const conversationDependency: InputDependency = {
+                    kind: "conversation",
+                    conversationId: binding.conversationId ?? "current",
+                    messageId: binding.userMessageId,
+                    contentHash,
+                    role: "user",
+                };
+                dependencies.set(JSON.stringify(conversationDependency), conversationDependency);
+                continue;
+            }
+            const isCurrentConversationHistory = cited.conversationId === binding.conversationId
+                && inputLineage.dependencies.some(dependency => dependency.kind === "user-text"
+                    && dependency.messageId === cited.messageId);
+            const authorized = isCurrentPrompt || isCurrentConversationHistory
+                || conversationDependencies.some(dependency =>
+                dependency.conversationId === cited.conversationId && dependency.messageId === cited.messageId);
+            if (!authorized) return failed("evidence_not_authorized");
+            const verified = await this.readChatHistoryEvidenceIdentity(manager, cited.conversationId, cited.messageId);
+            if (!verified) return failed("evidence_unavailable");
+            const { role, message, contentHash } = verified;
+            if (cited.quote && !message.content.includes(cited.quote)) return failed("evidence_quote_invalid");
+            if (!isCurrentConversationHistory && !conversationDependencies.some(dependency =>
+                dependency.conversationId === cited.conversationId && dependency.messageId === cited.messageId
+                && dependency.role === role && dependency.contentHash === contentHash)) return failed("evidence_changed");
+            evidence.push({
+                conversationId: cited.conversationId,
+                messageId: cited.messageId,
+                role,
+                contentHash,
+                turnIndex: verified.turnIndex,
+                observedAt: verified.observedAt,
+                hostKind: message.hostProvenance?.kind ?? "unclassified",
+            });
+            const dependency: InputDependency = {
+                kind: "conversation",
+                conversationId: cited.conversationId,
+                messageId: cited.messageId,
+                contentHash,
+                role,
+            };
+            dependencies.set(JSON.stringify(dependency), dependency);
+        }
+        if (evidence.every(entry => entry.role !== "user")) return failed("assistant_evidence_not_independent");
+        const sourceRevisions: NonNullable<AgentInsightRevision["sourceRevisions"]> = [];
+        for (const dependency of [...dependencies.values()]) {
+            if (dependency.kind !== "vault") continue;
+            const allowed = dependency.via === "memory"
+                ? this.isMemoryProviderPathAllowed(dependency.path)
+                : this.isDataBoundaryAllowedPath(dependency.path);
+            const file = this.app.vault.getAbstractFileByPath(dependency.path);
+            if (!allowed || !(file instanceof TFile)) return failed("source_unavailable");
+            const content = await this.app.vault.cachedRead(file);
+            sourceRevisions.push({
+                kind: "vault",
+                path: dependency.path,
+                mtime: file.stat.mtime,
+                size: file.stat.size,
+                contentHash: await computeContentHash(content),
+            });
+        }
+        const now = new Date().toISOString();
+        const insight: AgentInsightRevision = {
+            version: 1,
+            subject: proposal.subject,
+            conclusion: proposal.conclusion,
+            applicability: proposal.applicability,
+            evidence,
+            dependencies: [...dependencies.values()],
+            ...(sourceRevisions.length ? { sourceRevisions } : {}),
+            runId: binding.runId,
+            callId: toolCallId,
+            proposedAt: now,
+            authorityOrigin: proposal.action === "revise" ? "user_correction" : "pa_inference",
+            ...(proposal.action === "revise" ? {
+                correction: {
+                    origin: "chat_user_message",
+                    observedAt: now,
+                    runId: binding.runId,
+                    userMessageId: binding.userMessageId,
+                    userPromptHash: binding.userPromptHash,
+                },
+            } : {}),
+        };
+        const summary = agentInsightSummary(insight);
+        if (proposal.action === "propose") {
+            // Same evidence already forgotten, rejected, or corrected through the
+            // real governance flows: a new invocation must not revive it.
+            const fingerprint = agentInsightSourceFingerprint(insight);
+            const currentState = await repository.initialize();
+            if (currentState.suppressionMarkers.some(marker => marker.partition.kind === "vault"
+                && marker.partition.key === vaultKey
+                && marker.sourceFingerprintId === fingerprint
+                && marker.ruleFingerprint === AGENT_INSIGHT_REVISION_RULE)) {
+                return failed("evidence_suppressed");
+            }
+        }
+        const proposalId = `agent-insight-${stableHash(JSON.stringify([
+            binding.runId, toolCallId, summary,
+        ])).slice(0, 32)}`;
+        if (this.stagedAgentInsightProposals.has(proposalId)) {
+            return { kind: "agent-insight-action", action: proposal.action, status: "staged", proposalId };
+        }
+        this.stagedAgentInsightProposals.set(proposalId, {
+            proposalId,
+            action: proposal.action,
+            insight,
+            summary,
+            runId: binding.runId,
+            callId: toolCallId,
+            conversationId: binding.conversationId,
+            userMessageId: binding.userMessageId,
+            userPromptHash: binding.userPromptHash,
+            dependencies: insight.dependencies,
+            ...(proposal.targetClaimId ? { targetClaimId: proposal.targetClaimId } : {}),
+            ...(proposal.expectedRevisionId ? { expectedRevisionId: proposal.expectedRevisionId } : {}),
+            sensitivity,
+            conflict: proposal.conflict ?? "unknown",
+        });
+        this.surfaceChatInsightNotice();
+        return { kind: "agent-insight-action", action: proposal.action, status: "staged", proposalId };
+    }
+
+    private async readChatHistoryEvidenceIdentity(
+        manager: ChatHistoryManager,
+        conversationId: string,
+        messageId: string,
+    ): Promise<{ role: "user" | "assistant"; message: { content: string; hostProvenance?: ChatHostProvenance };
+        contentHash: string; turnIndex: number; observedAt: string } | null> {
+        const conversation = await manager.findConversation(conversationId);
+        if (!conversation || conversation.sourceSelection?.scope === "web") return null;
+        const turns = await manager.getTurns(conversationId);
+        for (const turn of turns) {
+            for (const role of ["user", "assistant"] as const) {
+                const identity = this.chatHistoryMessageIdentity(conversationId, turn, role, conversation.updatedAt);
+                if (identity?.messageId === messageId) {
+                    return { ...identity, role, message: turn[role] };
+                }
+            }
+        }
+        return null;
+    }
+
+    private async commitStagedAgentInsightProposals(conversationId: string): Promise<void> {
+        const proposals = [...this.stagedAgentInsightProposals.values()].filter(proposal => (
+            !proposal.committed && (proposal.conversationId === conversationId || !proposal.conversationId)
+        ));
+        if (proposals.length === 0) return;
+        const manager = this.chatHistoryManager;
+        const coordinator = this.memoryAdmissionCoordinator;
+        const governance = this.memoryGovernanceCoordinator;
+        const vaultKey = this.memoryGovernanceOpaqueVaultKey;
+        if (!manager || !coordinator || !governance || !vaultKey
+            || this.memoryGovernanceBootstrapState !== "ready") return;
+        const turns = await manager.getTurns(conversationId);
+        for (const proposal of proposals) {
+            const boundTurn = turns.find(turn => (
+                turn.user.hostProvenance?.messageId === proposal.userMessageId
+                && (turn.assistant.agentExecution?.runId === proposal.runId
+                    || turn.assistant.actionStateBinding?.runId === proposal.runId)
+            ));
+            if (!boundTurn || !boundTurn.assistant.content.trim()) continue;
+            const execution = boundTurn.assistant.agentExecution;
+            if (execution && execution.state !== "completed") {
+                if (execution.state !== "running") this.stagedAgentInsightProposals.delete(proposal.proposalId);
+                continue;
+            }
+            const conversation = await manager.findConversation(conversationId);
+            const reboundInsight = this.rebindCurrentUserAgentInsightEvidence(
+                proposal,
+                boundTurn,
+                conversationId,
+                conversation?.updatedAt,
+            );
+            if (!reboundInsight) {
+                this.stagedAgentInsightProposals.delete(proposal.proposalId);
+                this.log("Agent insight current evidence did not match the persisted turn", {
+                    proposalId: proposal.proposalId,
+                });
+                continue;
+            }
+            proposal.insight = reboundInsight;
+            const validation = await this.validateStagedAgentInsightSources(
+                proposal.insight,
+                proposal.action === "propose",
+            );
+            if (!validation) {
+                this.stagedAgentInsightProposals.delete(proposal.proposalId);
+                this.log("Agent insight source became unavailable before commit", {
+                    proposalId: proposal.proposalId,
+                });
+                continue;
+            }
+            try {
+                let result: Awaited<ReturnType<MemoryAdmissionCoordinator["admit"]>> | undefined;
+                if (proposal.action === "propose") {
+                    if (!proposal.sensitivity) continue;
+                    result = await coordinator.admit({
+                        policy: {
+                            origin: "memory_candidate",
+                            memoryType: "project_context",
+                            authority: "pa_inference",
+                            persistenceIntent: "durable",
+                            effect: this.settings.memoryEnabled === true ? "future_answers" : "stored_not_in_use",
+                            provenanceValidity: "valid",
+                            sourceBacking: "source_backed",
+                            sensitivity: proposal.sensitivity,
+                            scope: "current_vault",
+                            conflict: proposal.conflict,
+                            durableTaskConstraint: "absent",
+                            dataBoundary: "allowed",
+                            writeAuthority: "none",
+                            networkAuthority: "none",
+                            externalActionAuthority: "none",
+                            policyCompliance: "allowed",
+                            ephemeralContextEligibility: "ineligible",
+                        },
+                        summary: proposal.summary,
+                        memoryType: "project_context",
+                        sensitivity: proposal.sensitivity,
+                        authority: "pa_inference",
+                        effect: this.settings.memoryEnabled === true ? "future_answers" : "stored_not_in_use",
+                        applicability: { kind: "custom", label: proposal.insight.applicability },
+                        provenance: proposal.insight.evidence.map(entry => ({
+                            kind: "conversation" as const,
+                            conversationIds: [entry.conversationId],
+                            observedAt: entry.observedAt,
+                        })),
+                        sourceFingerprintId: agentInsightSourceFingerprint(proposal.insight),
+                        ruleFingerprint: AGENT_INSIGHT_REVISION_RULE,
+                        admissionKey: agentInsightAdmissionKey(proposal.insight, proposal.summary),
+                        agentInsight: proposal.insight,
+                        ...(proposal.targetClaimId && proposal.expectedRevisionId ? {
+                            insightTarget: { claimId: proposal.targetClaimId, revisionId: proposal.expectedRevisionId },
+                        } : {}),
+                        queueInput: {
+                            type: "memory_candidate",
+                            title: "Agent insight",
+                            claim: proposal.summary,
+                            scope: { kind: "custom", label: proposal.insight.applicability },
+                            sourceRefs: [],
+                            originSurface: "chat",
+                            admissionReason: "memory_confirmation_required",
+                            dataBoundarySnapshotId: this.getMemoryDataBoundaryFingerprint(),
+                            metadata: { agentInsightProposalId: proposal.proposalId },
+                        },
+                    }, validation);
+                } else {
+                    const corrected = await governance.correct({
+                        claimId: proposal.targetClaimId!,
+                        summary: proposal.summary,
+                        scopeAllowed: true,
+                        dataBoundaryAllowed: true,
+                        expectedRevisionId: proposal.expectedRevisionId,
+                        agentInsight: proposal.insight,
+                        action: {
+                            actionIdentity: `agent-insight-action-${stableHash(JSON.stringify([
+                                proposal.runId, proposal.callId,
+                            ])).slice(0, 32)}`,
+                            actionFingerprint: stableHash(proposal.summary),
+                        },
+                        isCurrent: validation.isCurrent,
+                        signal: validation.signal,
+                    });
+                    if (!corrected.ok) {
+                        this.log("Agent insight correction failed", {
+                            proposalId: proposal.proposalId,
+                            reason: corrected.reason,
+                        });
+                    }
+                }
+                if (proposal.action === "propose" && result && !result.ok) {
+                    this.log("Agent insight admission failed", {
+                        proposalId: proposal.proposalId,
+                        reason: result.reason,
+                    });
+                }
+            } catch (error) {
+                this.log("Agent insight commit threw", { proposalId: proposal.proposalId, error });
+            } finally {
+                validation.release();
+                this.stagedAgentInsightProposals.delete(proposal.proposalId);
+            }
+        }
+        this.scheduleAgentInsightSourceConversationRefresh();
+        await this.refreshGovernedMemoryActionState().catch(() => undefined);
+        await this.notifySettingsChanged().catch(() => undefined);
+    }
+
+    /**
+     * The current user message is staged from the host-bound prompt identity.
+     * At the durable commit boundary, rebind its locator and provenance to the
+     * actually persisted conversation, turn, and message; verify the text hash.
+     */
+    private rebindCurrentUserAgentInsightEvidence(
+        proposal: StagedAgentInsightProposal,
+        boundTurn: {
+            turnIndex: number;
+            user: { content: string; hostProvenance?: ChatHostProvenance };
+        },
+        conversationId: string,
+        observedAt: string | undefined,
+    ): AgentInsightRevision | null {
+        const insight = proposal.insight;
+        const isCurrentUserEvidence = (entry: AgentInsightEvidenceIdentity) => entry.turnIndex === -1
+            && entry.conversationId === (proposal.conversationId ?? "current")
+            && entry.messageId === proposal.userMessageId;
+        if (!insight.evidence.some(isCurrentUserEvidence)) return insight;
+        const evidence: AgentInsightEvidenceIdentity[] = [];
+        for (const entry of insight.evidence) {
+            if (!isCurrentUserEvidence(entry)) {
+                evidence.push(entry);
+                continue;
+            }
+            if (entry.role !== "user"
+                || boundTurn.user.hostProvenance?.messageId !== entry.messageId
+                || stableHash(boundTurn.user.content) !== entry.contentHash) return null;
+            evidence.push({
+                ...entry,
+                conversationId,
+                turnIndex: boundTurn.turnIndex,
+                observedAt: observedAt ?? entry.observedAt,
+                hostKind: boundTurn.user.hostProvenance?.kind ?? "unclassified",
+            });
+        }
+        const dependencies = insight.dependencies.map(dependency =>
+            dependency.kind === "conversation" && dependency.messageId === proposal.userMessageId
+                && dependency.conversationId === (proposal.conversationId ?? "current")
+                ? { ...dependency, conversationId } : dependency);
+        return { ...insight, evidence, dependencies };
+    }
+
+    private async validateStagedAgentInsightSources(
+        insight: AgentInsightRevision,
+        requireAutomaticLearning: boolean,
+    ): Promise<{ isCurrent: () => boolean; signal: AbortSignal; release: () => void } | null> {
+        const manager = this.chatHistoryManager;
+        const repository = this.deviceMemoryGovernanceRepository;
+        const vaultKey = this.memoryGovernanceOpaqueVaultKey;
+        if (!manager || !repository || !vaultKey) return null;
+        const conversationIds = [...new Set(insight.evidence.map(entry => entry.conversationId))];
+        const leases = conversationIds.map(conversationId => manager.observeSourceLifetime(conversationId));
+        const controller = new AbortController();
+        const revoke = () => controller.abort();
+        for (const lease of leases) lease.signal.addEventListener("abort", revoke, { once: true });
+        const release = () => {
+            for (const lease of leases) {
+                lease.signal.removeEventListener("abort", revoke);
+                lease.release();
+            }
+        };
+        const isCurrent = () => !this.unloading
+            && (!requireAutomaticLearning || (this.settings.memoryEnabled === true && this.canRunMemoryExtractionRuntime()))
+            && this.chatHistoryManager === manager
+            && this.deviceMemoryGovernanceRepository === repository
+            && this.memoryGovernanceOpaqueVaultKey === vaultKey
+            && agentInsightDependencyAllowed(insight, dependency => this.isAgentInsightDependencyAllowed(dependency))
+            && (insight.sourceRevisions ?? []).every(source => {
+                const file = this.app.vault.getAbstractFileByPath(source.path);
+                return file instanceof TFile && file.stat.mtime === source.mtime && file.stat.size === source.size;
+            })
+            && leases.every(lease => lease.isCurrent());
+        let handedOff = false;
+        try {
+            if (!isCurrent()) return null;
+            for (const sourceRevision of insight.sourceRevisions ?? []) {
+                const file = this.app.vault.getAbstractFileByPath(sourceRevision.path);
+                if (!(file instanceof TFile)
+                    || file.stat.mtime !== sourceRevision.mtime
+                    || file.stat.size !== sourceRevision.size
+                    || await computeContentHash(await this.app.vault.cachedRead(file)) !== sourceRevision.contentHash) {
+                    return null;
+                }
+            }
+            for (const entry of insight.evidence) {
+                const turns = await manager.getTurns(entry.conversationId);
+                const turn = turns.find(candidate => candidate.turnIndex === entry.turnIndex);
+                if (!turn || entry.role === "unclassified") return null;
+                const identity = this.chatHistoryMessageIdentity(entry.conversationId, turn, entry.role, entry.observedAt);
+                if (identity?.messageId !== entry.messageId || identity.contentHash !== entry.contentHash) return null;
+            }
+            if (!isCurrent()) return null;
+            handedOff = true;
+            return { isCurrent, signal: controller.signal, release };
+        } catch {
+            // A retained message or file may disappear while its contents are being read.
+            return null;
+        } finally {
+            if (!handedOff) release();
         }
     }
 
@@ -8265,18 +9385,26 @@ export class PluginManager extends Plugin {
         });
     }
 
+    private surfaceChatInsightNotice(): void {
+        if (this.chatInsightNoticeChecked) return;
+        this.chatInsightNoticeChecked = true;
+        if (readMemoryNoticeFlag(CHAT_INSIGHT_NOTICE_KEY)) return;
+        new Notice(this.t("plugin.memory.chatInsightNotice"), 12000);
+        writeMemoryNoticeFlag(CHAT_INSIGHT_NOTICE_KEY);
+    }
+
     private surfaceVaultInsightsInjectionNotice(): void {
         if (this.vaultInsightsInjectionNoticeSurfacedThisBoot) return;
         if (!this.hasConfirmedMemoryExtractionConsent()) return;
         if (!this.settings.memoryExtractionIncludeVaultInsights) return;
-        if (readVaultInsightsInjectionNoticeFlag()) return;
+        if (readMemoryNoticeFlag(VAULT_INSIGHTS_INJECTION_NOTICE_KEY)) return;
         this.vaultInsightsInjectionNoticeSurfacedThisBoot = true;
         try {
             new Notice(this.t("plugin.memoryExtraction.vaultInsightsInjection.onboardingNotice"), 10000);
         } catch (error) {
             this.log("Failed to fire vault insights injection Notice", error);
         }
-        writeVaultInsightsInjectionNoticeFlag();
+        writeMemoryNoticeFlag(VAULT_INSIGHTS_INJECTION_NOTICE_KEY);
     }
 
     getVSSFiles() {

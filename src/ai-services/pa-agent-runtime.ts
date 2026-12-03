@@ -177,9 +177,12 @@ import {
     MemoryEvidenceRegistry,
 } from "./pa-agent-host-tools";
 import { createMemoryManagementTools } from "./memory-management-tools";
+import { createConversationHistorySearchTool } from "./conversation-history-tool";
+import { createAgentInsightTool } from "./agent-insight-tool";
 import { createInsightReadTools } from "./insight-read-tools";
 import { createInsightActionTool } from "./insight-action-tool";
 import { createMemoryActionTool } from "./memory-action-tools";
+import { parseMemoryManagementEvidence } from "./memory-management-evidence";
 import { createExecuteCodeTool, EXECUTE_CODE_TIMEOUT_MS, EXECUTE_CODE_TOOL_NAME } from "./independent-computation/capability";
 import {
     createExecuteObsidianCodeTool,
@@ -414,6 +417,8 @@ const SOURCE_FREE_VAULT_FAILURE_LABELS: ReadonlyMap<string, string> = new Map([
 ]);
 const APPROVED_FIRST_TURN_READ_TOOL_NAMES = [
     "search_memory",
+    "search_conversations",
+    "manage_agent_insight",
     "get_memory_status",
     "query_memories",
     "get_memory_usage",
@@ -427,7 +432,7 @@ const APPROVED_FIRST_TURN_READ_TOOL_NAMES = [
 ] as const;
 const NOTE_SOURCE_TOOL_NAMES = [
     'search_memory', 'get_memory_status', 'query_memories', 'get_memory_usage',
-    'manage_memory', 'get_vault_insights', 'query_saved_insights', 'manage_saved_insight',
+    'search_conversations', 'manage_memory', 'manage_agent_insight', 'get_vault_insights', 'query_saved_insights', 'manage_saved_insight',
     'get_current_note_context', 'query_notes', 'read_note', ...BASE_VAULT_READ_TOOL_NAMES,
 ] as const;
 
@@ -1415,6 +1420,8 @@ export class PaAgentRuntime {
             createReadCanvasSummaryTool(),
             createSearchVaultSnippetsTool(),
             createListVaultTagsTool(),
+            ...(this.host.conversationHistory ? [createConversationHistorySearchTool()] : []),
+            ...(this.host.agentInsightActions ? [createAgentInsightTool()] : []),
             ...createMemoryManagementTools(),
             ...(this.host.insightRead ? createInsightReadTools() : []),
             ...(this.host.insightActions ? [createInsightActionTool()] : []),
@@ -1661,6 +1668,7 @@ export class PaAgentRuntime {
             isWritingVersionAllowed: hasVerifiedVersion,
             isWritingStyleAllowed: ids => styleGuards.get(styleKey(ids))?.() === true,
             isPersonalAllowed: source => this.host.isPersonalSourceCurrent?.(source) === true,
+            captureConversationSources: this.host.conversationHistory?.captureSources?.bind(this.host.conversationHistory),
             revalidateVaultObservation: this.host.revalidateVaultObservation?.bind(this.host),
             isPathAllowed: path => this.host.isDataBoundaryAllowedPath?.(path) !== false,
             getMemoryEvidenceEpoch: this.host.getMemoryEvidenceEpoch?.bind(this.host),
@@ -1905,9 +1913,15 @@ export class PaAgentRuntime {
             // A web run must not even prepare automatic private background.
             if (runSourceSelection?.scope === 'web') return undefined;
             const context = this.host.getMemoryExtractionPromptContext() as PaAgentInjectedContext | undefined;
-            const background = context?.isSourceCurrent?.() === false ? undefined : !runSourceSelection || !context
-                ? context : sourceRun.admitsLineage(backgroundInputLineage(context, generationInputBackgroundSources(context)))
-                    ? context : undefined;
+            const agentInsight = this.host.getAgentInsightPromptContext?.(rawRequestText,
+                dependency => sourceRun.admitsLineage(completeInputLineage([dependency])));
+            const withInsight = agentInsight?.context
+                ? this.attachAgentInsightContext(context ?? {}, agentInsight.context,
+                    agentInsight.selections, agentInsight.dependencies)
+                : context;
+            const background = withInsight?.isSourceCurrent?.() === false ? undefined : !runSourceSelection || !withInsight
+                ? withInsight : sourceRun.admitsLineage(backgroundInputLineage(withInsight, generationInputBackgroundSources(withInsight)))
+                    ? withInsight : undefined;
             return this.attachPageletHandoff(background, admittedPagelet);
         };
         let injectedContext = readAdmittedInjectedContext();
@@ -2243,6 +2257,9 @@ export class PaAgentRuntime {
                 ...(context?.generationInputSources ? {
                     generationInputSources: cloneGenerationInputBackgroundSources(context.generationInputSources),
                 } : {}),
+                ...(context?.agentInsightSelections ? {
+                    agentInsightSelections: context.agentInsightSelections.map(selection => ({ ...selection })),
+                } : {}),
                 ...(writingGeneration ? {
                     writingGenerationInput: cloneGenerationInputSnapshot(writingGeneration.generationInput),
                 } : {}),
@@ -2306,6 +2323,9 @@ export class PaAgentRuntime {
                 runtimeInstruction: combineRuntimeInstructions([
                     input.runtimeInstruction,
                     commandDeclarationGuidance(boundSchemas, toolDisclosure),
+                    !toolDisclosure?.finalAnswerOnly && toolDisclosure?.availableNames.has("manage_agent_insight")
+                        ? "When a concrete project event or recurring decision may relate to earlier work, use search_conversations to check the shared clue. Once the available evidence supports a reusable, scoped observation, you may propose it with manage_agent_insight while handling the task, even without a request to remember. Chat evidence can suffice on its own. Consult other sources when the task calls for them. Assess the sensitivity of keeping and reusing the observation. For a correction, use the insight actually mentioned in the relevant prior reply or the one the user identifies. A one-time choice never creates a standing default."
+                        : undefined,
                     options.commandGuidance,
                     directory?.instruction ?? sourceRun.contextInstruction(),
                     imageScope?.hasImages ? imageScope.contextText() : undefined,
@@ -2481,6 +2501,13 @@ export class PaAgentRuntime {
                     ? [admittedPageletLineage] : []),
             );
             answerLineageByTurn.set(input.turnId, requestLineage);
+            if (this.host.getAgentInsightPromptContext) {
+                const selections = injectedContext?.agentInsightContext
+                    && projection.currentContext.includes(injectedContext.agentInsightContext)
+                    ? injectedContext.agentInsightSelections ?? [] : [];
+                legacyEvents.turnMetadata({ hasMemoryContent: selections.length > 0,
+                    allowedMemorySourcePaths: [], availableInsightMentions: selections.map(item => ({ ...item })) });
+            }
             sourceRun.acceptGenerationLineage(requestLineage);
             if (projectedPagelet) legacyEvents.turnMetadata({ hasMemoryContent: false,
                 allowedMemorySourcePaths: [], acceptedPageletHandoffId: projectedPagelet.id,
@@ -3145,6 +3172,11 @@ export class PaAgentRuntime {
                 parentId: `${turnId}:tool:${toolCallId}`, turnId,
             }),
             getImageRequestLineage: turnId => cloneInputLineage(answerLineageByTurn.get(turnId ?? '')),
+            admitsHistoryLineage: (lineage, signal) => sourceRun.admitsLineageAsync(lineage, signal, true),
+            allowsMemoryQueryDependency: dependency => sourceRun.admitsLineage(completeInputLineage([dependency]), true),
+            getChildInputLineage: (_turnId, toolCallId) => toolCallId
+                ? cloneInputLineage(callLineageById.get(toolCallId))
+                : undefined,
             getExecuteObsidianRuntime,
             getGhostMetadataDebugScope: (turnId, toolCallId) => ({
                 recorder: debugRecorder, usageLedger,
@@ -3157,6 +3189,7 @@ export class PaAgentRuntime {
             }),
             currentMemoryUsage,
             memoryActionRequest,
+            runSourceSelection,
             revalidateMemorySearch: (result, signal, temporalFilter, temporalAudit, guard) => (
                 this.memoryTool.revalidateForProvider(
                     result,
@@ -3267,11 +3300,15 @@ export class PaAgentRuntime {
                 // with the image domain. It grants no generic vault read.
                 const independent = calls.filter(call => {
                     const capability = this.toolRegistry.get(call.name);
-                    const memoryManagement = this.host.memoryManagement !== undefined
+                    const memoryManagement = (this.host.memoryManagement !== undefined
+                        || this.host.agentInsightActions !== undefined)
                         && (call.name === "get_memory_status"
                             || call.name === "query_memories"
                             || call.name === "get_memory_usage"
-                            || call.name === "manage_memory");
+                            || call.name === "manage_memory"
+                            || call.name === "manage_agent_insight");
+                    const conversationHistory = this.host.conversationHistory !== undefined
+                        && call.name === "search_conversations";
                     const insightRead = this.host.insightRead !== undefined
                         && (call.name === "get_vault_insights" || call.name === "query_saved_insights");
                     const insightAction = this.host.insightActions !== undefined
@@ -3290,6 +3327,7 @@ export class PaAgentRuntime {
                         || insightAction
                         || capability === writingContextCapability
                         || memoryManagement
+                        || conversationHistory
                         || (call.name === LOAD_SKILL_TOOL_NAME && this.skillContextProvider?.ownsCapability(capability)));
                 });
                 const independentIds = new Set(independent.map(call => call.id));
@@ -3308,6 +3346,7 @@ export class PaAgentRuntime {
                     const reads = [
                         'get_memory_status', 'query_memories', 'get_memory_usage', 'manage_memory',
                         'get_vault_insights', 'query_saved_insights', 'manage_saved_insight',
+                        'search_conversations',
                     ].includes(call.name) ? [{ kind: 'scoped_vault_search' as const }] : [];
                     complete.set(call.id, { reads });
                 }
@@ -3448,6 +3487,11 @@ export class PaAgentRuntime {
                         }
                         injectedContext = readInjectedContext();
                         debug('source_configuration_applied', { turnId: input.turnId });
+                    } else if (injectedContext?.agentInsightContext && (injectedContext.isSourceCurrent?.() === false
+                        || !sourceRun.admitsLineage(backgroundInputLineage(injectedContext,
+                            generationInputBackgroundSources(injectedContext)), true))) {
+                        // A governed revision can be paused, corrected or forgotten between model calls.
+                        injectedContext = readInjectedContext();
                     }
                     const constraint = sourceRun.state.snapshot();
                     if (constraint) {
@@ -3515,7 +3559,7 @@ export class PaAgentRuntime {
                             assistantIdByToolCallId.set(part.id, message.id);
                             callNotesObservationStateById.set(part.id, {
                                 sourceEpoch: sourceRun.currentNotesObservationEpoch(),
-                                ...(part.name === 'search_memory'
+                                ...(part.name === 'search_memory' || part.name === 'manage_memory'
                                     ? { memoryEnabled: sourceRun.currentMemoryAvailability() } : {}),
                             });
                             const attachmentValidity = answerAttachmentValidityByTurn.get(event.turnId);
@@ -3620,10 +3664,18 @@ export class PaAgentRuntime {
                         }
                         const sourceFreeNotesObservation = records.length === 0
                             && isSafeSourceFreeToolObservation(message);
+                        const receipt = message.toolName === 'manage_memory' && !message.isError
+                            ? parseMemoryManagementEvidence(message.content.metadata?.memoryManagementEvidence) : undefined;
+                        const remembered = receipt?.ok && receipt.evidence.tool === 'manage_memory'
+                            && receipt.evidence.operation === 'action' && receipt.evidence.request.action === 'remember'
+                            && (receipt.evidence.request.queueItemId || receipt.evidence.request.claimId);
+                        const memoryAtCall = callNotesObservationStateById.get(message.toolCallId);
                         const resultLineage = isSafeOperationsResultObservation(message)
                             || currentOperationsOwner && isOperationsPreviewObservation(message) ? completeInputLineage() : writingContextLineage
                             ?? (closedLoaderResult || rejectedLoaderResult ? completeInputLineage()
                                 : undefined)
+                            ?? (remembered ? sourceRun.captureRunNotesObservationLineage('memory',
+                                memoryAtCall?.sourceEpoch, memoryAtCall?.memoryEnabled) : undefined)
                             ?? (message.inputLineage?.completeness === 'complete' ? message.inputLineage : undefined)
                             ?? (records.length ? sourceRecordsInputLineage(records)
                                 : isLiveHostBatchPreflightRejection(message) || message.content.metadata?.statusOnly === true
@@ -4016,6 +4068,49 @@ export class PaAgentRuntime {
         return result;
     }
 
+    private attachAgentInsightContext(
+        context: PaAgentInjectedContext,
+        agentInsightContext: string,
+        selections: NonNullable<PaAgentInjectedContext["agentInsightSelections"]>,
+        dependencies: NonNullable<PaAgentInjectedContext["agentInsightDependencies"]>,
+    ): PaAgentInjectedContext {
+        const sources = cloneGenerationInputBackgroundSources(context.generationInputSources
+            ?? generationInputBackgroundSources(context));
+        if (sources.personal.state === 'none' && selections.length > 0) {
+            sources.personal = {
+                state: 'identified',
+                mode: 'governed',
+                revisions: selections.map(selection => ({
+                    claimId: selection.claimId,
+                    revisionId: selection.revisionId,
+                })),
+            };
+        } else if (sources.personal.state === 'identified' && selections.length > 0) {
+            const revisions = new Map(sources.personal.revisions.map(revision => [
+                `${revision.claimId}:${revision.revisionId}`, revision,
+            ]));
+            for (const selection of selections) {
+                revisions.set(`${selection.claimId}:${selection.revisionId}`, {
+                    claimId: selection.claimId,
+                    revisionId: selection.revisionId,
+                });
+            }
+            sources.personal = {
+                state: 'identified',
+                mode: 'governed',
+                revisions: [...revisions.values()],
+            };
+        }
+        return {
+            ...context,
+            ...(context.isSourceCurrent ? { isSourceCurrent: context.isSourceCurrent } : {}),
+            agentInsightContext,
+            agentInsightSelections: selections.map(selection => ({ ...selection })),
+            agentInsightDependencies: dependencies.map(dependency => ({ ...dependency })),
+            generationInputSources: sources,
+        };
+    }
+
 
 }
 
@@ -4058,6 +4153,12 @@ function backgroundInputLineage(
         dependencies.push({ kind: 'personal', source: sources.personal });
     }
     if (sources.insights.state === 'unknown') dependencies.push({ kind: 'insight', source: sources.insights });
+    for (const dependency of context?.agentInsightDependencies ?? []) {
+        const key = JSON.stringify(dependency);
+        if (!dependencies.some(candidate => JSON.stringify(candidate) === key)) {
+            dependencies.push({ ...dependency });
+        }
+    }
     // The current run can use a live guarded opaque projection, but cannot
     // claim a complete persistable ancestry for it or a legacy profile.
     return sources.personal.state === 'unknown' || sources.insights.state === 'unknown'

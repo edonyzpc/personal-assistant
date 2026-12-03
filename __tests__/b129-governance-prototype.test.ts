@@ -24,6 +24,7 @@ import {
     normalizeDeviceMemoryGovernanceStateV1,
     validateDeviceMemoryGovernanceStateV1,
     MEMORY_GOVERNANCE_SCHEMA_VERSION,
+    MEMORY_GOVERNANCE_BASE_SCHEMA_VERSION,
     MEMORY_GOVERNANCE_INDEXED_DB_VERSION,
 } from "../src/pa/memory-governance-persistence";
 import { MemoryGovernanceCoordinator } from "../src/pa/memory-governance-coordinator";
@@ -213,7 +214,7 @@ describe("B-129 G-05a: proposed V2 field adapter and independent scope predicate
         // The historical V1/V2 adapter cannot read today's normalized V3 state.
         // Feed it the actual legacy fixture, never relabel a current state as legacy.
         const current = normalizeDeviceMemoryGovernanceStateV1(ordinary)!;
-        expect(current.schemaVersion).toBe(MEMORY_GOVERNANCE_SCHEMA_VERSION);
+        expect(current.schemaVersion).toBe(MEMORY_GOVERNANCE_BASE_SCHEMA_VERSION);
         expect(current.revisions[0]).not.toHaveProperty("writingStyle");
         expect(normalizePrototypeStateV2(current)).toBeNull();
         expect(normalizePrototypeStateV2(state)).toBeNull();

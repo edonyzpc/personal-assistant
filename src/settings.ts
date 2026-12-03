@@ -81,6 +81,7 @@ import type {
     MemoryControlCenterLifecycle,
     MemoryControlCenterOrigin,
     MemoryControlCenterSnapshot,
+    MemoryInsightSourceMessage,
 } from "./pa/memory-control-center";
 import type { MemoryRecordActionResult } from "./memory/plugin-governance-actions";
 import type { SettingsPermissionPatch } from "./plugin/settings-persistence";
@@ -943,6 +944,7 @@ interface SettingsMemoryHost {
     showAiInsights(): void;
     getMemoryGovernanceUiMode(): "effect_based" | "legacy_threshold" | "unavailable";
     getMemoryControlCenterSnapshot(): Promise<MemoryControlCenterSnapshot>;
+    readMemoryInsightSources(claimId: string, revisionId: string): Promise<MemoryInsightSourceMessage[]>;
     runMemoryControlCenterAction(
         action: MemoryControlCenterAction,
         targetId: string,
@@ -3872,7 +3874,39 @@ export class SettingTab extends PluginSettingTab {
             const sources = article.createEl("ul", { cls: "pa-memory-control-center__sources" });
             for (const label of sourceLabels) sources.createEl("li", { text: label });
         }
+        if (item.hasInsightSources && item.claimId && item.revisionId) {
+            this.renderMemoryInsightSources(article, item.claimId, item.revisionId);
+        }
         this.renderMemoryControlCenterItemActions(article, item);
+    }
+
+    private renderMemoryInsightSources(article: HTMLElement, claimId: string, revisionId: string): void {
+        const details = article.createEl("details");
+        details.createEl("summary", { text: this.t("plugin.settings.memoryControlCenter.source.originalMessages") });
+        const body = details.createDiv();
+        const unavailable = this.t("plugin.settings.memoryControlCenter.source.originalUnavailable");
+        details.addEventListener("toggle", () => {
+            body.empty();
+            if (!details.open) return;
+            const result = body.createDiv();
+            result.setText(this.t("plugin.settings.memoryControlCenter.status.loading"));
+            void this.plugin.readMemoryInsightSources(claimId, revisionId).then(messages => {
+                if (!result.isConnected) return;
+                if (!messages.length) { result.setText(unavailable); return; }
+                result.empty();
+                for (const message of messages) {
+                    const speaker = message.role === "user" ? this.t("plugin.chat.role.you")
+                        : message.role === "assistant" ? this.t("plugin.chat.role.assistant") : undefined;
+                    result.createEl("p", { text: [
+                        message.conversationTitle, speaker, this.formatMemoryControlCenterTimestamp(message.observedAt),
+                    ].filter(Boolean).join(" · ") });
+                    result.createEl(message.text ? "blockquote" : "p", { text: message.text ?? unavailable });
+                }
+            }).catch(error => {
+                this.log("Failed to read original conversation messages for a Memory insight", error);
+                result.setText(unavailable);
+            });
+        });
     }
 
     private renderMemoryControlCenterItemActions(
@@ -4176,7 +4210,7 @@ export class SettingTab extends PluginSettingTab {
                 }
             }
         }
-        if (hasConversationEvidence) {
+        if (hasConversationEvidence && !item.hasInsightSources) {
             labels.push(this.t("plugin.settings.memoryControlCenter.source.conversation"));
         }
         return [...new Set(labels)];

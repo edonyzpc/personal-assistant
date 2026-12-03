@@ -1,6 +1,7 @@
 import { describe, expect, it, jest } from "@jest/globals";
 
-import type { MemoryManagementReadPort } from "../src/ai-services/AiServiceHost";
+import type { AiServiceHost, MemoryManagementReadPort } from "../src/ai-services/AiServiceHost";
+import { createMemoryManagementTools } from "../src/ai-services/memory-management-tools";
 import type {
     MemoryManagementQueryOutput,
     MemoryManagementUnavailableOutput,
@@ -163,6 +164,7 @@ function createPort(options: {
         getVaultKey: () => "vault-key",
         getDataBoundaryFingerprint: () => "boundary-1",
         isDataBoundaryAllowedPath: path => allowed.has(path),
+        isAgentInsightDependencyAllowed: source => source.kind !== "vault" || allowed.has(source.path),
         getHistoryManager: options.history ?? (() => undefined),
         getWritingVersions: options.versions ?? (() => undefined),
     });
@@ -170,6 +172,42 @@ function createPort(options: {
 }
 
 describe("B-140 T-08 Memory management read model", () => {
+    it("checks the actual insight dependencies before disclosing a conversation-backed Memory query", async () => {
+        const state = governanceState();
+        const record = state.revisions[0];
+        record.provenance = [{ kind: "conversation", conversationIds: ["chat"], observedAt: now }];
+        record.agentInsight = {
+            version: 1, runId: "run", callId: "call", authorityOrigin: "pa_inference", proposedAt: now,
+            subject: "project", applicability: "handoffs", conclusion: record.summary,
+            evidence: [{ conversationId: "chat", messageId: "user", contentHash: "12345678", role: "user",
+                turnIndex: 0, observedAt: now, hostKind: "ordinary_user_statement" }],
+            dependencies: [{ kind: "vault", via: "note", path: "notes/allowed.md" },
+                { kind: "web", providerId: "web", resultKey: "result" }],
+        };
+        const port = createPort({ state });
+        const request = { itemId: record.claimId, limit: 1 };
+        const combined = await port.queryMemories(request, () => true) as MemoryManagementQueryOutput;
+        expect(combined.items[0]?.text).toBe(record.summary);
+        let webAllowed = true;
+        const narrowingPort: MemoryManagementReadPort = {
+            ...port,
+            async queryMemories(input, allowsDependency) {
+                const result = await port.queryMemories(input, allowsDependency);
+                webAllowed = false;
+                return result;
+            },
+        };
+        const tool = createMemoryManagementTools().find(tool => tool.name === "query_memories")!;
+        const delivered = await tool.execute({}, {
+            host: { memoryManagement: narrowingPort } as AiServiceHost,
+            allowsMemoryQueryDependency: source => source.kind !== "web" || webAllowed,
+        });
+        expect(delivered.content).toMatchObject({ available: true });
+        expect(JSON.stringify(delivered.content)).not.toContain(record.summary);
+        (port as unknown as { mutateForTest(next: unknown): void }).mutateForTest({ allowedPaths: [] });
+        expect(await port.queryMemories(request, () => true)).toMatchObject({ items: [], matchCount: 0 });
+    });
+
     it("filters provider and Data Boundary permissions before matching, counting, and paging", async () => {
         const port = createPort({});
 
@@ -527,6 +565,7 @@ describe("B-140 T-08 Memory management read model", () => {
             getVaultKey: () => "vault-key",
             getDataBoundaryFingerprint: () => "boundary-1",
             isDataBoundaryAllowedPath: () => true,
+            isAgentInsightDependencyAllowed: () => true,
             getHistoryManager: () => undefined,
             getWritingVersions: () => undefined,
         });

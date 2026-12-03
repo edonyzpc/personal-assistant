@@ -76,6 +76,7 @@ export interface TaskSourceRunHost {
     isInsightAllowed?: InputLineageAdmission['isInsightAllowed'];
     isWritingStyleAllowed?: InputLineageAdmission['isWritingStyleAllowed'];
     isWritingVersionAllowed?: InputLineageAdmission['isWritingVersionAllowed'];
+    captureConversationSources?: NonNullable<AiServiceHost['conversationHistory']>['captureSources'];
     revalidateVaultObservation?: AiServiceHost['revalidateVaultObservation'];
     isPathAllowed?: (path: string) => boolean;
     getMemoryEvidenceEpoch?: () => string;
@@ -93,6 +94,8 @@ export class TaskSourceRun {
     readonly runSourceSelection?: RunSourceSelection;
     private readonly identities: TaskSourceNoteIdentities;
     private readonly registeredNotes = new Map<string, TaskSourceNoteIdentity>();
+    private readonly captureConversationSources: TaskSourceRunHost['captureConversationSources'];
+    private readonly conversationSources = new Map<string, import('./conversation-history-tool').ConversationSourceProof>();
     private readonly initialCandidateNoteIds = new Set<string>();
     private readonly visibleNoteIds = new Set<string>();
     private readonly getFileByPath: (path: string) => unknown;
@@ -101,7 +104,7 @@ export class TaskSourceRun {
     private readonly isMemoryAllowed: () => boolean;
     private readonly isWebAllowed: () => boolean;
     private readonly lineageAdmission: Pick<InputLineageAdmission, 'isAttachmentAllowed' | 'isPersonalAllowed'
-        | 'isInsightAllowed' | 'isWritingStyleAllowed' | 'isWritingVersionAllowed'>;
+        | 'isInsightAllowed' | 'isWritingStyleAllowed' | 'isWritingVersionAllowed' | 'isConversationAllowed'>;
     private readonly revalidateVaultObservation: AiServiceHost['revalidateVaultObservation'];
     private readonly isPathAllowed: ((path: string) => boolean) | undefined;
     private readonly getMemoryEvidenceEpoch: (() => string) | undefined;
@@ -145,6 +148,7 @@ export class TaskSourceRun {
         }
         this.runSourceSelection = runSourceSelection ? Object.freeze(runSourceSelection) : undefined;
         this.conversationId = host.conversationId;
+        this.captureConversationSources = host.captureConversationSources;
         this.pageletHistoryPolicyPaths = host.getPageletHistorySourcePolicyPaths?.bind(host);
         this.isPageletSourcePathAllowed = host.isPageletSourcePathAllowed?.bind(host);
         this.workspace = workspace;
@@ -159,6 +163,10 @@ export class TaskSourceRun {
             isInsightAllowed: host.isInsightAllowed,
             isWritingStyleAllowed: host.isWritingStyleAllowed,
             isWritingVersionAllowed: host.isWritingVersionAllowed,
+            isConversationAllowed: dependency => {
+                const source = this.conversationSources.get(dependency.conversationId);
+                return Boolean(source?.isCurrent() && source.includes(dependency));
+            },
         };
         this.revalidateVaultObservation = host.revalidateVaultObservation?.bind(host);
         this.isPathAllowed = host.isPathAllowed?.bind(host);
@@ -544,6 +552,11 @@ export class TaskSourceRun {
             for (const dependency of owned.dependencies) {
                 await task.checkpoint();
                 const key = this.generationDependencyKey(dependency);
+                if (dependency.kind === 'conversation') {
+                    if (this.runSourceSelection?.scope === 'web'
+                        || !await this.admitConversationSource(dependency)) return false;
+                    continue;
+                }
                 let allowed = dependencyDecisions.get(key);
                 if (allowed === undefined) {
                     if (dependency.kind === 'vault') {
@@ -591,7 +604,8 @@ export class TaskSourceRun {
             await task.checkpoint();
             const cached = this.generationMessages.get(original);
             let message = cached === undefined ? byId.get(original.id) : cached ?? undefined;
-            if (message && (cached === undefined || configurationChanged) && message.role !== 'user') {
+            if (message && (cached === undefined || configurationChanged
+                || message.inputLineage?.dependencies.some(source => source.kind === 'conversation')) && message.role !== 'user') {
                 let admitted = await allows(message.inputLineage);
                 // Legacy tool observations still carry source records even if
                 // their ancestry predates the lineage field.
@@ -661,7 +675,8 @@ export class TaskSourceRun {
             // Historical provenance/action receipts are admitted once by the
             // existing owner. Subsequent loops retain this accepted projection.
             this.generationHistory = await this.projectHistoryAsync(history, signal);
-        } else if (configurationChanged) {
+        } else if (configurationChanged || this.generationHistory.some(message =>
+            historyInputLineage(message)?.dependencies.some(source => source.kind === 'conversation'))) {
             const retained: ChatMessage[] = [];
             for (const message of this.generationHistory) {
                 await task.checkpoint();
@@ -1123,7 +1138,14 @@ export class TaskSourceRun {
         history = this.projectPageletAttachments(history);
         history = history.map(message => this.rebindHistoricalPageletAnswer(message, history));
         this.registerHistoricalResources(history);
-        if (!this.getTaskSourceAuthorityEpoch) return this.projectHistory(history);
+        if (!this.getTaskSourceAuthorityEpoch) {
+            for (const message of history) {
+                for (const source of historyInputLineage(message)?.dependencies ?? []) {
+                    if (source.kind === 'conversation') await this.admitConversationSource(source);
+                }
+            }
+            return this.projectHistory(history);
+        }
         const messages = [...history];
         const constraint = this.state.snapshot();
         const task = createCooperativeTask(signal);
@@ -1203,6 +1225,16 @@ export class TaskSourceRun {
         throwIfAborted(signal);
         throw new Error('Task source scope changed during history projection');
     };
+
+    private async admitConversationSource(dependency: Extract<InputDependency, {kind: 'conversation'}>): Promise<boolean> {
+        let source = this.conversationSources.get(dependency.conversationId);
+        if (!source?.isCurrent()) {
+            source = await this.captureConversationSources?.(dependency.conversationId);
+            if (!source?.isCurrent()) return false;
+            this.conversationSources.set(dependency.conversationId, source);
+        }
+        return source.includes(dependency);
+    }
 
     /** Scope checks apply to represented Host ancestry, not citation text. */
     readonly admitsLineage = (lineage: InputLineage | undefined, strict = false): boolean => {
@@ -1336,6 +1368,10 @@ export class TaskSourceRun {
     readonly admitsLineageAsync = async (lineage: InputLineage | undefined, signal?: AbortSignal, strict = false): Promise<boolean> => {
         throwIfAborted(signal);
         const owned = this.ownedLineage(lineage);
+        for (const source of owned?.dependencies ?? []) {
+            if (source.kind === 'conversation' && (this.runSourceSelection?.scope === 'web'
+                || !await this.admitConversationSource(source))) return false;
+        }
         // Unknown Hosts keep the original complete check, never a cached true.
         if (!this.getTaskSourceAuthorityEpoch) return this.admitsLineage(owned, strict);
         const scope = this.runSourceSelection?.scope;

@@ -167,6 +167,7 @@ function realReaderFixture() {
         getVaultKey: () => "vault",
         getDataBoundaryFingerprint: () => "boundary",
         isDataBoundaryAllowedPath: () => true,
+        isAgentInsightDependencyAllowed: () => true,
         getHistoryManager: () => undefined,
         getWritingVersions: () => undefined,
     });

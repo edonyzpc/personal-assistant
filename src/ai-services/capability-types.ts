@@ -100,9 +100,13 @@ export interface AgentCapabilityContext {
     onToolRunning?: (tool: string, message: string) => void;
     currentMemoryUsage?: () => MemoryManagementCurrentUsageInput | undefined;
     memoryActionRequest?: import("./memory-action-types").MemoryActionHostBinding;
+    runSourceSelection?: import("./chat-source-scope").RunSourceSelection;
+    toolCallId?: string;
     imageRequestLineage?: import("./input-lineage").InputLineage;
     /** Host-prepared lineage for a dynamically admitted child call. */
     childInputLineage?: import("./input-lineage").InputLineage;
+    allowsConversationHistoryLineage?: (lineage: import("./input-lineage").InputLineage) => Promise<boolean>;
+    allowsMemoryQueryDependency?: import("./memory-management-types").MemoryQueryDependencyAdmission;
     createImageRuntime?: import("./chat-tool-types").CreateImageHostRuntime;
     executeObsidianRuntime?: import("./independent-computation/obsidian-code-capability").ExecuteObsidianCodeRuntime;
     obsidianSdkHost?: import("./independent-computation/obsidian-resource-sdk").ObsidianSdkHost;

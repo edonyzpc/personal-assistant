@@ -136,8 +136,11 @@ describe("ChatHistoryManager", () => {
         const restored = manager.deserializeTurn(stored!);
         expect(restored.historyEntry.executionSummary).toEqual(entry.executionSummary);
         const updateElapsed = jest.spyOn(store, 'updateExecutionElapsedMs');
+        const evidenceLease = manager.observeSourceLifetime(conversation.id);
         expect(await manager.updateExecutionElapsedMs({ conversationId: conversation.id, turnIndex: 0,
             entry: { ...entry, assistant: { ...entry.assistant, content: 'Stale view body' } } }, 2500)).toBe(true);
+        expect(evidenceLease.isCurrent()).toBe(true);
+        evidenceLease.release();
         expect(updateElapsed).toHaveBeenCalledWith(expect.objectContaining({
             conversationId: conversation.id, turnIndex: 0,
             user: expect.objectContaining({ content: entry.user.content }),

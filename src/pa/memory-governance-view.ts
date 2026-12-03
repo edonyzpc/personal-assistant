@@ -18,6 +18,7 @@ export type GovernedMemoryUseStatus = "active" | "paused" | "stored_not_in_use";
 
 export interface GovernedMemoryRecordView {
     writingStyle?: Pick<WritingStylePayload, 'exactText' | 'scene' | 'writingVersionId'>;
+    agentInsight?: Pick<NonNullable<MemoryClaimRevision["agentInsight"]>, "subject" | "applicability">;
     claimId: string;
     /** Identity of the revision that produced this displayed record; absent for content-free views. */
     revisionId?: string;
@@ -178,6 +179,9 @@ function buildRecordView(
         revisionId: revision.id,
         record,
         authority: revision.authority,
+        ...(revision.agentInsight ? {
+            agentInsight: { subject: revision.agentInsight.subject, applicability: revision.agentInsight.applicability },
+        } : {}),
         ...(isGovernableWritingStyle(claim, revision, claim.partition.key) ? {
             writingStyle: ((style) => ({ exactText: style.exactText, scene: style.scene, writingVersionId: style.writingVersionId }))(parseWritingStyle(revision.writingStyle)!),
         } : {}),

@@ -135,6 +135,7 @@ import { ImageAttachmentDetailModal, renderComposerImageAttachments, renderImage
 import { ImageSourcePickerModal, VaultImagePickerModal } from './image-management-modal';
 import { GeneratedImageNotePickerModal, saveGeneratedImageToNote } from './image-save-to-note';
 import { classifyChatUserProvenanceKind } from '../pa/chat-memory-admission';
+import { bindAgentInsightMentions } from '../pa/agent-insight-memory';
 import { mergeChatImageMaterials } from '../ai-services/chat-image-identity';
 import { WritingRecoveryModal, WritingVersionModal, WritingSaveRecoveryListModal, newWritingActionId, type WritingModalHost } from './writing-modal';
 import { mergeWritingImages, type WritingVersion } from './writing-types';
@@ -4711,6 +4712,46 @@ export class LLMView extends ItemView {
                 ...(typeof excludedPath === 'string' ? { excludedPath } : {}) };
         };
 
+        let insightReviewsByRun = this.host.getPendingInsightReviewsByRun?.();
+        // Reopened turns rebuild a display-only canonical id. Their persisted execution
+        // binding still identifies the run which submitted the proposal to Memory.
+        const reviewRunId = (entry: HistoryTurnEntry) => entry.assistant.actionStateBinding?.runId
+            ?? entry.assistant.agentExecution?.runId ?? entry.assistant.canonicalTurn?.runId;
+
+        const renderPendingMemoryReviews = (rendered: RenderedMessage, entry: HistoryTurnEntry) => {
+            const canonical = entry.assistant.canonicalTurn;
+            const receipts = canonical?.memoryManagementEvidenceInvalid || entry.memoryMetadata?.memoryManagementEvidenceInvalid
+                ? [] : canonical?.memoryManagementEvidence ?? entry.memoryMetadata?.memoryManagementEvidence ?? [];
+            const pendingIds = new Set(receipts.filter(receipt => receipt.tool === 'manage_memory'
+                && receipt.operation === 'action' && receipt.request.action === 'remember'
+                && receipt.request.status === 'needs_confirmation').map(receipt => receipt.request.queueItemId));
+            const runId = reviewRunId(entry);
+            if (runId) {
+                for (const id of insightReviewsByRun?.get(runId) ?? []) pendingIds.add(id);
+            }
+            for (const button of Array.from(rendered.messageDiv.children)) {
+                const id = button.getAttribute('data-pa-memory-review');
+                if (!id) continue;
+                if (!pendingIds.delete(id) || !this.host.hasPendingMemoryReview?.(id)) button.remove();
+            }
+            for (const id of pendingIds) {
+                if (!id || !this.host.hasPendingMemoryReview?.(id)) continue;
+                const button = rendered.messageDiv.createEl('button', {
+                    text: t('plugin.chat.memory.reviewPending'), attr: { type: 'button', 'data-pa-memory-review': id },
+                });
+                rendered.messageDiv.insertBefore(button, rendered.actionDiv);
+                button.onclick = async () => {
+                    button.disabled = true;
+                    try {
+                        if (this.host.hasPendingMemoryReview?.(id)) await this.host.openMemorySettings?.(id);
+                    } finally {
+                        if (this.host.hasPendingMemoryReview?.(id)) button.disabled = false;
+                        else button.remove();
+                    }
+                };
+            }
+        };
+
         const renderLegacySourceDecisionActions = (rendered: RenderedMessage, entry: Extract<TimelineEntry, { kind: 'history' }>) => {
             if (timelineEntries.at(-1) !== entry) return;
             const decision = readPendingSourceDecision(entry.assistant);
@@ -4958,6 +4999,7 @@ export class LLMView extends ItemView {
                             }).finally(() => { if (resume.isConnected) resume.disabled = false; });
                         };
                     }
+                    renderPendingMemoryReviews(assistantRendered, entry);
                     renderLegacySourceDecisionActions(assistantRendered, entry);
                     const stableMessageId = entry.user.hostProvenance?.messageId;
                     if (stableMessageId) imageTaskMessageTargets.set(stableMessageId, {
@@ -6669,16 +6711,21 @@ export class LLMView extends ItemView {
                 }
                 return summary;
             };
+            const insightMentionBinding = bindAgentInsightMentions(
+                responseContent,
+                turn.availableInsightMentions ?? [],
+            );
+            const deliveredResponseContent = insightMentionBinding.text;
             // Persist the same interruption fact used by live actions so a
             // resolved partial/recovery response cannot become complete on reopen.
             if (sawLegacyPartialFailure && !isInterruptedAssistant({
-                role: 'assistant', content: responseContent, runtimeWarnings: turn.canonicalLifecycle.warnings,
+                role: 'assistant', content: deliveredResponseContent, runtimeWarnings: turn.canonicalLifecycle.warnings,
             })) {
                 addCanonicalRuntimeWarnings(turn, [{
                     type: 'partial_output_error', message: t('plugin.chat.terminal.answerStoppedEarly'),
                 }]);
             }
-            const canonicalTurn = persistCanonicalTurnFromLifecycle(turn, responseContent);
+            const canonicalTurn = persistCanonicalTurnFromLifecycle(turn, deliveredResponseContent);
             refreshTurnMetadataFromCanonical(turn, canonicalTurn);
             const decisionQuestion = canonicalTurn?.status === 'needs_user'
                 ? canonicalTurn.messages.find(isLegacySourceDecisionResult)
@@ -6686,7 +6733,22 @@ export class LLMView extends ItemView {
             const visibleContent = decisionQuestion?.role === 'toolResult'
                 && decisionQuestion.content.promptText.trim()
                 ? decisionQuestion.content.promptText
-                : sourceChanged ? t('plugin.chat.writing.sourceChangedHint') : responseContent;
+                : sourceChanged ? t('plugin.chat.writing.sourceChangedHint') : deliveredResponseContent;
+
+            if (!sourceChanged && !decisionQuestion && insightMentionBinding.mentions.length && visibleContent.trim()) {
+                const mentions = insightMentionBinding.mentions;
+                turn.memoryMetadata = {
+                    hasMemoryContent: true, allowedMemorySourcePaths: [], ...turn.memoryMetadata,
+                    insightMentions: mentions,
+                };
+                const references: ChatContextUsedItem[] = mentions.map(({ claimId }) => ({
+                    category: 'memory', label: t('plugin.chat.thinking.savedUnderstanding'),
+                    memoryClaimId: claimId, memoryEffect: 'future_answers', memorySource: 'interactions',
+                    memoryScope: 'current_vault', citationEligible: false, statusOnly: true,
+                }));
+                addContextUsedItems(turn, references);
+                if (canonicalTurn) canonicalTurn.contextUsed = mergeContextUsedItems(canonicalTurn.contextUsed ?? [], references);
+            }
 
             assistantRendered.memoryMetadata = turn.memoryMetadata;
             assistantRendered.canonicalTurn = canonicalTurn;
@@ -6880,9 +6942,10 @@ export class LLMView extends ItemView {
                     : 'plugin.chat.writing.versionUnavailable'), 12000);
             }
             if (!turn.writingRequestId && !sawLegacyPartialFailure && !sourceChanged) {
-                await maybeRenderOperationsSaveSuggestion(turn, prompt, responseContent);
+                await maybeRenderOperationsSaveSuggestion(turn, prompt, deliveredResponseContent);
             }
             renderWritingActions(assistantRendered, assistantMessage);
+            renderPendingMemoryReviews(assistantRendered, historyEntry);
             renderLegacySourceDecisionActions(assistantRendered, historyEntry);
 
             const deleteCompletedPair = () => deleteHistoryPairForMessages(userMessage, assistantMessage);
@@ -7294,6 +7357,7 @@ export class LLMView extends ItemView {
                 };
                 const handleTurnMetadata = (metadata: ChatTurnMemoryMetadata) => {
                     if (!acceptingStreamEvents || !isLiveTurn()) return;
+                    if (metadata.availableInsightMentions) turn.availableInsightMentions = metadata.availableInsightMentions;
                     if (metadata.acceptedPageletHandoffId === turnPageletHandoff?.id) {
                         acceptedPageletHandoffId = metadata.acceptedPageletHandoffId;
                         const attachment = clonePageletChatAttachment(metadata.acceptedPageletAttachment);
@@ -7327,7 +7391,8 @@ export class LLMView extends ItemView {
                         turn.assistantMessage.memoryMetadata = turn.memoryMetadata;
                     }
                     debugRenderedTurns.set(turn.assistantMessage, turn);
-                    renderLiveMarkdownInto(turn.assistantMessage, responseContent, isLiveTurn);
+                    const visible = bindAgentInsightMentions(responseContent, turn.availableInsightMentions ?? []);
+                    renderLiveMarkdownInto(turn.assistantMessage, visible.text, isLiveTurn);
                 };
 
                 // Existing image conversations can be reopened after upgrading,
@@ -9121,6 +9186,17 @@ export class LLMView extends ItemView {
         });
         this.settingsChangeUnsubscribe = this.host.onSettingsChanged?.(() => {
             if (!isCurrentSession()) return;
+            const previous = insightReviewsByRun;
+            insightReviewsByRun = this.host.getPendingInsightReviewsByRun?.();
+            if (previous?.size || insightReviewsByRun?.size) {
+                for (const entry of timelineEntries) {
+                    if (entry.kind !== 'history') continue;
+                    const runId = reviewRunId(entry);
+                    if (!runId || (!previous?.has(runId) && !insightReviewsByRun?.has(runId))) continue;
+                    const rendered = historyViews.get(entry)?.assistantRendered;
+                    if (rendered) renderPendingMemoryReviews(rendered, entry);
+                }
+            }
             syncComposerControls();
             renderEmptyState();
         }) ?? null;

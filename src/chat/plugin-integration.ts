@@ -66,7 +66,9 @@ export interface ChatHostActions {
     createMemoryStatus(): MemoryStatusPort;
     onSettingsChanged(listener: () => void | Promise<void>): () => void;
     scheduleMemoryExtractionAfterChatTurn(conversationId: string, turnCount: number): void;
-    openMemorySettings(claimId?: string): void;
+    openMemorySettings(targetId?: string): void | Promise<void>;
+    hasPendingMemoryReview?: ChatHost["hasPendingMemoryReview"];
+    getPendingInsightReviewsByRun?: ChatHost["getPendingInsightReviewsByRun"];
     openAISettings?(target?: AIPurpose): void;
     completeAISetup(input: AISetupInput): Promise<AISetupResult>;
 }
@@ -472,6 +474,8 @@ export class ChatPluginIntegration {
             scheduleMemoryExtractionAfterChatTurn: (conversationId, turnCount) =>
                 actions.scheduleMemoryExtractionAfterChatTurn(conversationId, turnCount),
             openMemorySettings: (claimId) => actions.openMemorySettings(claimId),
+            hasPendingMemoryReview: actions.hasPendingMemoryReview,
+            getPendingInsightReviewsByRun: actions.getPendingInsightReviewsByRun,
             ...(actions.openAISettings ? {
                 openAISettings: (target) => actions.openAISettings?.(target),
             } : {}),

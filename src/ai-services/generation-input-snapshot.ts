@@ -35,7 +35,7 @@ export type GenerationInputTaskSource = GenerationInputTaskSourceV1 | Generation
 export type GenerationInputLineage =
     | { state: 'unknown' }
     | { state: 'complete'; dependencies: Array<{
-        kind: 'current_input' | 'vault' | 'web' | 'personal' | 'insights' | 'style'
+        kind: 'current_input' | 'conversation' | 'vault' | 'web' | 'personal' | 'insights' | 'style'
             | 'pagelet' | 'image' | 'writing_parent' | 'skill_context';
         identity: string;
         observedRevision?: ObservedSourceRevision;
@@ -230,7 +230,7 @@ const commonSnapshotFields = {
 const lineageSchema = z.discriminatedUnion('state', [
     z.object({ state: z.literal('unknown') }).strict(),
     z.object({ state: z.literal('complete'), dependencies: z.array(z.object({
-        kind: z.enum(['current_input', 'vault', 'web', 'personal', 'insights', 'style', 'pagelet',
+        kind: z.enum(['current_input', 'conversation', 'vault', 'web', 'personal', 'insights', 'style', 'pagelet',
             'image', 'writing_parent', 'skill_context']), identity: shortText,
         observedRevision: observedRevisionSchema.optional(),
     }).strict()).min(1).max(2048) }).strict(),

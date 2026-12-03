@@ -1,5 +1,9 @@
 import { CHAT_MEMORY_SEMANTIC_RULE, chatMemorySemanticSourceFingerprint, isChatSemanticConversationProvenance, parseChatMemorySemanticReceipt, type ChatMemorySemanticReceipt } from "./chat-memory-semantic-receipt";
 import {
+    parseAgentInsightRevision,
+    type AgentInsightRevision,
+} from "./agent-insight-memory";
+import {
     clearPlatformTimeout,
     getPlatformIndexedDB,
     setPlatformTimeout,
@@ -29,7 +33,8 @@ import type { ReviewQueueItem } from "./review-queue-store";
 import { parseWritingStyle, parseWritingStyleAuthorization, isGovernableWritingStyle,
     type WritingStylePayload, type WritingStyleAuthorization } from "./writing-style";
 
-export const MEMORY_GOVERNANCE_SCHEMA_VERSION = 3 as const;
+export const MEMORY_GOVERNANCE_BASE_SCHEMA_VERSION = 3 as const;
+export const MEMORY_GOVERNANCE_SCHEMA_VERSION = 4 as const;
 export const MEMORY_GOVERNANCE_INDEXED_DB_VERSION = 3;
 export const MEMORY_GOVERNANCE_DEFAULT_DB_NAME = "personal-assistant-memory-governance-device-v1";
 
@@ -200,12 +205,16 @@ export interface MemoryClaimRevision {
     /** Canonical hash of that action's parameters; never retains prompt/content text. */
     actionFingerprint?: string;
     chatSemanticReceipt?: ChatMemorySemanticReceipt;
+    /** Dedicated project-context insight form; ordinary claims never set it. */
+    agentInsight?: AgentInsightRevision;
     writingStyle?: WritingStylePayload;
     writingStyleAuthorization?: WritingStyleAuthorization;
 }
 
 export interface MemoryQueueAdmissionEnvelope {
     chatSemanticReceipt?: ChatMemorySemanticReceipt;
+    agentInsight?: AgentInsightRevision;
+    insightTarget?: { claimId: string; revisionId: string };
     version: 1;
     origin: "type_a" | "memory_candidate" | "explicit_user_instruction";
     memoryType: MemoryType;
@@ -426,7 +435,7 @@ export interface MemoryRollbackPayloadEntry {
 }
 
 export interface DeviceMemoryGovernanceStateV1 {
-    schemaVersion: 1 | 2 | 3;
+    schemaVersion: 1 | 2 | 3 | 4;
     commitSequence: number;
     claims: GovernedMemoryClaim[];
     revisions: MemoryClaimRevision[];
@@ -487,7 +496,7 @@ export class MemoryGovernancePersistenceError extends Error {
 
 export function createEmptyDeviceMemoryGovernanceStateV1(): DeviceMemoryGovernanceStateV1 {
     return {
-        schemaVersion: MEMORY_GOVERNANCE_SCHEMA_VERSION,
+        schemaVersion: MEMORY_GOVERNANCE_BASE_SCHEMA_VERSION,
         commitSequence: 0,
         claims: [],
         revisions: [],
@@ -619,13 +628,37 @@ function hasMisplacedChatSemanticReceipt(value: unknown, path: Array<string | nu
     ));
 }
 
+function hasMisplacedAgentInsight(
+    value: unknown,
+    path: Array<string | number>,
+    legacySchema: boolean,
+): boolean {
+    if (Array.isArray(value)) {
+        return value.some((child, index) => hasMisplacedAgentInsight(child, [...path, index], legacySchema));
+    }
+    if (!isRecord(value)) return false;
+    const revision = path.length === 2 && path[0] === "revisions" && typeof path[1] === "number";
+    const undoRevision = path.length === 4 && path[0] === "undoSnapshots" && typeof path[1] === "number"
+        && path[2] === "revisions" && typeof path[3] === "number";
+    const queue = path.length === 3 && path[0] === "memoryQueueItems" && typeof path[1] === "number"
+        && path[2] === "governanceAdmission";
+    return Object.entries(value).some(([key, child]) => (
+        (key === "agentInsight" && (legacySchema || !(revision || undoRevision || queue)))
+        || hasMisplacedAgentInsight(child, [...path, key], legacySchema)
+    ));
+}
+
 function parseDeviceMemoryGovernanceStateV1(value: unknown): ParseResult<DeviceMemoryGovernanceStateV1> {
     if (!isRecord(value)) return invalid("state_not_object");
-    if (value.schemaVersion !== 1 && value.schemaVersion !== 2 && value.schemaVersion !== MEMORY_GOVERNANCE_SCHEMA_VERSION) return invalid("unsupported_schema_version");
+    if (value.schemaVersion !== 1 && value.schemaVersion !== 2 && value.schemaVersion !== MEMORY_GOVERNANCE_BASE_SCHEMA_VERSION && value.schemaVersion !== MEMORY_GOVERNANCE_SCHEMA_VERSION) return invalid("unsupported_schema_version");
+    const legacyProfile = value.schemaVersion < 3;
     if (hasMisplacedWritingStyle(value, [], value.schemaVersion === 1)) return invalid("invalid_writing_style_location");
-    if (hasMisplacedChatSemanticReceipt(value, [], value.schemaVersion !== 3)) return invalid("invalid_chat_semantic_receipt_location");
-    if (value.schemaVersion !== 3 && hasGovernedProfileStorage(value)) return invalid("unsupported_profile_storage");
-    if (value.schemaVersion !== 3 && isRecord(value.migrationStates)
+    if (hasMisplacedChatSemanticReceipt(value, [], legacyProfile)) return invalid("invalid_chat_semantic_receipt_location");
+    if (hasMisplacedAgentInsight(value, [], value.schemaVersion !== 4)) {
+        return invalid("invalid_agent_insight_location");
+    }
+    if (legacyProfile && hasGovernedProfileStorage(value)) return invalid("unsupported_profile_storage");
+    if (legacyProfile && isRecord(value.migrationStates)
         && Object.values(value.migrationStates).some((state) => isRecord(state) && state.phase === "governed_preserving_legacy")) {
         return invalid("unsupported_migration_phase");
     }
@@ -657,7 +690,7 @@ function parseDeviceMemoryGovernanceStateV1(value: unknown): ParseResult<DeviceM
     if (!rollbackPayloadEntries.ok) return rollbackPayloadEntries;
 
     const state: DeviceMemoryGovernanceStateV1 = {
-        schemaVersion: MEMORY_GOVERNANCE_SCHEMA_VERSION,
+        schemaVersion: value.schemaVersion === MEMORY_GOVERNANCE_SCHEMA_VERSION ? MEMORY_GOVERNANCE_SCHEMA_VERSION : MEMORY_GOVERNANCE_BASE_SCHEMA_VERSION,
         commitSequence: value.commitSequence,
         claims: claims.value,
         revisions: revisions.value,
@@ -885,6 +918,9 @@ function parseRevision(value: unknown): MemoryClaimRevision | null {
     const chatSemanticReceipt = parseBoundChatSemanticReceipt(value, value.summary);
     if (chatSemanticReceipt === null) return null;
     if (chatSemanticReceipt && !isChatSemanticConversationProvenance(chatSemanticReceipt, provenance.value)) return null;
+    const agentInsight = value.agentInsight === undefined
+        ? undefined : parseAgentInsightRevision(value.agentInsight);
+    if (agentInsight === null) return null;
     const writingStyle = value.writingStyle === undefined ? undefined : parseWritingStyle(value.writingStyle);
     const writingStyleAuthorization = value.writingStyleAuthorization === undefined ? undefined : parseWritingStyleAuthorization(value.writingStyleAuthorization);
     if (writingStyle === null || writingStyleAuthorization === null || Boolean(writingStyle) !== Boolean(writingStyleAuthorization)) return null;
@@ -903,6 +939,7 @@ function parseRevision(value: unknown): MemoryClaimRevision | null {
         ...(actionIdentity ? { actionIdentity } : {}),
         ...(actionFingerprint ? { actionFingerprint } : {}),
         ...(chatSemanticReceipt ? { chatSemanticReceipt } : {}),
+        ...(agentInsight ? { agentInsight } : {}),
         ...(writingStyle && writingStyleAuthorization ? { writingStyle, writingStyleAuthorization } : {}),
     };
 }
@@ -1004,6 +1041,17 @@ function parseMemoryQueueAdmission(value: unknown, claim: string): MemoryQueueAd
     if (!isRecord(value) || value.version !== 1) return null;
     const chatSemanticReceipt = parseBoundChatSemanticReceipt(value, claim);
     if (chatSemanticReceipt === null) return null;
+    const agentInsight = value.agentInsight === undefined
+        ? undefined : parseAgentInsightRevision(value.agentInsight);
+    if (agentInsight === null) return null;
+    let insightTarget: MemoryQueueAdmissionEnvelope["insightTarget"];
+    if (value.insightTarget !== undefined) {
+        if (!agentInsight || !isRecord(value.insightTarget)) return null;
+        const claimId = requiredString(value.insightTarget.claimId);
+        const revisionId = requiredString(value.insightTarget.revisionId);
+        if (!claimId || !revisionId) return null;
+        insightTarget = { claimId, revisionId };
+    }
     if (value.origin !== "type_a" && value.origin !== "memory_candidate"
         && value.origin !== "explicit_user_instruction") return null;
     if (!includesString(MEMORY_TYPES, value.memoryType)
@@ -1035,6 +1083,8 @@ function parseMemoryQueueAdmission(value: unknown, claim: string): MemoryQueueAd
         version: 1,
         origin: value.origin,
         ...(chatSemanticReceipt ? { chatSemanticReceipt } : {}),
+        ...(agentInsight ? { agentInsight } : {}),
+        ...(insightTarget ? { insightTarget } : {}),
         memoryType: value.memoryType,
         sensitivity: value.sensitivity,
         authority: value.authority,
@@ -1711,7 +1761,7 @@ export class InMemoryMemoryGovernanceRepository implements MemoryGovernanceRepos
             if (current.commitSequence >= Number.MAX_SAFE_INTEGER) {
                 throw new MemoryGovernancePersistenceError("invalid_state");
             }
-            draft.schemaVersion = MEMORY_GOVERNANCE_SCHEMA_VERSION;
+            draft.schemaVersion = current.schemaVersion === 4 || draft.schemaVersion === 4 ? MEMORY_GOVERNANCE_SCHEMA_VERSION : MEMORY_GOVERNANCE_BASE_SCHEMA_VERSION;
             draft.commitSequence = current.commitSequence + 1;
             const next = normalizeDeviceMemoryGovernanceStateV1(draft);
             if (!next) throw new MemoryGovernancePersistenceError("invalid_state");
@@ -1760,7 +1810,7 @@ export interface IndexedDbMemoryGovernanceRepositoryOptions {
 }
 
 interface PersistedMetaRecord {
-    schemaVersion: 1 | 2 | 3;
+    schemaVersion: 1 | 2 | 3 | 4;
     commitSequence: number;
 }
 
@@ -1836,7 +1886,7 @@ export class IndexedDbMemoryGovernanceRepository implements MemoryGovernanceRepo
                 if (current.commitSequence >= Number.MAX_SAFE_INTEGER) {
                     throw new MemoryGovernancePersistenceError("invalid_state");
                 }
-                draft.schemaVersion = MEMORY_GOVERNANCE_SCHEMA_VERSION;
+                draft.schemaVersion = current.schemaVersion === 4 || draft.schemaVersion === 4 ? MEMORY_GOVERNANCE_SCHEMA_VERSION : MEMORY_GOVERNANCE_BASE_SCHEMA_VERSION;
                 draft.commitSequence = current.commitSequence + 1;
                 const next = normalizeDeviceMemoryGovernanceStateV1(draft);
                 if (!next) throw new MemoryGovernancePersistenceError("invalid_state");
@@ -2011,7 +2061,7 @@ export class IndexedDbMemoryGovernanceRepository implements MemoryGovernanceRepo
             const request = metaStore.get(META_KEY);
             request.onsuccess = () => {
                 const current = request.result as PersistedMetaRecord | undefined;
-                if (!current || current.schemaVersion !== 3 || current.commitSequence !== expectedCommitSequence) {
+                if (!current || (current.schemaVersion !== 3 && current.schemaVersion !== 4) || current.commitSequence !== expectedCommitSequence) {
                     return;
                 }
                 try {
@@ -2023,7 +2073,7 @@ export class IndexedDbMemoryGovernanceRepository implements MemoryGovernanceRepo
                     return;
                 }
                 committed = true;
-                metaStore.put({ schemaVersion: 3, commitSequence: next.commitSequence } satisfies PersistedMetaRecord, META_KEY);
+                metaStore.put({ schemaVersion: next.schemaVersion, commitSequence: next.commitSequence } satisfies PersistedMetaRecord, META_KEY);
                 for (const storeName of ARRAY_STORES) {
                     const store = transaction.objectStore(storeName);
                     store.clear();

@@ -1,6 +1,6 @@
 # PA Agent Current Architecture
 
-Updated: 2026-10-15
+Updated: 2026-12-03
 
 Status: Current runtime contract. The pre-v2 migration plan is archived at [pa-agent-architecture-plan-pre-v2-closeout.md](../archive/pa-agent-architecture-plan-pre-v2-closeout.md).
 
@@ -415,6 +415,14 @@ change disposes the old scheduling/recovery instance before new work. Flag-off
 does not restore the removed legacy one-hop expansion: it keeps the direct
 retrieval path. The flags are rollout controls, not ordinary settings or model
 arguments, and no user-facing technical switch is added.
+
+### Conversation history and insight memory
+
+Chat can use `search_conversations` to look up retained messages and their neighbors within the current vault and request scope. ChatHistory supplies message identities, roles and source dependencies. Both the search and subsequent use of its sources require current Forget markers for this vault, including in legacy mode. If Memory cannot read those markers, the user can still open the original chat. The Agent decides whether earlier work applies to the request. [History tool](../../src/ai-services/conversation-history-tool.ts) · [Source admission](../../src/ai-services/task-source-run.ts)
+
+The Agent can propose a scoped project observation or revise an existing one through `manage_agent_insight`. The host binds each proposal to the turn that produced it. After the completed answer is saved, the host verifies the cited source messages. Memory applies its existing admission policy and stores the observation as a versioned project-context claim. The revision records the evidence the user can inspect and the actual input dependencies used for subsequent permission checks. A proposal requiring review opens from the corresponding Chat answer. Keeping it preserves PA authorship. The device-local governance schema and rollback projection keep these revisions and pending proposals out of legacy clients that cannot represent their source restrictions. [Proposal tool](../../src/ai-services/agent-insight-tool.ts) · [Admission](../../src/pa/memory-admission-coordinator.ts) · [Rollback](../../src/pa/memory-governance-rollback.ts)
+
+Memory selects relevant eligible observations for each request. Chat binds a visible mention to its delivered answer and revision so a later correction can target the right record. A standing default requires the user's explicit long-term intent. Forget removes the claim's text, linked queue and recovery copies, and suppresses retrieval of its original evidence and directly derived replies across conversations. Deleting a source chat after admission leaves the observation available within its original permissions. [Selection and mentions](../../src/pa/agent-insight-memory.ts) · [Governance lifecycle](../../src/pa/memory-governance-coordinator.ts) · [Product contract](../product/specs/pa-agent-insight-memory-product-spec.md)
 
 ### Bounded miss recovery
 

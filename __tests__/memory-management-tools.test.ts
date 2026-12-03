@@ -9,6 +9,10 @@ import { PaAgentRuntime } from "../src/ai-services/pa-agent-runtime";
 import { TaskSourceConstraintState } from '../src/ai-services/task-source-constraint';
 
 jest.mock("obsidian");
+jest.mock("../src/ai-services/bundled-skills", () => ({
+    BUNDLED_SKILL_IDS: [],
+    BUNDLED_SKILL_RESOURCES: [],
+}));
 
 const MEMORY_MANAGEMENT_TOOL_NAMES = [
     "get_memory_status",
@@ -289,4 +293,110 @@ describe("B-140 T-08 Memory management Chat tools", () => {
             expect(call).not.toHaveBeenCalled();
         }
     });
+});
+
+describe("B-199 Chat history and agent insight tools", () => {
+    it("registers search_conversations and returns host-owned identities and lineage", async () => {
+        const host = createHost();
+        const search: jest.Mock = jest.fn(async () => ({
+            kind: "conversation-search" as const,
+            mode: "topic" as const,
+            query: "handoff",
+            matches: [{
+                conversationId: "old-conversation",
+                title: "Old handoff",
+                updatedAt: "2026-12-01T00:00:00.000Z",
+                sourceScope: "combined" as const,
+                turnIndex: 3,
+                message: {
+                    messageId: "old-user",
+                    role: "user" as const,
+                    contentHash: "12345678",
+                    turnIndex: 3,
+                    observedAt: "2026-12-01T00:00:00.000Z",
+                    hostKind: "ordinary_user_statement",
+                    snippet: "The handoff waited on another team.",
+                    relation: "match" as const,
+                },
+                neighbors: [],
+            }],
+            coverage: { state: "complete" as const },
+        }));
+        (host as { conversationHistory?: unknown }).conversationHistory = { search };
+        const registry = createRuntimeRegistry(host);
+
+        const result = await registry.execute("search_conversations", {
+            query: "handoff",
+            limit: 1,
+        }, {
+            host,
+            runSourceSelection: {
+                schemaVersion: 1,
+                scope: "combined",
+                selectionId: "selection",
+                userMessageId: "current-user",
+            },
+            memoryActionRequest: {
+                runId: "run",
+                userMessageId: "current-user",
+                userPrompt: "Schedule the handoff",
+                userPromptHash: "hash",
+                conversationId: "current-conversation",
+                isCurrent: () => true,
+            },
+        });
+
+        expect(search).toHaveBeenCalledWith(expect.objectContaining({
+            sourceScope: "combined",
+            currentConversationId: "current-conversation",
+            query: "handoff",
+        }));
+        expect(result.ok).toBe(true);
+        expect(result.content).toMatchObject({
+            kind: "conversation-search",
+            matches: [expect.objectContaining({ conversationId: "old-conversation" })],
+        });
+        expect(result.inputLineage?.completeness).toBe("complete");
+        expect(result.inputLineage?.dependencies).toEqual([{
+            kind: "conversation",
+            conversationId: "old-conversation",
+            messageId: "old-user",
+            contentHash: "12345678",
+            role: "user",
+        }]);
+        expect(result.sourceRecords?.[0]).toMatchObject({
+            capabilityName: "search_conversations",
+            sourceBoundary: "read-only-tool",
+            statusOnly: true,
+            redacted: true,
+            metadata: expect.objectContaining({ sourceDependency: true }),
+        });
+    });
+
+    it("does not call the private history port in a web-only run", async () => {
+        const host = createHost();
+        const search: jest.Mock = jest.fn();
+        (host as { conversationHistory?: unknown }).conversationHistory = { search };
+        const registry = createRuntimeRegistry(host);
+
+        const result = await registry.execute("search_conversations", {
+            query: "handoff",
+        }, {
+            host,
+            runSourceSelection: {
+                schemaVersion: 1,
+                scope: "web",
+                selectionId: "selection",
+                userMessageId: "current-user",
+            },
+        });
+
+        expect(search).not.toHaveBeenCalled();
+        expect(result.content).toEqual({
+            kind: "conversation-search",
+            available: false,
+            reason: "private_sources_excluded",
+        });
+    });
+
 });

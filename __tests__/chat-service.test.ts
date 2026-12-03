@@ -968,6 +968,101 @@ describe('native tool call fixtures', () => {
 });
 
 describe('ChatService.streamLLM integration', () => {
+    it('delivers a pending Memory confirmation after the action advances its own governance epoch', async () => {
+        const prompt = '以后做跨团队排期都检查采购审批。';
+        const requests: string[] = [];
+        const events: CanonicalAgentEvent[] = [];
+        const model = { bindTools: jest.fn(() => model), stream: async function* (input: unknown) {
+            requests.push(JSON.stringify(input));
+            if (requests.length === 1) yield { tool_call_chunks: [{ index: 0, id: 'load-memory', name: 'load_tools',
+                args: JSON.stringify({ names: ['manage_memory'] }) }], response_metadata: { finish_reason: 'tool_calls' } };
+            else if (requests.length === 2) yield { tool_call_chunks: [{ index: 0, id: 'remember', name: 'manage_memory',
+                args: JSON.stringify({ action: 'remember', userExpression: prompt, content: prompt,
+                    memoryType: 'preference', sensitivity: 'medium' }) }], response_metadata: { finish_reason: 'tool_calls' } };
+            else yield { content: '请在记忆中确认保留。', response_metadata: { finish_reason: 'stop' } };
+        } };
+        mockCreateChatModel.mockResolvedValue(model);
+        let sequence = 0;
+        const execute = jest.fn(async () => {
+            sequence++;
+            return { kind: 'memory-action', action: 'remember', status: 'needs_confirmation', queueItemId: 'pending-approval' };
+        });
+        const host = Object.assign(createPlugin(), {
+            getTaskSourceAuthorityEpoch: () => String(sequence),
+            getMemoryEvidenceEpoch: () => 'approval-notes-epoch',
+            memoryActions: { execute },
+            memoryManagement: { prepareObservation: async () => ({ ready: true, stateFingerprint: String(sequence),
+                aggregateCurrent: true, validItemIndexes: [0] }) },
+        });
+        const service = new ChatService(host as unknown as ConstructorParameters<typeof ChatService>[0]);
+        try {
+            await service.streamLLM(prompt, jest.fn(), undefined, [], { conversationId: 'approval-chat', memoryMode: 'auto',
+                onLifecycleEvent: event => events.push(event),
+                runSourceSelection: { schemaVersion: 1, scope: 'combined', selectionId: 'approval', userMessageId: 'request' } });
+        } finally { service.dispose(); }
+        expect(execute).toHaveBeenCalledTimes(1);
+        const observations = events.flatMap(event => event.type === 'message_end' && event.message.role === 'toolResult'
+            && event.message.toolName === 'manage_memory' ? [event.message] : []);
+        expect(observations[0]?.content.promptText).toContain('pending-approval');
+        expect(requests[2]).toContain('needs_confirmation');
+        expect(requests[2]).toContain('pending-approval');
+    });
+
+    it('forwards an admitted earlier Chat message to the model and binds its ancestry to the resulting insight call', async () => {
+        const previous = { kind: 'conversation', conversationId: 'previous', messageId: 'previous-user',
+            role: 'user', contentHash: 'abcdef12' } as const;
+        const requests: string[] = [];
+        const stage = jest.fn<import('../src/ai-services/agent-insight-tool').AgentInsightStagePort['stage']>()
+            .mockResolvedValue({ kind: 'agent-insight-action', action: 'propose', status: 'staged' });
+        const model = { bindTools: jest.fn(() => model), stream: async function* (input: unknown) {
+            requests.push(JSON.stringify(input));
+            if (requests.length === 1) yield { tool_call_chunks: [{ index: 0, id: 'load-history', name: 'load_tools',
+                args: JSON.stringify({ names: ['search_conversations', 'manage_agent_insight'] }) }], response_metadata: { finish_reason: 'tool_calls' } };
+            else if (requests.length === 2) yield { tool_call_chunks: [{ index: 0, id: 'read-earlier', name: 'search_conversations',
+                args: JSON.stringify({ query: '交接' }) }], response_metadata: { finish_reason: 'tool_calls' } };
+            else if (requests.length === 3) yield { tool_call_chunks: [{ index: 0, id: 'propose-from-both', name: 'manage_agent_insight',
+                args: JSON.stringify({ action: 'propose', subject: '交接', applicability: '跨团队排期', conclusion: '核实交接等待',
+                    evidence: [{ conversationId: 'previous', messageId: 'previous-user' }, { current: true }] }) }],
+                response_metadata: { finish_reason: 'tool_calls' } };
+            else yield { content: '排期已整理。', response_metadata: { finish_reason: 'stop' } };
+        } };
+        mockCreateChatModel.mockResolvedValue(model);
+        const plugin = Object.assign(createPlugin(), { isPersonalSourceCurrent: () => true, agentInsightActions: { stage }, conversationHistory: {
+            captureSources: async () => ({ isCurrent: () => true, includes: () => true }),
+            search: async () => ({ kind: 'conversation-search', mode: 'topic', coverage: { state: 'complete' },
+                matches: [{ conversationId: 'previous', updatedAt: '2026-12-01', sourceScope: 'combined', turnIndex: 0,
+                    message: { messageId: previous.messageId, role: 'user', contentHash: previous.contentHash,
+                        observedAt: '2026-12-01', turnIndex: 0, hostKind: 'ordinary_user_statement',
+                        snippet: '上次交接在等接口资料', relation: 'match' }, neighbors: [] }] }),
+        } });
+        const service = new ChatService(plugin as unknown as ConstructorParameters<typeof ChatService>[0]);
+        try {
+            const delivered = { claimId: 'claim-delivered', revisionId: 'rev-delivered' };
+            const unused = { claimId: 'claim-not-mentioned', revisionId: 'rev-not-mentioned' };
+            await service.streamLLM('这次交接在等另一组确认，请更新排期。', jest.fn(), undefined, [{
+                role: 'assistant', content: '上次审批需要等待。',
+                inputLineage: completeInputLineage([{ kind: 'personal', source: { state: 'identified', mode: 'governed',
+                    revisions: [delivered, unused] } }]),
+                memoryMetadata: { hasMemoryContent: true, allowedMemorySourcePaths: [], insightMentions: [delivered] },
+            }, { role: 'user', content: '这次不用留缓冲。', inputLineage: completeInputLineage([{ kind: 'user-text', messageId: 'intervening' }]) }], {
+                conversationId: 'current', memoryMode: 'auto',
+                runSourceSelection: { schemaVersion: 1, scope: 'combined', selectionId: 'combined', userMessageId: 'current-user' },
+            });
+        } finally { service.dispose(); }
+        expect(JSON.stringify(model.bindTools.mock.calls)).toContain('manage_agent_insight');
+        expect(requests[0]).toContain('rev-delivered');
+        expect(requests[0]).not.toContain('rev-not-mentioned');
+        expect(requests[0]).toContain('use search_conversations');
+        expect(requests[2]).toContain('上次交接在等接口资料');
+        expect(requests[3]).toContain('host_verifies_after_completed_turn');
+        expect(stage).toHaveBeenCalledWith(expect.objectContaining({
+            toolCallId: 'propose-from-both',
+            binding: expect.objectContaining({ conversationId: 'current', userMessageId: 'current-user' }),
+            proposal: expect.objectContaining({ evidence: expect.arrayContaining([expect.objectContaining({ current: true })]) }),
+            inputLineage: { schemaVersion: 1, completeness: 'complete',
+                dependencies: expect.arrayContaining([previous, { kind: 'user-text', messageId: 'current-user' }]) },
+        }));
+    });
     it.each([
         { epochChanged: false, pressure: false }, { epochChanged: true, pressure: false },
         { epochChanged: false, pressure: true }, { epochChanged: true, pressure: true },

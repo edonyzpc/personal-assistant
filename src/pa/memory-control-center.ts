@@ -77,6 +77,7 @@ export type MemoryControlCenterAction =
 
 export interface MemoryControlCenterItem {
     writingStyle?: import('./memory-governance-view').GovernedMemoryRecordView['writingStyle'];
+    hasInsightSources?: true;
     id: string;
     claimId?: string;
     /** Read-only revision identity captured when the item was displayed. */
@@ -92,6 +93,13 @@ export interface MemoryControlCenterItem {
     observedAt?: string;
     updatedAt?: string;
     supportedActions: MemoryControlCenterAction[];
+}
+
+export interface MemoryInsightSourceMessage {
+    role: "user" | "assistant" | "unclassified";
+    observedAt: string;
+    conversationTitle?: string;
+    text?: string;
 }
 
 export interface MemoryControlCenterRecentChange {

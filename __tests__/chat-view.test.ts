@@ -4,6 +4,7 @@ import { installObsidianDocumentHelpers } from './helpers/obsidian-dom';
 import { Component, MarkdownRenderer, MarkdownView, Modal, Notice, Platform, Setting, TFile, type App } from 'obsidian';
 import type { ChatAgentStatus, ChatMessage, StreamLLMOptions } from '../src/ai-services/chat-service';
 import type { AgentEvent, LegacyAgentEvent, PaAgentMessage } from '../src/ai-services/chat-types';
+import { buildMemoryManagementEvidence } from '../src/ai-services/memory-management-evidence';
 import { CHAT_MENU_IDLE_CLOSE_MS, formatOperationsPreview, LLMView, PA_CHAT_SUBAGENT_ICON } from '../src/chat/chat-view';
 import { mergeContextUsedItems, normalizeContextUsedItems } from '../src/chat/formatters';
 import type { NativeMarkdownBridge } from '../src/ui/native-markdown-bridge';
@@ -14191,6 +14192,110 @@ describe('LLMView turn lifecycle', () => {
         expect(allText(containerEl)).toContain('Current vault');
         expect(allText(containerEl)).toContain('Personalization context, not a note citation');
         expect(allText(containerEl)).not.toContain('Status only');
+    });
+
+    it('opens the exact pending Memory request from a delivered remember receipt', async () => {
+        const { view, containerEl, plugin } = createView();
+        const request = { action: 'remember', status: 'needs_confirmation', queueItemId: 'handoff-candidate' };
+        Object.assign(plugin, { hasPendingMemoryReview: (id: string) => id === request.queueItemId });
+        await view.onOpen();
+        view.prefillComposer('Remember our handoff rule.');
+        getElementByClass(containerEl, 'send-button-visible').click();
+        await flushPromises();
+        const call = streamCalls[0];
+        emitCanonical(call, canonicalEvent({ type: 'agent_start' }));
+        emitCanonical(call, canonicalEvent({ type: 'turn_start' }));
+        const evidence = buildMemoryManagementEvidence({ tool: 'manage_memory', operation: 'action',
+            stateFingerprint: 'handoff-queue', request, content: { kind: 'memory-action', ...request } });
+        emitCanonical(call, canonicalEvent({ type: 'message_end', message: toolResultMessage('receipt', {
+            toolName: 'manage_memory', content: { promptText: '', includeInNextPrompt: true,
+                metadata: { memoryManagementContractVersion: 1, memoryManagementEvidence: evidence } },
+        }) }));
+        emitCanonical(call, canonicalEvent({ type: 'message_end',
+            message: assistantMessage('answer', [{ type: 'text', text: 'This request is waiting for review.' }]) }));
+        emitCanonical(call, canonicalEvent({ type: 'turn_end', status: 'completed' }));
+        emitCanonical(call, canonicalEvent({ type: 'agent_end', status: 'completed' }));
+        call.resolve();
+        await waitForTurnCompletion(view);
+        getButtonByText(containerEl, 'Review memory').click();
+        expect(plugin.openMemorySettings).toHaveBeenCalledWith(request.queueItemId);
+        await view.onClose();
+    });
+
+    it('opens a post-save insight review from its answer, including after reopening the chat', async () => {
+        const manager = new ChatHistoryManager({ store: new MemoryChatHistoryStore(), generateId: () => 'insight-chat' });
+        const first = createView({ chatHistoryManager: manager });
+        const queueId = 'pending-handoff-observation';
+        const reviews = new Map([['other-run', ['unrelated-review']]]);
+        Object.assign(first.plugin, {
+            getPendingInsightReviewsByRun: () => new Map(reviews),
+            hasPendingMemoryReview: (id: string) => Array.from(reviews.values()).some(ids => ids.includes(id)),
+        });
+        await first.view.onOpen();
+        first.view.prefillComposer('Plan the handoff.');
+        getElementByClass(first.containerEl, 'send-button-visible').click();
+        await flushPromises();
+        const call = streamCalls[0];
+        emitCanonical(call, canonicalEvent({ type: 'agent_start' }));
+        emitCanonical(call, canonicalEvent({ type: 'turn_start' }));
+        emitCanonical(call, canonicalEvent({ type: 'message_end',
+            message: assistantMessage('answer', [{ type: 'text', text: 'Here is the handoff plan.' }]) }));
+        emitCanonical(call, canonicalEvent({ type: 'turn_end', status: 'completed' }));
+        emitCanonical(call, canonicalEvent({ type: 'agent_end', status: 'completed' }));
+        call.resolve();
+        await waitForTurnCompletion(first.view);
+        expect(getButtonsByText(first.containerEl, 'Review memory')).toHaveLength(0);
+
+        reviews.set('run_ui_1', [queueId]);
+        await first.emitSettingsChanged();
+        const [review] = getButtonsByText(first.containerEl, 'Review memory');
+        expect(review.getAttribute('data-pa-memory-review')).toBe(queueId);
+        await first.view.onClose();
+
+        const reopened = siblingView(first);
+        await reopened.view.onOpen();
+        for (let i = 0; i < 8 && !reopened.view.chatHistory.length; i++) await flushPromises();
+        await yieldToRestoreScheduler();
+        const restored = getButtonsByText(reopened.containerEl, 'Review memory');
+        expect(restored).toHaveLength(1);
+        restored[0].click();
+        expect(first.plugin.openMemorySettings).toHaveBeenCalledWith(queueId);
+        reviews.delete('run_ui_1');
+        await first.emitSettingsChanged();
+        expect(getButtonsByText(reopened.containerEl, 'Review memory')).toHaveLength(0);
+        await reopened.view.onClose();
+    });
+
+    it('links only the saved insight mentioned in the delivered canonical answer', async () => {
+        const { view, containerEl, plugin } = createView();
+        await view.onOpen();
+        view.prefillComposer('安排下次跨团队交接');
+        getElementByClass(containerEl, 'send-button-visible').click();
+        await flushPromises();
+        const call = streamCalls[0];
+        emitCanonical(call, canonicalEvent({ type: 'agent_start' }));
+        emitCanonical(call, canonicalEvent({ type: 'turn_start' }));
+        call.options.onTurnMetadata?.({
+            hasMemoryContent: true, allowedMemorySourcePaths: [],
+            availableInsightMentions: ['one', 'two'].map(id => ({
+                claimId: `claim-${id}`, revisionId: `rev-${id}`, mentionId: `PA-insight:rev-${id}`,
+            })),
+        });
+        const answer = '之前的交接等过审批（两天），这次可以先核实。（PA-insight:rev-two）';
+        call.onChunk(answer);
+        emitCanonical(call, canonicalEvent({ type: 'message_end',
+            message: assistantMessage('answer', [{ type: 'text', text: answer }]) }));
+        emitCanonical(call, canonicalEvent({ type: 'turn_end', status: 'completed' }));
+        emitCanonical(call, canonicalEvent({ type: 'agent_end', status: 'completed' }));
+        call.resolve();
+        await waitForTurnCompletion(view);
+        expect(view.chatHistory[1].content).toBe('之前的交接等过审批（两天），这次可以先核实。');
+        expect(view.chatHistory[1].memoryMetadata?.insightMentions).toEqual([
+            { claimId: 'claim-two', revisionId: 'rev-two' },
+        ]);
+        getButtonByText(containerEl, 'Saved understanding').click();
+        expect(plugin.openMemorySettings).toHaveBeenCalledWith('claim-two');
+        await view.onClose();
     });
 
     it('keeps the rendered Memory references callout when metadata arrives after the final chunk', async () => {

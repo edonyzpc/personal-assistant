@@ -12,6 +12,7 @@ import { fitFullHistorySteps, formatHistoryMessagesSteps, formatSemanticHistoryS
 import { finishContextSteps } from '../cooperative-task';
 import { isCurrentHistorySummarySteps, type PaAgentContextSummaries } from "./PaAgentContextSummaryTypes";
 import type { GenerationInputBackgroundSources } from "../generation-input-snapshot";
+import type { InputDependency } from "../input-lineage";
 
 export const MEMORY_CONTEXT_MAX_CHARS = 6_000;
 
@@ -28,6 +29,12 @@ export interface PaAgentInjectedContext {
     vaultInsights?: string;
     /** Bounded output from the governed Memory selector; context only. */
     governedMemoryContext?: string;
+    /** Request-relevant typed project insights; excluded from ordinary global background. */
+    agentInsightContext?: string;
+    /** Host-selected exact revision identities for delivered-mention binding. */
+    agentInsightSelections?: Array<{ claimId: string; revisionId: string; mentionId: string }>;
+    /** Host-only actual dependencies of selected insights; never rendered to the model. */
+    agentInsightDependencies?: InputDependency[];
     /** UI-only trace; never serialized into the model prompt. */
     governedMemoryTrace?: Array<{
         claimId: string;
@@ -252,6 +259,9 @@ export function formatInjectedContext(context: PaAgentInjectedContext | undefine
         }
     }
     if (context.writingStyleContext) blocks.push(context.writingStyleContext);
+    if (context.agentInsightContext?.trim()) {
+        blocks.push(context.agentInsightContext.trim());
+    }
     if (context.pageletHandoff) {
         const handoff = createPageletChatHandoffContext(context.pageletHandoff);
         // Host-only ancestry stays with admission and Writing records. The
