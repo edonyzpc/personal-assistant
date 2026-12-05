@@ -2571,6 +2571,63 @@ body.is-mobile .pa-chat-source-scope-control {
 	margin-right: auto;
 }
 
+.pa-chat-context-usage-ring-control,
+.pa-chat-context-usage-menu-control {
+	position: relative;
+	display: inline-flex;
+	flex: 0 0 auto;
+	align-items: center;
+}
+
+.pa-chat-context-usage-ring-control:has(> button.pa-chat-context-usage-ring[hidden]) {
+	display: none;
+}
+
+.llm-buttons button.pa-chat-context-usage-ring {
+	width: 28px;
+	height: 28px;
+	padding: 0;
+	border-radius: 50%;
+	border: 1px solid var(--background-modifier-border);
+	background: var(--background-secondary);
+	color: var(--text-muted);
+}
+
+.llm-buttons button.pa-chat-context-usage-ring:hover:not(:disabled),
+.llm-buttons button.pa-chat-context-usage-ring:focus-visible:not(:disabled) {
+	border-color: var(--interactive-accent);
+	background: var(--background-modifier-hover);
+	color: var(--text-normal);
+	box-shadow: 0 0 0 2px var(--background-modifier-border-hover);
+}
+
+.pa-chat-context-usage-ring-svg {
+	width: 18px;
+	height: 18px;
+	overflow: visible;
+	transform: rotate(-90deg);
+}
+
+.pa-chat-context-usage-ring-track,
+.pa-chat-context-usage-ring-progress {
+	fill: none;
+	stroke-width: 2;
+}
+
+.pa-chat-context-usage-ring-track {
+	stroke: var(--background-modifier-border);
+}
+
+.pa-chat-context-usage-ring-progress {
+	stroke: var(--interactive-accent);
+	stroke-linecap: round;
+	transition: none;
+}
+
+.llm-view.is-compact .pa-chat-context-usage-ring-control {
+	display: none;
+}
+
 .llm-view.is-compact .pa-chat-memory-control,
 .llm-view:not(.is-compact) .pa-chat-compact-memory-action {
 	display: none;
@@ -3008,6 +3065,27 @@ body.is-mobile .llm-buttons button.pa-chat-icon-button::before {
 	margin: 7px 10px;
 	background: var(--background-modifier-border);
 	opacity: 0.72;
+}
+
+.pa-chat-context-usage-value {
+	display: grid;
+	min-width: 190px;
+	padding: 2px 11px 7px;
+	gap: 3px;
+}
+
+.pa-chat-context-usage-headline {
+	color: var(--text-normal);
+	font-size: 0.95em;
+	font-weight: 620;
+	line-height: 1.25;
+}
+
+.pa-chat-context-usage-detail,
+.pa-chat-context-usage-empty {
+	color: var(--text-muted);
+	font-size: 0.85em;
+	line-height: 1.25;
 }
 
 .pa-chat-menu .pa-chat-menu-item {

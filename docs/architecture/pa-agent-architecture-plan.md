@@ -752,14 +752,18 @@ The general vault tools use Obsidian public APIs at the existing minimum App ver
 - `PaAgentContextProjector`: controlled context injection and history projection measured after JSON escaping and wrappers. Valid source-bound summaries can replace complete old turns; the latest complete turn and selected Writing parent stay intact. Without a valid summary, complete source text remains available.
 - `PaAgentContextHygiene`: removes status-only noise and repairs orphaned tool/message shapes.
 - `PaAgentContextCompactor`: lossless encoding or source-bound summaries of old successful read-only observations, protecting the latest two cycles, Writing preparation and effect receipts. Canonical evidence remains unchanged.
-- `PaAgentContextBudget`: pressure estimates against a verified model window and output reserve when known, otherwise a character fallback. Estimates guide compression; they do not establish provider acceptance or justify dropping required input.
+- `PaAgentContextBudget` estimates pressure against the active Chat deployment's window and output reserve. Under [DEC-083](../product/decisions/dec-083-chat-model-context-window.md), an unknown window uses 200,000 tokens. Estimates guide compression and preserve required input.
+
+Each main Chat request takes one window snapshot when preparation begins. Prompt projection, compaction and the usage event at dispatch share that snapshot. A later tool turn can therefore use a newly resolved window. On success the view corrects that attempt's estimate with the provider's input count when available. On cancellation or failure it restores the last successful reading. [Chat display rules](../product/specs/pa-chat-model-context-window-product-spec.md#chat-显示规则)
+
+For compaction, an explicit request output limit takes precedence. Otherwise, a verified route reserve or maximum output below the verified window supplies the baseline reserve. A smaller manual window scales that reserve proportionally, rounded up. With no reliable baseline pair, PA reserves one tenth of the window, rounded up and capped by any known maximum output. These calculations only size the local input budget. [Budget implementation](../../src/ai-services/context/PaAgentContextBudget.ts)
 
 Current top-level constants:
 
 | Budget | Current value | Meaning |
 | --- | ---: | --- |
 | Chat history | 60,000 chars | Soft summary target under whole-request pressure; not a rejection or truncation threshold. |
-| Local answer request | Verified window minus output reserve and 512-token safety margin; otherwise 120,000 chars | Final rendered messages and bound schema are measured together. The character value is an unknown-model fallback, not a universal model limit. |
+| Local answer request | The smaller of the verified maximum input and the window left after reserving output, with a 512-token protocol margin. Omit the maximum-input cap when unknown. | Measure the final messages and bound schema together. A larger manual window can only maintain or increase this soft threshold for the same route, mode and output settings. |
 | Read-only tool context | 24,000 chars | Bounded injected tool/context payload. |
 | Loop observation aggregate | 64,000 chars | Soft reduction target under whole-request pressure. |
 | Model/remote attempt | 1,800,000 ms | Per physical request/execution, including response consumption; capability override allowed. |

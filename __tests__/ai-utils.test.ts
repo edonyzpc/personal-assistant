@@ -22,6 +22,8 @@ import {
 } from '../src/ai-services/ai-utils';
 import { PaAgentContextSummarizer } from '../src/ai-services/context/PaAgentContextSummarizer';
 import { resolvePaAgentInputTokenLimit } from '../src/ai-services/context/PaAgentContextBudget';
+import { createConnectionDefaults } from '../src/ai-services/provider-definitions';
+import type { AIConnectionsSettings } from '../src/ai-services/ai-connection-types';
 import { PageletStructuredReviewResultSchema } from '../src/pagelet/pa-review-schemas';
 import { writeFileSync } from 'node:fs';
 
@@ -338,6 +340,90 @@ describe('native tool calling capability', () => {
         expect(resolvePaAgentModelBudgetFacts({ provider: 'qwen', model: 'deepseek-v4.1-flash',
             baseURL: 'https://third-party.invalid/v1' })).toEqual({
             contextWindowSource: 'unknown', outputReserveSource: 'unknown',
+        });
+    });
+    it('resolves Chat context windows from the effective route without credential admission', () => {
+        const connection = {
+            ...createConnectionDefaults('openai'),
+            id: 'work',
+            name: 'Work',
+            endpoints: { chat: 'https://api.openai.com/v1?apiKey=raw-secret' },
+            models: { ...createConnectionDefaults('openai').models, chat: ' private-gateway-model ' },
+            secretRef: 'work-key',
+            revision: 0,
+            contextWindowOverrides: {
+                chat: { 'private-gateway-model': 64_000 },
+            },
+        };
+        const settings: AIConnectionsSettings = {
+            schemaVersion: 1,
+            connections: [connection],
+            defaultConnectionId: connection.id,
+            bindings: { chat: { mode: 'inherit' }, embedding: { mode: 'inherit' }, image: { mode: 'inherit' } },
+            memorySelection: { revision: 'saved', cause: 'configuration-change' },
+            migrationVersion: 1,
+        };
+        const host = {
+            settings: {
+                aiConnections: settings,
+                aiProvider: 'openai',
+                baseURL: 'https://api.openai.com/v1?apiKey=raw-secret',
+                chatModelName: ' private-gateway-model ',
+                embeddingModelName: 'text-embedding-3-small',
+            },
+            getAPIToken: async () => 'offline-token',
+            log: () => undefined,
+        };
+        const aiUtils = new AIUtils(host);
+        const manual = aiUtils.getChatContextWindow(false);
+        expect(manual).toMatchObject({
+            contextWindowTokens: 64_000,
+            windowSource: 'manual',
+        });
+        expect(manual.routeKey).toContain('"work"');
+        expect(manual.routeKey).toContain('"https://api.openai.com/v1"');
+        expect(manual.routeKey).toContain('"private-gateway-model"');
+        expect(manual.routeKey).toContain('false');
+        expect(manual.routeKey).not.toContain('raw-secret');
+        expect(manual.autoContextWindowTokens).toBeUndefined();
+
+        const verifiedHost = {
+            ...host,
+            getAIConnectionChatContextWindow: (id: string, thinking: boolean) => ({
+                routeKey: JSON.stringify(['chat', id, 'official', thinking]),
+                contextWindowTokens: thinking ? 128_000 : 96_000,
+                windowSource: 'verified' as const,
+            }),
+        };
+        const verified = new AIUtils(verifiedHost).getChatContextWindow(true);
+        expect(verified).toEqual({
+            routeKey: JSON.stringify(['chat', 'work', 'official', true]),
+            contextWindowTokens: 128_000,
+            windowSource: 'verified',
+        });
+
+        settings.bindings.chat = { mode: 'unconfigured' };
+        expect(new AIUtils(host).getChatContextWindow()).toMatchObject({
+            contextWindowTokens: 200_000,
+            windowSource: 'default',
+        });
+    });
+    it('uses the bundled catalog for a known official Chat route', () => {
+        const aiUtils = new AIUtils({
+            settings: {
+                aiProvider: 'qwen',
+                baseURL: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+                chatModelName: 'deepseek-v4.1-flash',
+                embeddingModelName: 'text-embedding-v4',
+            },
+            getAPIToken: async () => 'offline-token',
+            log: () => undefined,
+        });
+        expect(aiUtils.getChatContextWindow(false)).toMatchObject({
+            contextWindowTokens: 1_000_000,
+            maxInputTokens: 1_000_000,
+            maxOutputTokens: 393_216,
+            windowSource: 'verified',
         });
     });
     it('promotes the official DashScope Function Calling models into the default rollout table', () => {

@@ -1,0 +1,2187 @@
+{
+  "version": 1,
+  "records": [
+    {
+      "route": "dashscope-cn",
+      "modelId": "MiniMax-M2.5",
+      "general": {
+        "maxInputTokens": 196608,
+        "maxOutputTokens": 32768,
+        "contextWindowTokens": 204800
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/minimax-m2-5",
+      "sourceFile": "raw/alibaba_MiniMax-M2.5.html",
+      "sourceSha256": "d7e74d507dceceb4dc4b630ef4e69b76a669cde8b5f06b96cde3351f477cfa79",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-cn",
+      "modelId": "MiniMax/MiniMax-M4",
+      "general": {
+        "contextWindowTokens": 1048576,
+        "maxInputTokens": 1048576
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://help.aliyun.com/zh/model-studio/minimax-m4",
+      "sourceFile": "raw/alibaba-cn_MiniMax__MiniMax-M4.html",
+      "sourceSha256": "a42564661cf4cc79cbe022ced287975de265ee4a8d997eb9af1a18063a65d44d",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-cn",
+      "modelId": "ZHIPU/GLM-5.4",
+      "general": {
+        "maxInputTokens": 1048576,
+        "maxOutputTokens": 131072,
+        "contextWindowTokens": 1048576
+      },
+      "thinking": {
+        "maxInputTokens": 1048576,
+        "maxOutputTokens": 131072
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://help.aliyun.com/zh/model-studio/glm-5-4-by-zhipu",
+      "sourceFile": "raw/alibaba-cn_ZHIPU__GLM-5.4.html",
+      "sourceSha256": "5e1cff45f0040bebf383ea8732f8bf4d4b04ef69e5843d90dfa749689100a214",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-cn",
+      "modelId": "deepseek-v4-pro",
+      "general": {
+        "maxInputTokens": 1000000,
+        "maxOutputTokens": 393216,
+        "contextWindowTokens": 1000000
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/deepseek-v4-pro",
+      "sourceFile": "raw/alibaba_deepseek-v4-pro.html",
+      "sourceSha256": "694767b7e249385863cfc5a556d5f35fd422dea50732f99d83d2f795c8f21467",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-cn",
+      "modelId": "deepseek-v4-pro-0813",
+      "general": {
+        "maxInputTokens": 1000000,
+        "maxOutputTokens": 393216,
+        "contextWindowTokens": 1000000
+      },
+      "thinking": {
+        "maxInputTokens": 1000000,
+        "maxOutputTokens": 393216
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/deepseek-v4-pro",
+      "sourceFile": "raw/alibaba_deepseek-v4-pro.html",
+      "sourceSha256": "694767b7e249385863cfc5a556d5f35fd422dea50732f99d83d2f795c8f21467",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-cn",
+      "modelId": "deepseek-v4.1-flash",
+      "general": {
+        "maxInputTokens": 1000000,
+        "maxOutputTokens": 393216,
+        "contextWindowTokens": 1000000
+      },
+      "thinking": {
+        "maxInputTokens": 1000000,
+        "maxOutputTokens": 393216
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/deepseek-v4-1-flash",
+      "sourceFile": "raw/alibaba_deepseek-v4.1-flash.html",
+      "sourceSha256": "1152876e8a527c8c5e4ba8b35042be5915c77023e0571d193e54066629f46f2d",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-cn",
+      "modelId": "deepseek-v4.1-flash-1017",
+      "general": {
+        "maxInputTokens": 1000000,
+        "maxOutputTokens": 393216,
+        "contextWindowTokens": 1000000
+      },
+      "thinking": {
+        "maxInputTokens": 1000000,
+        "maxOutputTokens": 393216
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/deepseek-v4-1-flash",
+      "sourceFile": "raw/alibaba_deepseek-v4.1-flash.html",
+      "sourceSha256": "1152876e8a527c8c5e4ba8b35042be5915c77023e0571d193e54066629f46f2d",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-cn",
+      "modelId": "glm-5.1",
+      "general": {
+        "maxInputTokens": 202745,
+        "maxOutputTokens": 131072,
+        "contextWindowTokens": 202745
+      },
+      "thinking": {
+        "maxInputTokens": 169984,
+        "maxOutputTokens": 131072
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/glm-5-1",
+      "sourceFile": "raw/alibaba_glm-5.1.html",
+      "sourceSha256": "265d7431b52eef172ab4fa3a9df0073982c87ac4f09e5f899e20be920a0593b5",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-cn",
+      "modelId": "glm-5.2",
+      "general": {
+        "maxInputTokens": 1048576,
+        "maxOutputTokens": 131072,
+        "contextWindowTokens": 1048576
+      },
+      "thinking": {
+        "maxInputTokens": 1048576,
+        "maxOutputTokens": 131072
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/glm-5-2",
+      "sourceFile": "raw/alibaba_glm-5.2.html",
+      "sourceSha256": "ec1ac0251a816847fa203dfd080a4f4e40ad7b16df90aa9983de70eafc068408",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-cn",
+      "modelId": "glm-5.3",
+      "general": {
+        "maxInputTokens": 1048576,
+        "maxOutputTokens": 131072,
+        "contextWindowTokens": 1048576
+      },
+      "thinking": {
+        "maxInputTokens": 1048576,
+        "maxOutputTokens": 131072
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/glm-5-3",
+      "sourceFile": "raw/alibaba_glm-5.3.html",
+      "sourceSha256": "06fe66212db9900eb0c23dabafca4ff1856d52911bb842b69bd0f8de4bb2ae25",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-cn",
+      "modelId": "kimi-k2.5",
+      "general": {
+        "maxInputTokens": 229376,
+        "maxOutputTokens": 16384,
+        "contextWindowTokens": 262144
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/kimi-k2-5",
+      "sourceFile": "raw/alibaba_kimi-k2.5.html",
+      "sourceSha256": "088d3def9d07a57bc018e568c41e4897346a80270cfa8f2dbee64f561983b573",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-cn",
+      "modelId": "kimi-k2.6",
+      "general": {
+        "maxInputTokens": 229376,
+        "maxOutputTokens": 16384,
+        "contextWindowTokens": 262144
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/kimi-k2-6",
+      "sourceFile": "raw/alibaba_kimi-k2.6.html",
+      "sourceSha256": "918538197843348f6fa464ffda2bfdfec7083e1b8aada4f26bf291b05d538fef",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-cn",
+      "modelId": "kimi-k3",
+      "general": {
+        "maxInputTokens": 1048576,
+        "maxOutputTokens": 1048576,
+        "contextWindowTokens": 1048576
+      },
+      "thinking": {
+        "maxInputTokens": 1048576,
+        "maxOutputTokens": 1048576
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/kimi-k3",
+      "sourceFile": "raw/alibaba_kimi-k3.html",
+      "sourceSha256": "4b7addf1bfb073b71b8516a14ea02834dc87a927d9509a2bd3b16de43f786f46",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-cn",
+      "modelId": "kimi-k3.1-pro",
+      "general": {
+        "contextWindowTokens": 1048576,
+        "maxInputTokens": 1048576,
+        "maxOutputTokens": 1048576
+      },
+      "thinking": {
+        "maxInputTokens": 1048576,
+        "maxOutputTokens": 1048576
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/kimi-k3-1-pro",
+      "sourceFile": "raw/alibaba_kimi-k3.1-pro.html",
+      "sourceSha256": "955f9b70517504f1c8de9377b8b53aba9ffe337a68f0eeadf826deac0f2f0e5d",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-cn",
+      "modelId": "kimi/kimi-k3.1-pro-highspeed",
+      "general": {
+        "maxInputTokens": 1048576,
+        "maxOutputTokens": 1048576,
+        "contextWindowTokens": 1048576
+      },
+      "thinking": {
+        "maxInputTokens": 1048576,
+        "maxOutputTokens": 1048576
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://help.aliyun.com/zh/model-studio/kimi-k3-1-pro-highspeed-by-moonshot",
+      "sourceFile": "raw/alibaba-cn_kimi__kimi-k3.1-pro-highspeed.html",
+      "sourceSha256": "9cfb636e72c3f90f5ca63315c56207565538103ee9054c7e62649b5bb5daa880",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-cn",
+      "modelId": "qwen3-coder-flash",
+      "general": {
+        "maxInputTokens": 997952,
+        "maxOutputTokens": 65536,
+        "contextWindowTokens": 1000000
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/qwen3-coder-flash",
+      "sourceFile": "raw/alibaba_qwen3-coder-flash.html",
+      "sourceSha256": "2dba2ef6e813b9a9e3d02a5c64610ddacf5072f36f620de35993cfbfe9c31c6b",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-cn",
+      "modelId": "qwen3-coder-flash-2025-07-28",
+      "general": {
+        "maxInputTokens": 997952,
+        "maxOutputTokens": 65536,
+        "contextWindowTokens": 1000000
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/qwen3-coder-flash",
+      "sourceFile": "raw/alibaba_qwen3-coder-flash.html",
+      "sourceSha256": "2dba2ef6e813b9a9e3d02a5c64610ddacf5072f36f620de35993cfbfe9c31c6b",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-cn",
+      "modelId": "qwen3.5-flash",
+      "general": {
+        "maxInputTokens": 991808,
+        "maxOutputTokens": 65536,
+        "contextWindowTokens": 1000000
+      },
+      "thinking": {
+        "maxInputTokens": 983616,
+        "maxOutputTokens": 65536
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/qwen3-5-flash",
+      "sourceFile": "raw/alibaba_qwen3.5-flash.html",
+      "sourceSha256": "ba68865b04cdde269d6846c30bfc0a2c446be881214725951b61f6ad50a99b04",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-cn",
+      "modelId": "qwen3.5-flash-2026-02-23",
+      "general": {
+        "maxInputTokens": 991808,
+        "maxOutputTokens": 65536,
+        "contextWindowTokens": 1000000
+      },
+      "thinking": {
+        "maxInputTokens": 983616,
+        "maxOutputTokens": 65536
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/qwen3-5-flash",
+      "sourceFile": "raw/alibaba_qwen3.5-flash.html",
+      "sourceSha256": "ba68865b04cdde269d6846c30bfc0a2c446be881214725951b61f6ad50a99b04",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-cn",
+      "modelId": "qwen3.5-plus",
+      "general": {
+        "maxInputTokens": 991808,
+        "maxOutputTokens": 65536,
+        "contextWindowTokens": 1000000
+      },
+      "thinking": {
+        "maxInputTokens": 983616,
+        "maxOutputTokens": 65536
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/qwen3-5-plus",
+      "sourceFile": "raw/alibaba_qwen3.5-plus.html",
+      "sourceSha256": "f0adbf7a5cf25d3ef21f8c47552f0770adf10b15974eb3571bf674fa1fcacc9d",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-cn",
+      "modelId": "qwen3.5-plus-2026-02-15",
+      "general": {
+        "maxInputTokens": 991808,
+        "maxOutputTokens": 65536,
+        "contextWindowTokens": 1000000
+      },
+      "thinking": {
+        "maxInputTokens": 983616,
+        "maxOutputTokens": 65536
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/qwen3-5-plus",
+      "sourceFile": "raw/alibaba_qwen3.5-plus.html",
+      "sourceSha256": "f0adbf7a5cf25d3ef21f8c47552f0770adf10b15974eb3571bf674fa1fcacc9d",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-cn",
+      "modelId": "qwen3.5-plus-2026-04-20",
+      "general": {
+        "maxInputTokens": 991808,
+        "maxOutputTokens": 65536,
+        "contextWindowTokens": 1000000
+      },
+      "thinking": {
+        "maxInputTokens": 983616,
+        "maxOutputTokens": 65536
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/qwen3-5-plus",
+      "sourceFile": "raw/alibaba_qwen3.5-plus.html",
+      "sourceSha256": "f0adbf7a5cf25d3ef21f8c47552f0770adf10b15974eb3571bf674fa1fcacc9d",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-cn",
+      "modelId": "qwen3.6-flash",
+      "general": {
+        "maxInputTokens": 991808,
+        "maxOutputTokens": 65536,
+        "contextWindowTokens": 1000000
+      },
+      "thinking": {
+        "maxInputTokens": 983616,
+        "maxOutputTokens": 65536
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/qwen3-6-flash",
+      "sourceFile": "raw/alibaba_qwen3.6-flash.html",
+      "sourceSha256": "14738e642bc4995d89c3e5cdd69a9c2cb9d25bdb9e65cee861f8c039e32d2dae",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-cn",
+      "modelId": "qwen3.6-flash-2026-04-16",
+      "general": {
+        "maxInputTokens": 991808,
+        "maxOutputTokens": 65536,
+        "contextWindowTokens": 1000000
+      },
+      "thinking": {
+        "maxInputTokens": 983616,
+        "maxOutputTokens": 65536
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/qwen3-6-flash",
+      "sourceFile": "raw/alibaba_qwen3.6-flash.html",
+      "sourceSha256": "14738e642bc4995d89c3e5cdd69a9c2cb9d25bdb9e65cee861f8c039e32d2dae",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-cn",
+      "modelId": "qwen3.6-plus",
+      "general": {
+        "maxInputTokens": 991808,
+        "maxOutputTokens": 65536,
+        "contextWindowTokens": 1000000
+      },
+      "thinking": {
+        "maxInputTokens": 983616,
+        "maxOutputTokens": 65536
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/qwen3-6-plus",
+      "sourceFile": "raw/alibaba_qwen3.6-plus.html",
+      "sourceSha256": "acb2397c2f788c1f4a2d6116c242c840fa8c84a0812a1937acd6821a7d1c4453",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-cn",
+      "modelId": "qwen3.6-plus-2026-04-02",
+      "general": {
+        "maxInputTokens": 991808,
+        "maxOutputTokens": 65536,
+        "contextWindowTokens": 1000000
+      },
+      "thinking": {
+        "maxInputTokens": 983616,
+        "maxOutputTokens": 65536
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/qwen3-6-plus",
+      "sourceFile": "raw/alibaba_qwen3.6-plus.html",
+      "sourceSha256": "acb2397c2f788c1f4a2d6116c242c840fa8c84a0812a1937acd6821a7d1c4453",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-cn",
+      "modelId": "qwen3.7-flash",
+      "general": {
+        "maxInputTokens": 991808,
+        "maxOutputTokens": 131072,
+        "contextWindowTokens": 1000000
+      },
+      "thinking": {
+        "maxInputTokens": 983616,
+        "maxOutputTokens": 131072
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/qwen3-7-flash",
+      "sourceFile": "raw/alibaba_qwen3.7-flash.html",
+      "sourceSha256": "c7d1bb110f429411c5ab67980dc31184d2d42a324526519787c7d7f5cb50d65c",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-cn",
+      "modelId": "qwen3.7-flash-2026-07-15",
+      "general": {
+        "maxInputTokens": 991808,
+        "maxOutputTokens": 131072,
+        "contextWindowTokens": 1000000
+      },
+      "thinking": {
+        "maxInputTokens": 983616,
+        "maxOutputTokens": 131072
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/qwen3-7-flash",
+      "sourceFile": "raw/alibaba_qwen3.7-flash.html",
+      "sourceSha256": "c7d1bb110f429411c5ab67980dc31184d2d42a324526519787c7d7f5cb50d65c",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-cn",
+      "modelId": "qwen3.7-max",
+      "general": {
+        "maxInputTokens": 991808,
+        "maxOutputTokens": 131072,
+        "contextWindowTokens": 1000000
+      },
+      "thinking": {
+        "maxInputTokens": 983616,
+        "maxOutputTokens": 131072
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/qwen3-7-max",
+      "sourceFile": "raw/alibaba_qwen3.7-max.html",
+      "sourceSha256": "e1e013241a139f8587e614ca3ee829dda0efab70d266e57a55fcadc8506e075b",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-cn",
+      "modelId": "qwen3.7-max-2026-05-20",
+      "general": {
+        "maxInputTokens": 991808,
+        "maxOutputTokens": 131072,
+        "contextWindowTokens": 1000000
+      },
+      "thinking": {
+        "maxInputTokens": 983616,
+        "maxOutputTokens": 131072
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/qwen3-7-max",
+      "sourceFile": "raw/alibaba_qwen3.7-max.html",
+      "sourceSha256": "e1e013241a139f8587e614ca3ee829dda0efab70d266e57a55fcadc8506e075b",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-cn",
+      "modelId": "qwen3.7-max-2026-06-08",
+      "general": {
+        "maxInputTokens": 991808,
+        "maxOutputTokens": 131072,
+        "contextWindowTokens": 1000000
+      },
+      "thinking": {
+        "maxInputTokens": 983616,
+        "maxOutputTokens": 131072
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/qwen3-7-max",
+      "sourceFile": "raw/alibaba_qwen3.7-max.html",
+      "sourceSha256": "e1e013241a139f8587e614ca3ee829dda0efab70d266e57a55fcadc8506e075b",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-cn",
+      "modelId": "qwen3.7-plus",
+      "general": {
+        "maxInputTokens": 991808,
+        "maxOutputTokens": 131072,
+        "contextWindowTokens": 1000000
+      },
+      "thinking": {
+        "maxInputTokens": 983616,
+        "maxOutputTokens": 131072
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/qwen3-7-plus",
+      "sourceFile": "raw/alibaba_qwen3.7-plus.html",
+      "sourceSha256": "b7ec99793e2e2729f405b7bf31513e4291070450c20ced0112c387eecb3d56e3",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-cn",
+      "modelId": "qwen3.7-plus-2026-05-26",
+      "general": {
+        "maxInputTokens": 991808,
+        "maxOutputTokens": 131072,
+        "contextWindowTokens": 1000000
+      },
+      "thinking": {
+        "maxInputTokens": 983616,
+        "maxOutputTokens": 131072
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/qwen3-7-plus",
+      "sourceFile": "raw/alibaba_qwen3.7-plus.html",
+      "sourceSha256": "b7ec99793e2e2729f405b7bf31513e4291070450c20ced0112c387eecb3d56e3",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-cn",
+      "modelId": "qwen3.8-flash",
+      "general": {
+        "maxInputTokens": 991808,
+        "maxOutputTokens": 131072,
+        "contextWindowTokens": 1000000
+      },
+      "thinking": {
+        "maxInputTokens": 983616,
+        "maxOutputTokens": 131072
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/qwen3-8-flash",
+      "sourceFile": "raw/alibaba_qwen3.8-flash.html",
+      "sourceSha256": "4c5ff883ec5868f21453fda5eef8caf3fbf0146b884a3b9a7c5c3dec98068e16",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-cn",
+      "modelId": "qwen3.8-max",
+      "general": {
+        "maxInputTokens": 991808,
+        "maxOutputTokens": 131072,
+        "contextWindowTokens": 1000000
+      },
+      "thinking": {
+        "maxInputTokens": 983616,
+        "maxOutputTokens": 131072
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/qwen3-8-max",
+      "sourceFile": "raw/alibaba_qwen3.8-max.html",
+      "sourceSha256": "25645d70cbd2239cfad2a9a733ae089aa6612ec63d024537c2f0bd0c5c34c17e",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-cn",
+      "modelId": "qwen3.8-max-0902",
+      "general": {
+        "maxInputTokens": 991808,
+        "maxOutputTokens": 131072,
+        "contextWindowTokens": 1000000
+      },
+      "thinking": {
+        "maxInputTokens": 983616,
+        "maxOutputTokens": 131072
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/qwen3-8-max",
+      "sourceFile": "raw/alibaba_qwen3.8-max.html",
+      "sourceSha256": "25645d70cbd2239cfad2a9a733ae089aa6612ec63d024537c2f0bd0c5c34c17e",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-cn",
+      "modelId": "qwen4-35b-a3b",
+      "general": {
+        "contextWindowTokens": 1000000
+      },
+      "thinking": {},
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/qwen4-35b-a3b",
+      "sourceFile": "raw/alibaba_qwen4-35b-a3b.html",
+      "sourceSha256": "3752988ef4e00d90927fdf4905f87fc20e54f33c6e24594aaf91556304a50d80",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-cn",
+      "modelId": "qwen4-max",
+      "general": {
+        "maxInputTokens": 991808,
+        "maxOutputTokens": 131072,
+        "contextWindowTokens": 1000000
+      },
+      "thinking": {
+        "maxInputTokens": 983616,
+        "maxOutputTokens": 262144
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/qwen4-max",
+      "sourceFile": "raw/alibaba_qwen4-max.html",
+      "sourceSha256": "c70b0e04f31ee99e11f5ae0878528eb212afc2ae209370757b3bfe7ca3ab7764",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-intl",
+      "modelId": "ZHIPU/GLM-5.2",
+      "general": {
+        "maxInputTokens": 1048576,
+        "maxOutputTokens": 131072,
+        "contextWindowTokens": 1048576
+      },
+      "thinking": {
+        "maxInputTokens": 1048576,
+        "maxOutputTokens": 131072
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/glm-5-2-by-zhipu",
+      "sourceFile": "raw/alibaba_ZHIPU__GLM-5.2.html",
+      "sourceSha256": "83b3e6e3f77a30359737556d08dbfc717cca6b94638deb5f344c3e13de08a20e",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-intl",
+      "modelId": "ZHIPU/GLM-5.3",
+      "general": {
+        "maxInputTokens": 1048576,
+        "maxOutputTokens": 131072,
+        "contextWindowTokens": 1048576
+      },
+      "thinking": {
+        "maxInputTokens": 1048576,
+        "maxOutputTokens": 131072
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/glm-5-3-by-zhipu",
+      "sourceFile": "raw/alibaba_ZHIPU__GLM-5.3.html",
+      "sourceSha256": "02c7e5af35204a7dc65b9f4d05b0bbd3c41ecab68ec94312837e2b9175d3b572",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-intl",
+      "modelId": "deepseek-v4-pro",
+      "general": {
+        "maxInputTokens": 1000000,
+        "maxOutputTokens": 393216,
+        "contextWindowTokens": 1000000
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/deepseek-v4-pro",
+      "sourceFile": "raw/alibaba_deepseek-v4-pro.html",
+      "sourceSha256": "694767b7e249385863cfc5a556d5f35fd422dea50732f99d83d2f795c8f21467",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-intl",
+      "modelId": "deepseek-v4-pro-0813",
+      "general": {
+        "maxInputTokens": 1000000,
+        "maxOutputTokens": 393216,
+        "contextWindowTokens": 1000000
+      },
+      "thinking": {
+        "maxInputTokens": 1000000,
+        "maxOutputTokens": 393216
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/deepseek-v4-pro",
+      "sourceFile": "raw/alibaba_deepseek-v4-pro.html",
+      "sourceSha256": "694767b7e249385863cfc5a556d5f35fd422dea50732f99d83d2f795c8f21467",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-intl",
+      "modelId": "deepseek-v4.1-flash",
+      "general": {
+        "maxInputTokens": 1000000,
+        "maxOutputTokens": 393216,
+        "contextWindowTokens": 1000000
+      },
+      "thinking": {
+        "maxInputTokens": 1000000,
+        "maxOutputTokens": 393216
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/deepseek-v4-1-flash",
+      "sourceFile": "raw/alibaba_deepseek-v4.1-flash.html",
+      "sourceSha256": "1152876e8a527c8c5e4ba8b35042be5915c77023e0571d193e54066629f46f2d",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-intl",
+      "modelId": "deepseek-v4.1-flash-1017",
+      "general": {
+        "maxInputTokens": 1000000,
+        "maxOutputTokens": 393216,
+        "contextWindowTokens": 1000000
+      },
+      "thinking": {
+        "maxInputTokens": 1000000,
+        "maxOutputTokens": 393216
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/deepseek-v4-1-flash",
+      "sourceFile": "raw/alibaba_deepseek-v4.1-flash.html",
+      "sourceSha256": "1152876e8a527c8c5e4ba8b35042be5915c77023e0571d193e54066629f46f2d",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-intl",
+      "modelId": "glm-5.1",
+      "general": {
+        "maxInputTokens": 202745,
+        "maxOutputTokens": 131072,
+        "contextWindowTokens": 202745
+      },
+      "thinking": {
+        "maxInputTokens": 169984,
+        "maxOutputTokens": 131072
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/glm-5-1",
+      "sourceFile": "raw/alibaba_glm-5.1.html",
+      "sourceSha256": "265d7431b52eef172ab4fa3a9df0073982c87ac4f09e5f899e20be920a0593b5",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-intl",
+      "modelId": "glm-5.2",
+      "general": {
+        "maxInputTokens": 1048576,
+        "maxOutputTokens": 131072,
+        "contextWindowTokens": 1048576
+      },
+      "thinking": {
+        "maxInputTokens": 1048576,
+        "maxOutputTokens": 131072
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/glm-5-2",
+      "sourceFile": "raw/alibaba_glm-5.2.html",
+      "sourceSha256": "ec1ac0251a816847fa203dfd080a4f4e40ad7b16df90aa9983de70eafc068408",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-intl",
+      "modelId": "glm-5.3",
+      "general": {
+        "maxInputTokens": 1048576,
+        "maxOutputTokens": 131072,
+        "contextWindowTokens": 1048576
+      },
+      "thinking": {
+        "maxInputTokens": 1048576,
+        "maxOutputTokens": 131072
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/glm-5-3",
+      "sourceFile": "raw/alibaba_glm-5.3.html",
+      "sourceSha256": "06fe66212db9900eb0c23dabafca4ff1856d52911bb842b69bd0f8de4bb2ae25",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-intl",
+      "modelId": "kimi-k3",
+      "general": {
+        "maxInputTokens": 1048576,
+        "maxOutputTokens": 1048576,
+        "contextWindowTokens": 1048576
+      },
+      "thinking": {
+        "maxInputTokens": 1048576,
+        "maxOutputTokens": 1048576
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/kimi-k3",
+      "sourceFile": "raw/alibaba_kimi-k3.html",
+      "sourceSha256": "4b7addf1bfb073b71b8516a14ea02834dc87a927d9509a2bd3b16de43f786f46",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-intl",
+      "modelId": "kimi-k3.1-pro",
+      "general": {
+        "contextWindowTokens": 1048576,
+        "maxInputTokens": 1048576,
+        "maxOutputTokens": 1048576
+      },
+      "thinking": {
+        "maxInputTokens": 1048576,
+        "maxOutputTokens": 1048576
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/kimi-k3-1-pro",
+      "sourceFile": "raw/alibaba_kimi-k3.1-pro.html",
+      "sourceSha256": "955f9b70517504f1c8de9377b8b53aba9ffe337a68f0eeadf826deac0f2f0e5d",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-intl",
+      "modelId": "qwen3-coder-flash",
+      "general": {
+        "maxInputTokens": 997952,
+        "maxOutputTokens": 65536,
+        "contextWindowTokens": 1000000
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/qwen3-coder-flash",
+      "sourceFile": "raw/alibaba_qwen3-coder-flash.html",
+      "sourceSha256": "2dba2ef6e813b9a9e3d02a5c64610ddacf5072f36f620de35993cfbfe9c31c6b",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-intl",
+      "modelId": "qwen3-coder-flash-2025-07-28",
+      "general": {
+        "maxInputTokens": 997952,
+        "maxOutputTokens": 65536,
+        "contextWindowTokens": 1000000
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/qwen3-coder-flash",
+      "sourceFile": "raw/alibaba_qwen3-coder-flash.html",
+      "sourceSha256": "2dba2ef6e813b9a9e3d02a5c64610ddacf5072f36f620de35993cfbfe9c31c6b",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-intl",
+      "modelId": "qwen3.5-flash",
+      "general": {
+        "maxInputTokens": 991808,
+        "maxOutputTokens": 65536,
+        "contextWindowTokens": 1000000
+      },
+      "thinking": {
+        "maxInputTokens": 983616,
+        "maxOutputTokens": 65536
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/qwen3-5-flash",
+      "sourceFile": "raw/alibaba_qwen3.5-flash.html",
+      "sourceSha256": "ba68865b04cdde269d6846c30bfc0a2c446be881214725951b61f6ad50a99b04",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-intl",
+      "modelId": "qwen3.5-flash-2026-02-23",
+      "general": {
+        "maxInputTokens": 991808,
+        "maxOutputTokens": 65536,
+        "contextWindowTokens": 1000000
+      },
+      "thinking": {
+        "maxInputTokens": 983616,
+        "maxOutputTokens": 65536
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/qwen3-5-flash",
+      "sourceFile": "raw/alibaba_qwen3.5-flash.html",
+      "sourceSha256": "ba68865b04cdde269d6846c30bfc0a2c446be881214725951b61f6ad50a99b04",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-intl",
+      "modelId": "qwen3.5-plus",
+      "general": {
+        "maxInputTokens": 991808,
+        "maxOutputTokens": 65536,
+        "contextWindowTokens": 1000000
+      },
+      "thinking": {
+        "maxInputTokens": 983616,
+        "maxOutputTokens": 65536
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/qwen3-5-plus",
+      "sourceFile": "raw/alibaba_qwen3.5-plus.html",
+      "sourceSha256": "f0adbf7a5cf25d3ef21f8c47552f0770adf10b15974eb3571bf674fa1fcacc9d",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-intl",
+      "modelId": "qwen3.5-plus-2026-02-15",
+      "general": {
+        "maxInputTokens": 991808,
+        "maxOutputTokens": 65536,
+        "contextWindowTokens": 1000000
+      },
+      "thinking": {
+        "maxInputTokens": 983616,
+        "maxOutputTokens": 65536
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/qwen3-5-plus",
+      "sourceFile": "raw/alibaba_qwen3.5-plus.html",
+      "sourceSha256": "f0adbf7a5cf25d3ef21f8c47552f0770adf10b15974eb3571bf674fa1fcacc9d",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-intl",
+      "modelId": "qwen3.5-plus-2026-04-20",
+      "general": {
+        "maxInputTokens": 991808,
+        "maxOutputTokens": 65536,
+        "contextWindowTokens": 1000000
+      },
+      "thinking": {
+        "maxInputTokens": 983616,
+        "maxOutputTokens": 65536
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/qwen3-5-plus",
+      "sourceFile": "raw/alibaba_qwen3.5-plus.html",
+      "sourceSha256": "f0adbf7a5cf25d3ef21f8c47552f0770adf10b15974eb3571bf674fa1fcacc9d",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-intl",
+      "modelId": "qwen3.6-flash",
+      "general": {
+        "maxInputTokens": 991808,
+        "maxOutputTokens": 65536,
+        "contextWindowTokens": 1000000
+      },
+      "thinking": {
+        "maxInputTokens": 983616,
+        "maxOutputTokens": 65536
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/qwen3-6-flash",
+      "sourceFile": "raw/alibaba_qwen3.6-flash.html",
+      "sourceSha256": "14738e642bc4995d89c3e5cdd69a9c2cb9d25bdb9e65cee861f8c039e32d2dae",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-intl",
+      "modelId": "qwen3.6-flash-2026-04-16",
+      "general": {
+        "maxInputTokens": 991808,
+        "maxOutputTokens": 65536,
+        "contextWindowTokens": 1000000
+      },
+      "thinking": {
+        "maxInputTokens": 983616,
+        "maxOutputTokens": 65536
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/qwen3-6-flash",
+      "sourceFile": "raw/alibaba_qwen3.6-flash.html",
+      "sourceSha256": "14738e642bc4995d89c3e5cdd69a9c2cb9d25bdb9e65cee861f8c039e32d2dae",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-intl",
+      "modelId": "qwen3.6-plus",
+      "general": {
+        "maxInputTokens": 991808,
+        "maxOutputTokens": 65536,
+        "contextWindowTokens": 1000000
+      },
+      "thinking": {
+        "maxInputTokens": 983616,
+        "maxOutputTokens": 65536
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/qwen3-6-plus",
+      "sourceFile": "raw/alibaba_qwen3.6-plus.html",
+      "sourceSha256": "acb2397c2f788c1f4a2d6116c242c840fa8c84a0812a1937acd6821a7d1c4453",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-intl",
+      "modelId": "qwen3.6-plus-2026-04-02",
+      "general": {
+        "maxInputTokens": 991808,
+        "maxOutputTokens": 65536,
+        "contextWindowTokens": 1000000
+      },
+      "thinking": {
+        "maxInputTokens": 983616,
+        "maxOutputTokens": 65536
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/qwen3-6-plus",
+      "sourceFile": "raw/alibaba_qwen3.6-plus.html",
+      "sourceSha256": "acb2397c2f788c1f4a2d6116c242c840fa8c84a0812a1937acd6821a7d1c4453",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-intl",
+      "modelId": "qwen3.7-flash",
+      "general": {
+        "maxInputTokens": 991808,
+        "maxOutputTokens": 131072,
+        "contextWindowTokens": 1000000
+      },
+      "thinking": {
+        "maxInputTokens": 983616,
+        "maxOutputTokens": 131072
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/qwen3-7-flash",
+      "sourceFile": "raw/alibaba_qwen3.7-flash.html",
+      "sourceSha256": "c7d1bb110f429411c5ab67980dc31184d2d42a324526519787c7d7f5cb50d65c",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-intl",
+      "modelId": "qwen3.7-flash-2026-07-15",
+      "general": {
+        "maxInputTokens": 991808,
+        "maxOutputTokens": 131072,
+        "contextWindowTokens": 1000000
+      },
+      "thinking": {
+        "maxInputTokens": 983616,
+        "maxOutputTokens": 131072
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/qwen3-7-flash",
+      "sourceFile": "raw/alibaba_qwen3.7-flash.html",
+      "sourceSha256": "c7d1bb110f429411c5ab67980dc31184d2d42a324526519787c7d7f5cb50d65c",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-intl",
+      "modelId": "qwen3.7-max",
+      "general": {
+        "maxInputTokens": 991808,
+        "maxOutputTokens": 131072,
+        "contextWindowTokens": 1000000
+      },
+      "thinking": {
+        "maxInputTokens": 983616,
+        "maxOutputTokens": 131072
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/qwen3-7-max",
+      "sourceFile": "raw/alibaba_qwen3.7-max.html",
+      "sourceSha256": "e1e013241a139f8587e614ca3ee829dda0efab70d266e57a55fcadc8506e075b",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-intl",
+      "modelId": "qwen3.7-max-2026-05-17",
+      "general": {
+        "maxInputTokens": 991808,
+        "maxOutputTokens": 131072,
+        "contextWindowTokens": 1000000
+      },
+      "thinking": {
+        "maxInputTokens": 983616,
+        "maxOutputTokens": 131072
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/qwen3-7-max",
+      "sourceFile": "raw/alibaba_qwen3.7-max.html",
+      "sourceSha256": "e1e013241a139f8587e614ca3ee829dda0efab70d266e57a55fcadc8506e075b",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-intl",
+      "modelId": "qwen3.7-max-2026-05-20",
+      "general": {
+        "maxInputTokens": 991808,
+        "maxOutputTokens": 131072,
+        "contextWindowTokens": 1000000
+      },
+      "thinking": {
+        "maxInputTokens": 983616,
+        "maxOutputTokens": 131072
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/qwen3-7-max",
+      "sourceFile": "raw/alibaba_qwen3.7-max.html",
+      "sourceSha256": "e1e013241a139f8587e614ca3ee829dda0efab70d266e57a55fcadc8506e075b",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-intl",
+      "modelId": "qwen3.7-max-2026-06-08",
+      "general": {
+        "maxInputTokens": 991808,
+        "maxOutputTokens": 131072,
+        "contextWindowTokens": 1000000
+      },
+      "thinking": {
+        "maxInputTokens": 983616,
+        "maxOutputTokens": 131072
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/qwen3-7-max",
+      "sourceFile": "raw/alibaba_qwen3.7-max.html",
+      "sourceSha256": "e1e013241a139f8587e614ca3ee829dda0efab70d266e57a55fcadc8506e075b",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-intl",
+      "modelId": "qwen3.7-max-preview",
+      "general": {
+        "maxInputTokens": 991808,
+        "maxOutputTokens": 131072,
+        "contextWindowTokens": 1000000
+      },
+      "thinking": {
+        "maxInputTokens": 983616,
+        "maxOutputTokens": 131072
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/qwen3-7-max",
+      "sourceFile": "raw/alibaba_qwen3.7-max.html",
+      "sourceSha256": "e1e013241a139f8587e614ca3ee829dda0efab70d266e57a55fcadc8506e075b",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-intl",
+      "modelId": "qwen3.7-plus",
+      "general": {
+        "maxInputTokens": 991808,
+        "maxOutputTokens": 131072,
+        "contextWindowTokens": 1000000
+      },
+      "thinking": {
+        "maxInputTokens": 983616,
+        "maxOutputTokens": 131072
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/qwen3-7-plus",
+      "sourceFile": "raw/alibaba_qwen3.7-plus.html",
+      "sourceSha256": "b7ec99793e2e2729f405b7bf31513e4291070450c20ced0112c387eecb3d56e3",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-intl",
+      "modelId": "qwen3.7-plus-2026-05-26",
+      "general": {
+        "maxInputTokens": 991808,
+        "maxOutputTokens": 131072,
+        "contextWindowTokens": 1000000
+      },
+      "thinking": {
+        "maxInputTokens": 983616,
+        "maxOutputTokens": 131072
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/qwen3-7-plus",
+      "sourceFile": "raw/alibaba_qwen3.7-plus.html",
+      "sourceSha256": "b7ec99793e2e2729f405b7bf31513e4291070450c20ced0112c387eecb3d56e3",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-intl",
+      "modelId": "qwen3.8-flash",
+      "general": {
+        "maxInputTokens": 991808,
+        "maxOutputTokens": 131072,
+        "contextWindowTokens": 1000000
+      },
+      "thinking": {
+        "maxInputTokens": 983616,
+        "maxOutputTokens": 131072
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/qwen3-8-flash",
+      "sourceFile": "raw/alibaba_qwen3.8-flash.html",
+      "sourceSha256": "4c5ff883ec5868f21453fda5eef8caf3fbf0146b884a3b9a7c5c3dec98068e16",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-intl",
+      "modelId": "qwen3.8-max",
+      "general": {
+        "maxInputTokens": 991808,
+        "maxOutputTokens": 131072,
+        "contextWindowTokens": 1000000
+      },
+      "thinking": {
+        "maxInputTokens": 983616,
+        "maxOutputTokens": 131072
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/qwen3-8-max",
+      "sourceFile": "raw/alibaba_qwen3.8-max.html",
+      "sourceSha256": "25645d70cbd2239cfad2a9a733ae089aa6612ec63d024537c2f0bd0c5c34c17e",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-intl",
+      "modelId": "qwen3.8-max-0902",
+      "general": {
+        "maxInputTokens": 991808,
+        "maxOutputTokens": 131072,
+        "contextWindowTokens": 1000000
+      },
+      "thinking": {
+        "maxInputTokens": 983616,
+        "maxOutputTokens": 131072
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/qwen3-8-max",
+      "sourceFile": "raw/alibaba_qwen3.8-max.html",
+      "sourceSha256": "25645d70cbd2239cfad2a9a733ae089aa6612ec63d024537c2f0bd0c5c34c17e",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-intl",
+      "modelId": "qwen4-35b-a3b",
+      "general": {
+        "contextWindowTokens": 1000000
+      },
+      "thinking": {},
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/qwen4-35b-a3b",
+      "sourceFile": "raw/alibaba_qwen4-35b-a3b.html",
+      "sourceSha256": "3752988ef4e00d90927fdf4905f87fc20e54f33c6e24594aaf91556304a50d80",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "dashscope-intl",
+      "modelId": "qwen4-max",
+      "general": {
+        "maxInputTokens": 991808,
+        "maxOutputTokens": 131072,
+        "contextWindowTokens": 1000000
+      },
+      "thinking": {
+        "maxInputTokens": 983616,
+        "maxOutputTokens": 262144
+      },
+      "regionEvidence": "region named in this exact model section",
+      "sourceUrl": "https://www.alibabacloud.com/help/en/model-studio/qwen4-max",
+      "sourceFile": "raw/alibaba_qwen4-max.html",
+      "sourceSha256": "c70b0e04f31ee99e11f5ae0878528eb212afc2ae209370757b3bfe7ca3ab7764",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "openai",
+      "modelId": "gpt-4.1",
+      "general": {
+        "contextWindowTokens": 1047576,
+        "maxOutputTokens": 32768
+      },
+      "endpoints": [
+        "Chat Completions",
+        "Responses"
+      ],
+      "availability": "deprecated",
+      "scope": "OpenAI API",
+      "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-4.1.md",
+      "sourceFile": "raw/openai_gpt-4.1.md",
+      "sourceSha256": "baa0f3aa720c9ab9faf3d060d56549ecc6273dd366336d7269c92bebe95b3389",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "openai",
+      "modelId": "gpt-4.1-2025-04-14",
+      "general": {
+        "contextWindowTokens": 1047576,
+        "maxOutputTokens": 32768
+      },
+      "endpoints": [
+        "Chat Completions",
+        "Responses"
+      ],
+      "availability": "deprecated",
+      "scope": "OpenAI API; source dated default snapshot",
+      "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-4.1.md",
+      "sourceFile": "raw/openai_gpt-4.1.md",
+      "sourceSha256": "baa0f3aa720c9ab9faf3d060d56549ecc6273dd366336d7269c92bebe95b3389",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "openai",
+      "modelId": "gpt-4.1-mini",
+      "general": {
+        "contextWindowTokens": 1047576,
+        "maxOutputTokens": 32768
+      },
+      "endpoints": [
+        "Chat Completions",
+        "Responses"
+      ],
+      "availability": "deprecated",
+      "scope": "OpenAI API",
+      "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-4.1-mini.md",
+      "sourceFile": "raw/openai_gpt-4.1-mini.md",
+      "sourceSha256": "c04810187c24bc24b5b9c97ce92eb0b565eabb84c0c31b05fbf458174919cf9a",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "openai",
+      "modelId": "gpt-4.1-mini-2025-04-14",
+      "general": {
+        "contextWindowTokens": 1047576,
+        "maxOutputTokens": 32768
+      },
+      "endpoints": [
+        "Chat Completions",
+        "Responses"
+      ],
+      "availability": "deprecated",
+      "scope": "OpenAI API; source dated default snapshot",
+      "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-4.1-mini.md",
+      "sourceFile": "raw/openai_gpt-4.1-mini.md",
+      "sourceSha256": "c04810187c24bc24b5b9c97ce92eb0b565eabb84c0c31b05fbf458174919cf9a",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "openai",
+      "modelId": "gpt-4o",
+      "general": {
+        "contextWindowTokens": 128000,
+        "maxOutputTokens": 16384
+      },
+      "endpoints": [
+        "Chat Completions",
+        "Responses"
+      ],
+      "availability": "deprecated",
+      "scope": "OpenAI API",
+      "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-4o.md",
+      "sourceFile": "raw/openai_gpt-4o.md",
+      "sourceSha256": "c98d07da49edad494c7c945dbd70666f151d6acda57671802118c8515f3c0986",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "openai",
+      "modelId": "gpt-4o-2024-08-06",
+      "general": {
+        "contextWindowTokens": 128000,
+        "maxOutputTokens": 16384
+      },
+      "endpoints": [
+        "Chat Completions",
+        "Responses"
+      ],
+      "availability": "deprecated",
+      "scope": "OpenAI API; source dated default snapshot",
+      "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-4o.md",
+      "sourceFile": "raw/openai_gpt-4o.md",
+      "sourceSha256": "c98d07da49edad494c7c945dbd70666f151d6acda57671802118c8515f3c0986",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "openai",
+      "modelId": "gpt-4o-mini",
+      "general": {
+        "contextWindowTokens": 128000,
+        "maxOutputTokens": 16384
+      },
+      "endpoints": [
+        "Chat Completions",
+        "Responses"
+      ],
+      "availability": "deprecated",
+      "scope": "OpenAI API",
+      "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-4o-mini.md",
+      "sourceFile": "raw/openai_gpt-4o-mini.md",
+      "sourceSha256": "2077c6c1e3fc9a0d44d972c56596301ab2dfe8210cd41dc8ff610e69903d169d",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "openai",
+      "modelId": "gpt-4o-mini-2024-07-18",
+      "general": {
+        "contextWindowTokens": 128000,
+        "maxOutputTokens": 16384
+      },
+      "endpoints": [
+        "Chat Completions",
+        "Responses"
+      ],
+      "availability": "deprecated",
+      "scope": "OpenAI API; source dated default snapshot",
+      "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-4o-mini.md",
+      "sourceFile": "raw/openai_gpt-4o-mini.md",
+      "sourceSha256": "2077c6c1e3fc9a0d44d972c56596301ab2dfe8210cd41dc8ff610e69903d169d",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "openai",
+      "modelId": "gpt-5",
+      "general": {
+        "contextWindowTokens": 400000,
+        "maxInputTokens": 272000,
+        "maxOutputTokens": 128000
+      },
+      "endpoints": [
+        "Chat Completions",
+        "Responses"
+      ],
+      "availability": "deprecated",
+      "scope": "OpenAI API",
+      "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-5.md",
+      "sourceFile": "raw/openai_gpt-5.md",
+      "sourceSha256": "cea2ae28c4e96eca9f3d66afc0f7fc3a022a1824ae17cf03e15e0c730e115636",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "openai",
+      "modelId": "gpt-5-2025-08-07",
+      "general": {
+        "contextWindowTokens": 400000,
+        "maxInputTokens": 272000,
+        "maxOutputTokens": 128000
+      },
+      "endpoints": [
+        "Chat Completions",
+        "Responses"
+      ],
+      "availability": "deprecated",
+      "scope": "OpenAI API; source dated default snapshot",
+      "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-5.md",
+      "sourceFile": "raw/openai_gpt-5.md",
+      "sourceSha256": "cea2ae28c4e96eca9f3d66afc0f7fc3a022a1824ae17cf03e15e0c730e115636",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "openai",
+      "modelId": "gpt-5-mini",
+      "general": {
+        "contextWindowTokens": 400000,
+        "maxInputTokens": 272000,
+        "maxOutputTokens": 128000
+      },
+      "endpoints": [
+        "Chat Completions",
+        "Responses"
+      ],
+      "availability": "deprecated",
+      "scope": "OpenAI API",
+      "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-5-mini.md",
+      "sourceFile": "raw/openai_gpt-5-mini.md",
+      "sourceSha256": "39231d4b441d7cc000ccb11e1c18baa41e41418f0cc31870cf74f85ef8c55152",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "openai",
+      "modelId": "gpt-5-mini-2025-08-07",
+      "general": {
+        "contextWindowTokens": 400000,
+        "maxInputTokens": 272000,
+        "maxOutputTokens": 128000
+      },
+      "endpoints": [
+        "Chat Completions",
+        "Responses"
+      ],
+      "availability": "deprecated",
+      "scope": "OpenAI API; source dated default snapshot",
+      "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-5-mini.md",
+      "sourceFile": "raw/openai_gpt-5-mini.md",
+      "sourceSha256": "39231d4b441d7cc000ccb11e1c18baa41e41418f0cc31870cf74f85ef8c55152",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "openai",
+      "modelId": "gpt-5-nano",
+      "general": {
+        "contextWindowTokens": 400000,
+        "maxInputTokens": 272000,
+        "maxOutputTokens": 128000
+      },
+      "endpoints": [
+        "Chat Completions",
+        "Responses"
+      ],
+      "availability": "deprecated",
+      "scope": "OpenAI API",
+      "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-5-nano.md",
+      "sourceFile": "raw/openai_gpt-5-nano.md",
+      "sourceSha256": "b517bb0722deb01b96004021a45420d32e999771fd57354fd20f32e56e33f18b",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "openai",
+      "modelId": "gpt-5-nano-2025-08-07",
+      "general": {
+        "contextWindowTokens": 400000,
+        "maxInputTokens": 272000,
+        "maxOutputTokens": 128000
+      },
+      "endpoints": [
+        "Chat Completions",
+        "Responses"
+      ],
+      "availability": "deprecated",
+      "scope": "OpenAI API; source dated default snapshot",
+      "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-5-nano.md",
+      "sourceFile": "raw/openai_gpt-5-nano.md",
+      "sourceSha256": "b517bb0722deb01b96004021a45420d32e999771fd57354fd20f32e56e33f18b",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "openai",
+      "modelId": "gpt-5-pro",
+      "general": {
+        "contextWindowTokens": 400000,
+        "maxOutputTokens": 272000
+      },
+      "endpoints": [
+        "Responses"
+      ],
+      "availability": "deprecated",
+      "scope": "OpenAI API",
+      "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-5-pro.md",
+      "sourceFile": "raw/openai_gpt-5-pro.md",
+      "sourceSha256": "b1ffeff26ce077fd81d97c3e44faf4a351ca000d657016e44910867269198970",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "openai",
+      "modelId": "gpt-5-pro-2025-10-06",
+      "general": {
+        "contextWindowTokens": 400000,
+        "maxOutputTokens": 272000
+      },
+      "endpoints": [
+        "Responses"
+      ],
+      "availability": "deprecated",
+      "scope": "OpenAI API; source dated default snapshot",
+      "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-5-pro.md",
+      "sourceFile": "raw/openai_gpt-5-pro.md",
+      "sourceSha256": "b1ffeff26ce077fd81d97c3e44faf4a351ca000d657016e44910867269198970",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "openai",
+      "modelId": "gpt-5.1",
+      "general": {
+        "contextWindowTokens": 400000,
+        "maxOutputTokens": 128000
+      },
+      "endpoints": [
+        "Chat Completions",
+        "Responses"
+      ],
+      "availability": "deprecated",
+      "scope": "OpenAI API",
+      "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-5.1.md",
+      "sourceFile": "raw/openai_gpt-5.1.md",
+      "sourceSha256": "775c5a80fa61e5a5b657cc57c1fa3efad865f8acd2aa02b61b02fbf31abfbe63",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "openai",
+      "modelId": "gpt-5.1-2025-11-13",
+      "general": {
+        "contextWindowTokens": 400000,
+        "maxOutputTokens": 128000
+      },
+      "endpoints": [
+        "Chat Completions",
+        "Responses"
+      ],
+      "availability": "deprecated",
+      "scope": "OpenAI API; source dated default snapshot",
+      "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-5.1.md",
+      "sourceFile": "raw/openai_gpt-5.1.md",
+      "sourceSha256": "775c5a80fa61e5a5b657cc57c1fa3efad865f8acd2aa02b61b02fbf31abfbe63",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "openai",
+      "modelId": "gpt-5.2",
+      "general": {
+        "contextWindowTokens": 400000,
+        "maxOutputTokens": 128000
+      },
+      "endpoints": [
+        "Chat Completions",
+        "Responses"
+      ],
+      "availability": "listed",
+      "scope": "OpenAI API",
+      "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-5.2.md",
+      "sourceFile": "raw/openai_gpt-5.2.md",
+      "sourceSha256": "f07c463ebc1108f8e71b4d53ffa5341c96556d270479d52df683daa559e5c516",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "openai",
+      "modelId": "gpt-5.2-2025-12-11",
+      "general": {
+        "contextWindowTokens": 400000,
+        "maxOutputTokens": 128000
+      },
+      "endpoints": [
+        "Chat Completions",
+        "Responses"
+      ],
+      "availability": "listed",
+      "scope": "OpenAI API; source dated default snapshot",
+      "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-5.2.md",
+      "sourceFile": "raw/openai_gpt-5.2.md",
+      "sourceSha256": "f07c463ebc1108f8e71b4d53ffa5341c96556d270479d52df683daa559e5c516",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "openai",
+      "modelId": "gpt-5.2-pro",
+      "general": {
+        "contextWindowTokens": 400000,
+        "maxOutputTokens": 128000
+      },
+      "endpoints": [
+        "Responses"
+      ],
+      "availability": "listed",
+      "scope": "OpenAI API",
+      "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-5.2-pro.md",
+      "sourceFile": "raw/openai_gpt-5.2-pro.md",
+      "sourceSha256": "3ec60ee70452ff5e2349e2a8e8cbc87eb6d3aaeb5353034bb097bea7008a14ab",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "openai",
+      "modelId": "gpt-5.2-pro-2025-12-11",
+      "general": {
+        "contextWindowTokens": 400000,
+        "maxOutputTokens": 128000
+      },
+      "endpoints": [
+        "Responses"
+      ],
+      "availability": "listed",
+      "scope": "OpenAI API; source dated default snapshot",
+      "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-5.2-pro.md",
+      "sourceFile": "raw/openai_gpt-5.2-pro.md",
+      "sourceSha256": "3ec60ee70452ff5e2349e2a8e8cbc87eb6d3aaeb5353034bb097bea7008a14ab",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "openai",
+      "modelId": "gpt-5.3-codex",
+      "general": {
+        "contextWindowTokens": 400000,
+        "maxInputTokens": 272000,
+        "maxOutputTokens": 128000
+      },
+      "endpoints": [
+        "Responses"
+      ],
+      "availability": "deprecated",
+      "scope": "OpenAI API",
+      "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-5.3-codex.md",
+      "sourceFile": "raw/openai_gpt-5.3-codex.md",
+      "sourceSha256": "18a6039b6e2617159b8358670ce40a62346c9206bf9125a745571ed0e794204b",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "openai",
+      "modelId": "gpt-5.4",
+      "general": {
+        "contextWindowTokens": 1050000,
+        "maxOutputTokens": 128000
+      },
+      "endpoints": [
+        "Chat Completions",
+        "Responses"
+      ],
+      "availability": "listed",
+      "scope": "OpenAI API",
+      "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-5.4.md",
+      "sourceFile": "raw/openai_gpt-5.4.md",
+      "sourceSha256": "e9b36be0b1f4b1c3c74dbafdee288cd73767af4befd8895850e8cc3571d75b2d",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "openai",
+      "modelId": "gpt-5.4-2026-03-05",
+      "general": {
+        "contextWindowTokens": 1050000,
+        "maxOutputTokens": 128000
+      },
+      "endpoints": [
+        "Chat Completions",
+        "Responses"
+      ],
+      "availability": "listed",
+      "scope": "OpenAI API; source dated default snapshot",
+      "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-5.4.md",
+      "sourceFile": "raw/openai_gpt-5.4.md",
+      "sourceSha256": "e9b36be0b1f4b1c3c74dbafdee288cd73767af4befd8895850e8cc3571d75b2d",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "openai",
+      "modelId": "gpt-5.4-mini",
+      "general": {
+        "contextWindowTokens": 400000,
+        "maxInputTokens": 272000,
+        "maxOutputTokens": 128000
+      },
+      "endpoints": [
+        "Chat Completions",
+        "Responses"
+      ],
+      "availability": "listed",
+      "scope": "OpenAI API",
+      "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-5.4-mini.md",
+      "sourceFile": "raw/openai_gpt-5.4-mini.md",
+      "sourceSha256": "f0573705cc885a9de21bbc13c9d504eae364f65834ac7a48b8686a1ef7988e85",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "openai",
+      "modelId": "gpt-5.4-mini-2026-03-17",
+      "general": {
+        "contextWindowTokens": 400000,
+        "maxInputTokens": 272000,
+        "maxOutputTokens": 128000
+      },
+      "endpoints": [
+        "Chat Completions",
+        "Responses"
+      ],
+      "availability": "listed",
+      "scope": "OpenAI API; source dated default snapshot",
+      "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-5.4-mini.md",
+      "sourceFile": "raw/openai_gpt-5.4-mini.md",
+      "sourceSha256": "f0573705cc885a9de21bbc13c9d504eae364f65834ac7a48b8686a1ef7988e85",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "openai",
+      "modelId": "gpt-5.4-nano",
+      "general": {
+        "contextWindowTokens": 400000,
+        "maxInputTokens": 272000,
+        "maxOutputTokens": 128000
+      },
+      "endpoints": [
+        "Chat Completions",
+        "Responses"
+      ],
+      "availability": "deprecated",
+      "scope": "OpenAI API",
+      "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-5.4-nano.md",
+      "sourceFile": "raw/openai_gpt-5.4-nano.md",
+      "sourceSha256": "ca1b92347ef4214704551ffcb2ad023b13eb11736bd47fa4101b1cf635731331",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "openai",
+      "modelId": "gpt-5.4-nano-2026-03-17",
+      "general": {
+        "contextWindowTokens": 400000,
+        "maxInputTokens": 272000,
+        "maxOutputTokens": 128000
+      },
+      "endpoints": [
+        "Chat Completions",
+        "Responses"
+      ],
+      "availability": "deprecated",
+      "scope": "OpenAI API; source dated default snapshot",
+      "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-5.4-nano.md",
+      "sourceFile": "raw/openai_gpt-5.4-nano.md",
+      "sourceSha256": "ca1b92347ef4214704551ffcb2ad023b13eb11736bd47fa4101b1cf635731331",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "openai",
+      "modelId": "gpt-5.4-pro",
+      "general": {
+        "contextWindowTokens": 1050000,
+        "maxOutputTokens": 128000
+      },
+      "endpoints": [
+        "Responses"
+      ],
+      "availability": "listed",
+      "scope": "OpenAI API",
+      "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-5.4-pro.md",
+      "sourceFile": "raw/openai_gpt-5.4-pro.md",
+      "sourceSha256": "c9dff72fc4859be8ada08899fb7e9843614eea041e600820f084c254c676cdcb",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "openai",
+      "modelId": "gpt-5.4-pro-2026-03-05",
+      "general": {
+        "contextWindowTokens": 1050000,
+        "maxOutputTokens": 128000
+      },
+      "endpoints": [
+        "Responses"
+      ],
+      "availability": "listed",
+      "scope": "OpenAI API; source dated default snapshot",
+      "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-5.4-pro.md",
+      "sourceFile": "raw/openai_gpt-5.4-pro.md",
+      "sourceSha256": "c9dff72fc4859be8ada08899fb7e9843614eea041e600820f084c254c676cdcb",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "openai",
+      "modelId": "gpt-5.5",
+      "general": {
+        "contextWindowTokens": 1050000,
+        "maxOutputTokens": 128000
+      },
+      "endpoints": [
+        "Chat Completions",
+        "Responses"
+      ],
+      "availability": "listed",
+      "scope": "OpenAI API",
+      "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-5.5.md",
+      "sourceFile": "raw/openai_gpt-5.5.md",
+      "sourceSha256": "5c508a781addc036a8d03475e7b7e22587258fe298a8fe95d59631c3b142d0f6",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "openai",
+      "modelId": "gpt-5.5-2026-04-23",
+      "general": {
+        "contextWindowTokens": 1050000,
+        "maxOutputTokens": 128000
+      },
+      "endpoints": [
+        "Chat Completions",
+        "Responses"
+      ],
+      "availability": "listed",
+      "scope": "OpenAI API; source dated default snapshot",
+      "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-5.5.md",
+      "sourceFile": "raw/openai_gpt-5.5.md",
+      "sourceSha256": "5c508a781addc036a8d03475e7b7e22587258fe298a8fe95d59631c3b142d0f6",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "openai",
+      "modelId": "gpt-5.5-pro",
+      "general": {
+        "contextWindowTokens": 1050000,
+        "maxOutputTokens": 128000
+      },
+      "endpoints": [
+        "Responses"
+      ],
+      "availability": "listed",
+      "scope": "OpenAI API",
+      "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-5.5-pro.md",
+      "sourceFile": "raw/openai_gpt-5.5-pro.md",
+      "sourceSha256": "12fe3cbacb51cbdd712becc7264a37385c11709f7fba96094c20988814f71ac5",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "openai",
+      "modelId": "gpt-5.5-pro-2026-04-23",
+      "general": {
+        "contextWindowTokens": 1050000,
+        "maxOutputTokens": 128000
+      },
+      "endpoints": [
+        "Responses"
+      ],
+      "availability": "listed",
+      "scope": "OpenAI API; source dated default snapshot",
+      "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-5.5-pro.md",
+      "sourceFile": "raw/openai_gpt-5.5-pro.md",
+      "sourceSha256": "12fe3cbacb51cbdd712becc7264a37385c11709f7fba96094c20988814f71ac5",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "openai",
+      "modelId": "gpt-5.6-luna",
+      "general": {
+        "contextWindowTokens": 1050000,
+        "maxInputTokens": 922000,
+        "maxOutputTokens": 128000
+      },
+      "endpoints": [
+        "Chat Completions",
+        "Responses"
+      ],
+      "availability": "listed",
+      "scope": "OpenAI API",
+      "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-5.6-luna.md",
+      "sourceFile": "raw/openai_gpt-5.6-luna.md",
+      "sourceSha256": "8e4c2cc03c86804b4f5a0bf73ebb9508666ab712db32b6e2b4723a67d053ede4",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "openai",
+      "modelId": "gpt-5.6-sol",
+      "general": {
+        "contextWindowTokens": 1050000,
+        "maxInputTokens": 922000,
+        "maxOutputTokens": 128000
+      },
+      "endpoints": [
+        "Chat Completions",
+        "Responses"
+      ],
+      "availability": "listed",
+      "scope": "OpenAI API",
+      "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-5.6-sol.md",
+      "sourceFile": "raw/openai_gpt-5.6-sol.md",
+      "sourceSha256": "811be9b4d82372f7b16e2bfbcc8e27467f2e24dc33297d67e189f5d45832ab64",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "openai",
+      "modelId": "gpt-5.6-terra",
+      "general": {
+        "contextWindowTokens": 1050000,
+        "maxInputTokens": 922000,
+        "maxOutputTokens": 128000
+      },
+      "endpoints": [
+        "Chat Completions",
+        "Responses"
+      ],
+      "availability": "listed",
+      "scope": "OpenAI API",
+      "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-5.6-terra.md",
+      "sourceFile": "raw/openai_gpt-5.6-terra.md",
+      "sourceSha256": "67ec2f88f9cd8118e4ee5ecf619953df7270357785ddbe81fda7065350612be7",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "openai",
+      "modelId": "gpt-6-astra",
+      "general": {
+        "contextWindowTokens": 1050000,
+        "maxInputTokens": 922000,
+        "maxOutputTokens": 128000
+      },
+      "endpoints": [
+        "Chat Completions",
+        "Responses"
+      ],
+      "availability": "listed",
+      "scope": "OpenAI API",
+      "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-6-astra.md",
+      "sourceFile": "raw/openai_gpt-6-astra.md",
+      "sourceSha256": "31d55873985379d2b4e129fd41f974e8511b9de1a5105dc4e0692b53b504a8cb",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "openai",
+      "modelId": "gpt-6-luna",
+      "general": {
+        "contextWindowTokens": 1050000,
+        "maxInputTokens": 922000,
+        "maxOutputTokens": 128000
+      },
+      "endpoints": [
+        "Chat Completions",
+        "Responses"
+      ],
+      "availability": "listed",
+      "scope": "OpenAI API",
+      "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-6-luna.md",
+      "sourceFile": "raw/openai_gpt-6-luna.md",
+      "sourceSha256": "b8ae32391b54f60c1c14026959908bcf7ec0776b53d2f9cf6b1cdcb01da85df8",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "openai",
+      "modelId": "gpt-6.1-sol",
+      "general": {
+        "contextWindowTokens": 1050000,
+        "maxInputTokens": 922000,
+        "maxOutputTokens": 128000
+      },
+      "endpoints": [
+        "Chat Completions",
+        "Responses"
+      ],
+      "availability": "listed",
+      "scope": "OpenAI API",
+      "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-6.1-sol.md",
+      "sourceFile": "raw/openai_gpt-6.1-sol.md",
+      "sourceSha256": "02dff9ef937bbc97fb24ba7c936269a549563cfb8a49b91a6ba1c1575d2b77c0",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "openai",
+      "modelId": "gpt-6.1-terra",
+      "general": {
+        "contextWindowTokens": 1050000,
+        "maxInputTokens": 922000,
+        "maxOutputTokens": 128000
+      },
+      "endpoints": [
+        "Chat Completions",
+        "Responses"
+      ],
+      "availability": "listed",
+      "scope": "OpenAI API",
+      "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-6.1-terra.md",
+      "sourceFile": "raw/openai_gpt-6.1-terra.md",
+      "sourceSha256": "a45d279e6b3cd7855f777030f80f093c9131671a36d682f132fdfff6363c4566",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "openai",
+      "modelId": "gpt-6.2-astra",
+      "general": {
+        "contextWindowTokens": 1050000,
+        "maxInputTokens": 922000,
+        "maxOutputTokens": 128000
+      },
+      "endpoints": [
+        "Chat Completions",
+        "Responses"
+      ],
+      "availability": "listed",
+      "scope": "OpenAI API",
+      "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-6.2-astra.md",
+      "sourceFile": "raw/openai_gpt-6.2-astra.md",
+      "sourceSha256": "f0f582c96eabcf9a61e25972ef45651ef16eb4b117902436f0ea49fc559fdf8b",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "openai",
+      "modelId": "gpt-6.2-sol",
+      "general": {
+        "contextWindowTokens": 1050000,
+        "maxInputTokens": 922000,
+        "maxOutputTokens": 128000
+      },
+      "endpoints": [
+        "Chat Completions",
+        "Responses"
+      ],
+      "availability": "listed",
+      "scope": "OpenAI API",
+      "sourceUrl": "https://developers.openai.com/api/docs/models/gpt-6.2-sol.md",
+      "sourceFile": "raw/openai_gpt-6.2-sol.md",
+      "sourceSha256": "c23c02dfce6462202760f8438813fccac22171a9cfa22ea9eeaf5238dbebd5a0",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "openai",
+      "modelId": "o3",
+      "general": {
+        "contextWindowTokens": 200000,
+        "maxOutputTokens": 100000
+      },
+      "endpoints": [
+        "Chat Completions",
+        "Responses"
+      ],
+      "availability": "deprecated",
+      "scope": "OpenAI API",
+      "sourceUrl": "https://developers.openai.com/api/docs/models/o3.md",
+      "sourceFile": "raw/openai_o3.md",
+      "sourceSha256": "f2b10b35cc27286cbee11155c1d0cb1b48262b4600ee0037ece376bd4d692615",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "openai",
+      "modelId": "o3-2025-04-16",
+      "general": {
+        "contextWindowTokens": 200000,
+        "maxOutputTokens": 100000
+      },
+      "endpoints": [
+        "Chat Completions",
+        "Responses"
+      ],
+      "availability": "deprecated",
+      "scope": "OpenAI API; source dated default snapshot",
+      "sourceUrl": "https://developers.openai.com/api/docs/models/o3.md",
+      "sourceFile": "raw/openai_o3.md",
+      "sourceSha256": "f2b10b35cc27286cbee11155c1d0cb1b48262b4600ee0037ece376bd4d692615",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "openai",
+      "modelId": "o3-pro",
+      "general": {
+        "contextWindowTokens": 200000,
+        "maxOutputTokens": 100000
+      },
+      "endpoints": [
+        "Responses"
+      ],
+      "availability": "deprecated",
+      "scope": "OpenAI API",
+      "sourceUrl": "https://developers.openai.com/api/docs/models/o3-pro.md",
+      "sourceFile": "raw/openai_o3-pro.md",
+      "sourceSha256": "3b41ae9e053c803346698ebdaf1a3cb5a02067d5f149a94681a462f361d07fed",
+      "observedDate": "2026-12-05"
+    },
+    {
+      "route": "openai",
+      "modelId": "o3-pro-2025-06-10",
+      "general": {
+        "contextWindowTokens": 200000,
+        "maxOutputTokens": 100000
+      },
+      "endpoints": [
+        "Responses"
+      ],
+      "availability": "deprecated",
+      "scope": "OpenAI API; source dated default snapshot",
+      "sourceUrl": "https://developers.openai.com/api/docs/models/o3-pro.md",
+      "sourceFile": "raw/openai_o3-pro.md",
+      "sourceSha256": "3b41ae9e053c803346698ebdaf1a3cb5a02067d5f149a94681a462f361d07fed",
+      "observedDate": "2026-12-05"
+    }
+  ],
+  "omittedCandidates": [
+    {
+      "id": "gpt-6-sol",
+      "provider": "openai",
+      "reason": "unavailable during fetch",
+      "http": "000"
+    },
+    {
+      "id": "glm-5",
+      "provider": "alibaba",
+      "reason": "missing unambiguous ID, current listing, capacity, regional evidence or text-output evidence"
+    },
+    {
+      "id": "deepseek-v4-flash-0731",
+      "provider": "alibaba",
+      "reason": "missing unambiguous ID, current listing, capacity, regional evidence or text-output evidence"
+    },
+    {
+      "id": "glm-5.3-prime",
+      "provider": "alibaba",
+      "reason": "missing unambiguous ID, current listing, capacity, regional evidence or text-output evidence"
+    },
+    {
+      "id": "kimi-k3.1-pro-prime",
+      "provider": "alibaba",
+      "reason": "missing unambiguous ID, current listing, capacity, regional evidence or text-output evidence"
+    }
+  ]
+}

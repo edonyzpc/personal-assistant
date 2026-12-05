@@ -13,6 +13,7 @@
 
 ## Capture、Recall 与 Context
 
+- [Chat 模型窗口与用量提示](./specs/pa-chat-model-context-window-product-spec.md) — B-200：模型容量自动识别、连接高级设置和输入区用量圆环。
 - [PA Agent 历史回顾与洞察记忆](./specs/pa-agent-insight-memory-product-spec.md) — B-199：从共同经历形成可修正的认识，在相关判断中按需提醒。
 - [PA Agent 前台性能](./specs/pa-agent-foreground-performance-product-spec.md) — B-104：首个有用文字、完整交付的计时与质量，以及各任务的可比验收。
 - [Chat Mermaid 自动开启](./specs/pa-chat-mermaid-auto-enable-product-spec.md) — B-188：在原生绘图前开启宿主本 vault 设置，保留交互；[历史验收](../archive/2026/b188-chat-mermaid-auto-enable-validation.md)。

@@ -17,6 +17,7 @@ import { TaskSourceResourceIdentities } from "../src/ai-services/task-source-res
 import { completeInputLineage, type InputLineage } from "../src/ai-services/input-lineage";
 import { createOperationsStagingToolExecutor } from "../src/ai-services/operations/operations-tool-executor";
 import { OperationsService } from "../src/ai-services/operations/operations-service";
+import { AIUtils } from "../src/ai-services/ai-utils";
 import { createCreateImageTool } from "../src/ai-services/chat-tool-factories";
 import { PaAgentRuntime } from "../src/ai-services/pa-agent-runtime";
 import type { AiServiceHost } from "../src/ai-services/AiServiceHost";
@@ -118,6 +119,12 @@ async function waitFor(condition: () => boolean, message: string): Promise<void>
         await new Promise(resolve => setTimeout(resolve, 1));
     }
     if (!condition()) throw new Error(message);
+}
+
+function runtimeAiUtils(host: AiServiceHost, model: unknown): AIUtils {
+    const aiUtils = new AIUtils(host);
+    Object.assign(aiUtils, { createChatModel: async () => model });
+    return aiUtils;
 }
 
 function wrapSourceExecutor(
@@ -371,7 +378,7 @@ describe("Obsidian Resource SDK runtime", () => {
         };
         const makeRuntime = (execute: boolean) => {
             const runtimeModel = model(execute);
-            return new PaAgentRuntime(host, { createChatModel: async () => runtimeModel } as never, {
+            return new PaAgentRuntime(host, runtimeAiUtils(host, runtimeModel), {
                 skillContextProvider: null, operationsIntentController: session, operationsToolProvider: service.provider,
                 operationsIntentExecutor: input => chat.executeOperationsIntentFromAgent(input),
             });
@@ -481,8 +488,8 @@ describe("Obsidian Resource SDK runtime", () => {
             return { bindTools: () => bound };
         };
         const firstModel = makeModel(), secondModel = makeModel();
-        const firstRuntime = new PaAgentRuntime(host, { createChatModel: async () => firstModel } as never, { skillContextProvider: null });
-        const secondRuntime = new PaAgentRuntime(host, { createChatModel: async () => secondModel } as never, { skillContextProvider: null });
+        const firstRuntime = new PaAgentRuntime(host, runtimeAiUtils(host, firstModel), { skillContextProvider: null });
+        const secondRuntime = new PaAgentRuntime(host, runtimeAiUtils(host, secondModel), { skillContextProvider: null });
         MockWorker.instances = [];
         MockWorker.responder = (worker, message) => {
             const packet = message as { type?: string };
@@ -575,7 +582,7 @@ describe("Obsidian Resource SDK runtime", () => {
             else yield new AIMessageChunk({ content: "The original source was trashed and both snapshots remain available." });
             yield new AIMessageChunk({ content: "", response_metadata: { finish_reason: turns === 1 ? "tool_calls" : "stop" } });
         });
-        const runtime = new PaAgentRuntime(host, { createChatModel: async () => ({ bindTools: () => bound }) } as never, {
+        const runtime = new PaAgentRuntime(host, runtimeAiUtils(host, { bindTools: () => bound }), {
             skillContextProvider: null, operationsIntentController: session, operationsToolProvider: service.provider,
             operationsIntentExecutor: input => chat.executeOperationsIntentFromAgent(input),
         });
@@ -697,7 +704,7 @@ describe("Obsidian Resource SDK runtime", () => {
             else yield new AIMessageChunk({ content: "Saved the public summary." });
             yield new AIMessageChunk({ content: "", response_metadata: { finish_reason: turns === 1 ? "tool_calls" : "stop" } });
         });
-        const runtime = new PaAgentRuntime(host, { createChatModel: async () => ({ bindTools: () => bound }) } as never, {
+        const runtime = new PaAgentRuntime(host, runtimeAiUtils(host, { bindTools: () => bound }), {
             skillContextProvider: null, operationsIntentController: session, operationsToolProvider: service.provider,
             operationsIntentExecutor: input => chat.executeOperationsIntentFromAgent(input),
         });
@@ -789,7 +796,7 @@ describe("Obsidian Resource SDK runtime", () => {
             yield new AIMessageChunk({ content: "", response_metadata: { finish_reason: modelTurns <= 2 ? "tool_calls" : "stop" } });
         });
         const model = { bindTools: () => bound };
-        const runtime = new PaAgentRuntime(host, { createChatModel: async () => model } as never, {
+        const runtime = new PaAgentRuntime(host, runtimeAiUtils(host, model), {
             skillContextProvider: null, operationsIntentController: session, operationsToolProvider: service.provider,
             operationsIntentExecutor: input => chat.executeOperationsIntentFromAgent(input),
         });
@@ -1902,7 +1909,7 @@ describe("Obsidian Resource SDK runtime", () => {
             }),
         };
         const lifecycle: Array<{ type: string; message?: { role: string; toolName?: string } }> = [];
-        const runtime = new PaAgentRuntime(host, { createChatModel: async () => model } as never, {
+        const runtime = new PaAgentRuntime(host, runtimeAiUtils(host, model), {
             skillContextProvider: null,
         });
         try {

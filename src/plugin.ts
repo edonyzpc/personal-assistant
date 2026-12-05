@@ -24,6 +24,8 @@ import { stableStringify } from "./ai-services/agent-utils";
 import {
     ChatService,
 } from "./ai-services/chat-service";
+import { createChatModelMetadataTransport } from "./ai-services/chat-model-metadata-transport";
+import type { ChatContextWindowChange } from "./ai-services/chat-model-context-window";
 import { AgentRunCoordinator } from "./ai-services/agent-run-coordinator";
 import {
 } from "./ai-services/builtin-web-search-provider";
@@ -653,6 +655,7 @@ type PageletDetailLeafWithSavedState = {
 
 
 export class PluginManager extends Plugin {
+    private readonly chatContextWindowListeners = new Set<(change: ChatContextWindowChange) => void>();
     private taskSourceAuthorityRevision = 0;
     private taskSourceConfigurationRevision = 0;
     private taskSourceConfigurationSnapshot = '';
@@ -889,6 +892,11 @@ export class PluginManager extends Plugin {
             },
             showTokenMissingNotice: () => {
                 new Notice(this.t("plugin.notice.apiTokenNotConfigured"), 5000);
+            },
+            getChatContextLocalStorage: () => this.app,
+            requestChatModelMetadata: createChatModelMetadataTransport(),
+            notifyChatContextWindowChanged: change => {
+                for (const listener of this.chatContextWindowListeners) listener(change);
             },
             log: (message, detail) => this.log(message, detail),
         });
@@ -1194,6 +1202,7 @@ export class PluginManager extends Plugin {
                 onStatusChanged: (listener) => this.onMemoryStatusChanged(listener),
             }),
             onSettingsChanged: (listener) => this.onSettingsChanged(listener),
+            onChatContextWindowChanged: (listener) => this.onChatContextWindowChanged(listener),
             scheduleMemoryExtractionAfterChatTurn: (conversationId, turnCount) =>
                 this.scheduleMemoryExtractionAfterChatTurn(conversationId, turnCount),
             openMemorySettings: (claimId) => this.openMemorySettings(claimId),
@@ -5218,6 +5227,8 @@ export class PluginManager extends Plugin {
             getAPIToken: () => this.getAPIToken(),
             getAIConnectionToken: (id) => this.getAIConnectionToken(id),
             getAIConnectionCredentialRevision: (id) => this.getAIConnectionCredentialRevision(id),
+            getAIConnectionChatContextWindow: (connectionId, thinking) =>
+                this.getAIConnectionChatContextWindow(connectionId, thinking),
             get isOperationsAgentEnabled() {
                 return getOperationsAgentEnabled();
             },
@@ -9542,6 +9553,13 @@ export class PluginManager extends Plugin {
         return this.settingsPersistence.onSettingsChanged(listener);
     }
 
+    onChatContextWindowChanged(listener: (change: ChatContextWindowChange) => void): () => void {
+        this.chatContextWindowListeners.add(listener);
+        return () => {
+            this.chatContextWindowListeners.delete(listener);
+        };
+    }
+
     private async notifySettingsChanged(): Promise<void> {
         await this.settingsPersistence.notifySettingsChanged();
     }
@@ -10208,6 +10226,10 @@ export class PluginManager extends Plugin {
 
     getAIConnectionCredentialRevision(connectionId: string): number {
         return this.aiConfiguration.getAIConnectionCredentialRevision(connectionId);
+    }
+
+    getAIConnectionChatContextWindow(connectionId: string, thinking?: boolean) {
+        return this.aiConfiguration.getAIConnectionChatContextWindow(connectionId, thinking);
     }
 
     getAIConnectionsController(): PluginAIConfiguration {

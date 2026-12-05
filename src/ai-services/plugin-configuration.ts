@@ -43,6 +43,18 @@ import {
     type AIConnectionSelectionPreview,
     type AIConnectionSelectionResult,
 } from "./ai-connection-selection";
+import { getCatalogChatSpec } from "./chat-model-catalog";
+import {
+    ChatModelContextWindowStore,
+    ChatModelMetadataLookup,
+    chatContextRouteKey,
+    chatEndpointId,
+    manualChatContextWindowTokens,
+    resolveChatContextWindow,
+    type ChatContextWindowChange,
+    type ChatContextLocalStorage,
+    type ChatModelMetadataTransport,
+} from "./chat-model-context-window";
 
 export type {
     AIConnectionCreationPreview,
@@ -61,6 +73,12 @@ export interface AIConnectionInput {
     endpoints?: AIConnection["endpoints"];
     models?: AIConnection["models"];
     options?: AIConnection["options"];
+    contextWindow?: AIConnectionContextWindowOverridePatch;
+}
+
+export interface AIConnectionContextWindowOverridePatch {
+    operation: "set" | "delete";
+    contextWindowTokens?: number;
 }
 
 export interface CreateAIConnectionOptions {
@@ -76,7 +94,7 @@ export class AIConnectionPreviewChangedError extends Error {
     }
 }
 
-export type AIConnectionPatch = Pick<AIConnectionInput, "name" | "models" | "options">;
+export type AIConnectionPatch = Pick<AIConnectionInput, "name" | "models" | "options" | "contextWindow">;
 
 export interface AIConnectionDeletion {
     defaultConnectionId?: string | null;
@@ -137,6 +155,9 @@ export interface PluginAIConfigurationDependencies {
     translateSetupIssue(issue: AIReadinessIssue): string;
     showTokenMissingNotice(): void;
     log(message: string, detail?: unknown): void;
+    getChatContextLocalStorage?(): ChatContextLocalStorage;
+    requestChatModelMetadata?: ChatModelMetadataTransport;
+    notifyChatContextWindowChanged?(change: ChatContextWindowChange): void;
 }
 
 export class PluginAIConfiguration {
@@ -152,8 +173,19 @@ export class PluginAIConfiguration {
     private settingsNotificationDeferredDuringCredentialTransaction = false;
     private readonly connectionCredentials = new Map<string, ConnectionCredentialState>();
     private readonly pendingConnectionCredentials = new Map<string, number>();
+    private readonly chatContextStore: ChatModelContextWindowStore | undefined;
+    private readonly chatModelMetadataLookup: ChatModelMetadataLookup | undefined;
+    private readonly pendingChatModelLookups = new Map<string, Promise<void>>();
 
-    constructor(private readonly dependencies: PluginAIConfigurationDependencies) {}
+    constructor(private readonly dependencies: PluginAIConfigurationDependencies) {
+        const storage = dependencies.getChatContextLocalStorage?.();
+        this.chatContextStore = storage === undefined ? undefined : new ChatModelContextWindowStore(storage);
+        this.chatModelMetadataLookup = this.chatContextStore === undefined ? undefined : new ChatModelMetadataLookup({
+            store: this.chatContextStore,
+            ...(dependencies.requestChatModelMetadata === undefined ? {}
+                : { transport: dependencies.requestChatModelMetadata }),
+        });
+    }
 
     getAIConnections(): AIConnectionsSettings | undefined {
         const settings = this.dependencies.getSettings().aiConnections;
@@ -178,6 +210,35 @@ export class PluginAIConfiguration {
 
     getAIConnectionCredentialRevision(id: string): number {
         return this.connectionCredentialState(this.findConnection(id)).revision;
+    }
+
+    getAIConnectionChatContextWindow(id: string, thinking?: boolean): ReturnType<typeof resolveChatContextWindow> {
+        const connection = this.findConnection(id);
+        return this.resolveChatContextWindowForConnection(connection, thinking);
+    }
+
+    previewAIConnectionChatContextWindow(
+        connection: Partial<AIConnection>,
+        thinking?: boolean,
+    ): ReturnType<typeof resolveChatContextWindow> {
+        return this.resolveChatContextWindowForConnection(connection, thinking);
+    }
+
+    private resolveChatContextWindowForConnection(
+        connection: Partial<AIConnection>,
+        thinking?: boolean,
+    ): ReturnType<typeof resolveChatContextWindow> {
+        const route = {
+            connectionId: connection.id ?? "",
+            endpoint: connection.endpoints?.chat ?? "",
+            model: connection.models?.chat?.trim() ?? "",
+            thinking: thinking ?? connection.options?.chat?.enableThinking === true,
+        };
+        return resolveChatContextWindow({
+            route,
+            manualTokens: manualChatContextWindowTokens(connection.contextWindowOverrides, route),
+            persistedSpec: this.chatContextStore?.get(route),
+        });
     }
 
     async getAIConnectionToken(id: string): Promise<string> {
@@ -261,6 +322,7 @@ export class PluginAIConfiguration {
                 secretOwned: true,
                 revision: 0,
             };
+            applyContextWindowOverride(connection, draft.contextWindow);
             next.connections.push(connection);
             if (usage === "default") next.defaultConnectionId = connection.id;
             else if (usage) next.bindings[usage] = { mode: "connection", connectionId: connection.id };
@@ -269,12 +331,15 @@ export class PluginAIConfiguration {
                 connectionId: connection.id, secretRef: connection.secretRef, value: normalized, previousValue: null,
             } : undefined, options.initialSetup === true);
             if (!normalized) this.connectionCredentialState(connection).state = "missing";
+            this.scheduleChatModelMetadataLookup(connection);
             return cloneConnection(connection);
         });
     }
 
     updateAIConnection(id: string, patch: AIConnectionPatch, key?: string): Promise<AIConnection> {
         const draft = JSON.parse(JSON.stringify(patch)) as AIConnectionPatch;
+        const oldConnection = this.dependencies.getSettings().aiConnections?.connections
+            .find(item => item.id === id);
         const operation = () => this.runConnectionTransaction(async () => {
             const previous = this.requireConnections();
             const next = cloneConnectionSettings(previous);
@@ -289,6 +354,9 @@ export class PluginAIConfiguration {
                 ...connection.options, ...draft.options,
                 ...(draft.options.chat ? { chat: { ...connection.options.chat, ...draft.options.chat } } : {}),
             };
+            if (draft.contextWindow !== undefined) {
+                applyContextWindowOverride(connection, draft.contextWindow);
+            }
             if (connectionRequestIdentity(connection) !== beforeRequest) connection.revision += 1;
             let write: ConnectionSecretWrite | undefined;
             const normalized = normalizeAPIToken(key);
@@ -304,7 +372,13 @@ export class PluginAIConfiguration {
             await this.commitConnections(previous, next, write);
             return cloneConnection(connection);
         });
-        return normalizeAPIToken(key) ? this.withConnectionCredentialTransition(id, operation) : operation();
+        const saving = normalizeAPIToken(key)
+            ? this.withConnectionCredentialTransition(id, operation)
+            : operation();
+        return saving.then(saved => {
+            if (chatModelRouteChanged(oldConnection, saved)) this.scheduleChatModelMetadataLookup(saved);
+            return saved;
+        });
     }
 
     setDefaultAIConnection(id: string | null): Promise<void> {
@@ -497,6 +571,56 @@ export class PluginAIConfiguration {
         return connection;
     }
 
+    private scheduleChatModelMetadataLookup(connection: AIConnection): void {
+        if (!this.chatContextStore || !this.chatModelMetadataLookup) return;
+        if (!connection.providerId.startsWith("dashscope-")) return;
+        const route = {
+            connectionId: connection.id,
+            endpoint: connection.endpoints.chat ?? "",
+            model: connection.models.chat?.trim() ?? "",
+            thinking: connection.options.chat?.enableThinking === true,
+        };
+        if (!route.endpoint.trim() || !route.model.trim()) return;
+        const catalogSpec = getCatalogChatSpec(route.endpoint, route.model, route.thinking);
+        if (catalogSpec?.contextWindowTokens !== undefined
+            && catalogSpec.maxInputTokens !== undefined
+            && catalogSpec.maxOutputTokens !== undefined) return;
+        if (this.chatContextStore.hasCompleteWindow(route)) return;
+        const routeKey = chatContextRouteKey({
+            ...route,
+            endpointId: chatEndpointId(route.endpoint),
+        });
+        if (this.pendingChatModelLookups.has(routeKey)) return;
+        const lookup = (async () => {
+            const lease = await this.acquireCredentialLease(connection.id);
+            const saved = await this.chatModelMetadataLookup!.lookup({
+                route,
+                token: lease.token,
+                isCurrent: () => lease.isCurrent() && this.isCurrentChatModelRoute(route),
+            });
+            if (saved) this.dependencies.notifyChatContextWindowChanged?.({ routeKey });
+        })();
+        this.pendingChatModelLookups.set(routeKey, lookup);
+        void lookup.finally(() => {
+            if (this.pendingChatModelLookups.get(routeKey) === lookup) {
+                this.pendingChatModelLookups.delete(routeKey);
+            }
+        }).catch(() => undefined);
+    }
+
+    private isCurrentChatModelRoute(route: {
+        connectionId: string;
+        endpoint: string;
+        model: string;
+        thinking: boolean;
+    }): boolean {
+        const connection = this.dependencies.getSettings().aiConnections?.connections
+            .find(item => item.id === route.connectionId);
+        return connection?.endpoints.chat?.trim() === route.endpoint.trim()
+            && connection.models.chat?.trim() === route.model.trim()
+            && (connection.options.chat?.enableThinking === true) === route.thinking;
+    }
+
     private requireConnections(): AIConnectionsSettings {
         const settings = this.dependencies.getSettings().aiConnections;
         if (settings?.schemaVersion !== 1 || !Array.isArray(settings.connections) || !settings.bindings || !settings.memorySelection) {
@@ -638,6 +762,12 @@ export class PluginAIConfiguration {
         }
         const storage = this.dependencies.getSecretStorage();
         let secretAttempted = false;
+        for (const old of previous?.connections ?? []) {
+            const current = next.connections.find(item => item.id === old.id);
+            if (current && current.endpoints.chat !== old.endpoints.chat) {
+                current.contextWindowOverrides = undefined;
+            }
+        }
         const before = { ...this.dependencies.getSettings() };
         try {
             if (write) { secretAttempted = true; storage.setSecret(write.secretRef, write.value); }
@@ -663,6 +793,21 @@ export class PluginAIConfiguration {
                 state.state = write.value ? "present" : "missing";
                 state.token = write.value;
                 state.blocked = false;
+            }
+        }
+        if (this.chatContextStore) {
+            for (const old of previous?.connections ?? []) {
+                const current = next.connections.find(item => item.id === old.id);
+                if (!current
+                    || current.endpoints.chat !== old.endpoints.chat
+                    || current.secretRef !== old.secretRef
+                    || write?.connectionId === old.id) {
+                    try {
+                        this.chatContextStore.invalidateConnection(old.id);
+                    } catch (error) {
+                        this.dependencies.log("PA chat model metadata invalidation failed", error);
+                    }
+                }
             }
         }
     }
@@ -1344,6 +1489,34 @@ function randomConnectionSuffix(length: number): string {
 
 function connectionRequestIdentity(connection: AIConnection): string {
     return stableConnectionIdentity({ endpoints: connection.endpoints, models: connection.models, options: connection.options });
+}
+
+function chatModelRouteChanged(previous: AIConnection | undefined, current: AIConnection): boolean {
+    if (previous === undefined) return true;
+    return previous.endpoints.chat !== current.endpoints.chat
+        || previous.models.chat !== current.models.chat
+        || previous.options.chat?.enableThinking !== current.options.chat?.enableThinking;
+}
+
+function applyContextWindowOverride(
+    connection: AIConnection,
+    patch: AIConnectionContextWindowOverridePatch | undefined,
+): void {
+    if (patch === undefined) return;
+    const endpoint = connection.endpoints.chat?.trim() ?? "";
+    const model = connection.models.chat?.trim() ?? "";
+    if (!endpoint || !model) throw new Error("ai_connection:context_window_route_invalid");
+    const models = { ...(connection.contextWindowOverrides?.chat ?? {}) };
+    if (patch.operation === "set") {
+        if (!Number.isSafeInteger(patch.contextWindowTokens) || patch.contextWindowTokens === undefined
+            || patch.contextWindowTokens <= 0) {
+            throw new Error("ai_connection:context_window_invalid");
+        }
+        models[model] = patch.contextWindowTokens;
+    } else {
+        delete models[model];
+    }
+    connection.contextWindowOverrides = Object.keys(models).length ? { chat: models } : undefined;
 }
 
 function embeddingSelectionIdentity(settings: AIConnectionsSettings | undefined): string {

@@ -16,6 +16,10 @@ import type { AIConnection, AIConnectionsSettings, AIPurpose, PurposeBinding } f
 import { createConnectionDefaults } from '../src/ai-services/provider-definitions';
 import { resolveAIConnection } from '../src/ai-services/ai-connection-resolver';
 import {
+    manualChatContextWindowTokens,
+    resolveChatContextWindow,
+} from '../src/ai-services/chat-model-context-window';
+import {
     applyNormalizedSelectionPatch,
     createCreationPreview,
     createSelectionPreview,
@@ -142,6 +146,15 @@ async function press(root: HTMLElement, text: string): Promise<void> {
     await mockButtonActions.get(target);
 }
 
+async function pressConnectionAction(root: HTMLElement, connectionId: string, text: string): Promise<void> {
+    const target = Array.from(root.querySelectorAll<HTMLButtonElement>('button'))
+        .find(element => element.dataset.paConnection === connectionId && element.textContent === text);
+    if (!target) throw new Error(`Missing connection action: ${connectionId} ${text}`);
+    target.focus();
+    target.click();
+    await mockButtonActions.get(target);
+}
+
 describe('AI connections Settings interactions', () => {
     let dom: NativeTestDOM;
     let root: HTMLElement;
@@ -198,6 +211,32 @@ describe('AI connections Settings interactions', () => {
             }),
             getAIConnectionTokenState: jest.fn(() => 'unknown'),
             getAIConnectionToken: jest.fn(async () => { secretStorage.getSecret(); return ''; }),
+            getAIConnectionChatContextWindow: jest.fn((id: string, thinking?: boolean) => {
+                const connection = settings.connections.find(item => item.id === id);
+                if (!connection) throw new Error('ai_connection:connection_missing');
+                const route = {
+                    connectionId: connection.id,
+                    endpoint: connection.endpoints.chat ?? '',
+                    model: connection.models.chat ?? '',
+                    thinking: thinking ?? connection.options.chat?.enableThinking === true,
+                };
+                return resolveChatContextWindow({
+                    route,
+                    manualTokens: manualChatContextWindowTokens(connection.contextWindowOverrides, route),
+                });
+            }),
+            previewAIConnectionChatContextWindow: jest.fn((connection: AIConnection, thinking?: boolean) => {
+                const route = {
+                    connectionId: connection.id ?? '',
+                    endpoint: connection.endpoints?.chat ?? '',
+                    model: connection.models?.chat ?? '',
+                    thinking: thinking ?? connection.options?.chat?.enableThinking === true,
+                };
+                return resolveChatContextWindow({
+                    route,
+                    manualTokens: manualChatContextWindowTokens(connection.contextWindowOverrides, route),
+                });
+            }),
             setAIPurposeBinding: jest.fn(async (purpose: AIPurpose, binding: PurposeBinding) => { settings.bindings[purpose] = binding; }),
             setDefaultAIConnection: jest.fn(async (id: string | null) => { settings.defaultConnectionId = id; }),
             createAIConnection: jest.fn<PluginAIConfiguration['createAIConnection']>(async (input, _key, usage) => {
@@ -405,6 +444,113 @@ describe('AI connections Settings interactions', () => {
         expect(root.textContent).not.toContain(label('memoryNeedsPrepare'));
     });
 
+    it('validates and retains a context window draft across back, re-entry, and cancel', async () => {
+        const { view, configuration } = setup();
+        view.render();
+        await pressConnectionAction(root, 'personal', label('edit'));
+        const context = field<HTMLInputElement>(root, label('contextWindow'), 'input');
+        context.value = '64,0000';
+        context.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+        await press(root, label('save'));
+
+        expect(configuration.updateAIConnection).not.toHaveBeenCalled();
+        expect(context.value).toBe('64,0000');
+        expect(context.getAttribute('aria-invalid')).toBe('true');
+        expect(dom.window.document.activeElement).toBe(context);
+
+        context.value = '64,000';
+        context.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+        view.back();
+        await pressConnectionAction(root, 'personal', label('continueEditing'));
+        expect(field<HTMLInputElement>(root, label('contextWindow'), 'input').value).toBe('64,000');
+
+        await press(root, label('cancel'));
+        await pressConnectionAction(root, 'personal', label('edit'));
+        expect(field<HTMLInputElement>(root, label('contextWindow'), 'input').value).toBe('');
+        expect(configuration.updateAIConnection).not.toHaveBeenCalled();
+    });
+
+    it('commits a model and context window in one editor transaction and can restore automatic', async () => {
+        const { view, settings, configuration } = setup();
+        const personal = settings.connections.find(connection => connection.id === 'personal')!;
+        personal.providerId = 'custom';
+        personal.endpoints.chat = 'https://custom-gateway.example/v1';
+        personal.models.chat = 'custom-unknown-model';
+        personal.contextWindowOverrides = {
+            chat: { [personal.models.chat!]: 64_000 },
+        };
+        view.render();
+        await pressConnectionAction(root, 'personal', label('edit'));
+        const chatModel = field<HTMLInputElement>(root, label('chatModel'), 'input');
+        const initialContext = field<HTMLInputElement>(root, label('contextWindow'), 'input');
+        initialContext.value = '64,000';
+        initialContext.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+        chatModel.value = 'replacement-model';
+        chatModel.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+        const context = initialContext;
+        expect(context.value).toBe('');
+        context.value = '128,000';
+        context.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+
+        chatModel.value = personal.models.chat!;
+        chatModel.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+        expect(context.value).toBe('64,000');
+        await press(root, label('save'));
+        expect(configuration.updateAIConnection).toHaveBeenCalledWith('personal', {}, undefined);
+        configuration.updateAIConnection.mockClear();
+
+        view.render();
+        await pressConnectionAction(root, 'personal', label('edit'));
+        const reopenedChatModel = field<HTMLInputElement>(root, label('chatModel'), 'input');
+        const reopenedContext = field<HTMLInputElement>(root, label('contextWindow'), 'input');
+        reopenedChatModel.value = 'replacement-model';
+        reopenedChatModel.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+        reopenedContext.value = '128,000';
+        reopenedContext.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+        await press(root, label('save'));
+
+        expect(configuration.updateAIConnection).toHaveBeenCalledWith('personal', {
+            models: { chat: 'replacement-model' },
+            contextWindow: { operation: 'set', contextWindowTokens: 128_000 },
+        }, undefined);
+
+        view.render();
+        await pressConnectionAction(root, 'personal', label('edit'));
+        expect(configuration.getAIConnectionChatContextWindow('personal')).toMatchObject({
+            contextWindowTokens: 64_000,
+            windowSource: 'manual',
+        });
+        await press(root, label('restoreAutomaticContextWindow'));
+        const restoredContext = field<HTMLInputElement>(root, label('contextWindow'), 'input');
+        expect(restoredContext.value).toBe('');
+        expect(restoredContext.placeholder).toBe('Automatic · 200,000 tokens');
+        expect(configuration.getAIConnectionChatContextWindow('personal')).toMatchObject({
+            contextWindowTokens: 64_000,
+            windowSource: 'manual',
+        });
+        await press(root, label('save'));
+        expect(configuration.updateAIConnection).toHaveBeenLastCalledWith('personal', {
+            contextWindow: { operation: 'delete' },
+        }, undefined);
+    });
+
+    it('keeps an unsaved context window draft when the connection transaction fails', async () => {
+        const { view, configuration } = setup();
+        configuration.updateAIConnection.mockRejectedValueOnce(new Error('synthetic settings failure'));
+        view.render();
+        await pressConnectionAction(root, 'personal', label('edit'));
+        const context = field<HTMLInputElement>(root, label('contextWindow'), 'input');
+        context.value = '64,000';
+        context.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+        await press(root, label('save'));
+
+        expect(root.querySelector('[role="alert"]')?.textContent).toBe(label('saveFailed'));
+        view.back();
+        await pressConnectionAction(root, 'personal', label('continueEditing'));
+        expect(field<HTMLInputElement>(root, label('contextWindow'), 'input').value).toBe('64,000');
+        expect(configuration.updateAIConnection).toHaveBeenCalledTimes(1);
+    });
+
     it('previews and applies a semantic purpose change without invoking legacy setters', async () => {
         const { view, configuration, settings, onCommitted } = setup();
         settings.defaultConnectionId = 'personal';
@@ -607,37 +753,63 @@ describe('AI connections Settings interactions', () => {
         expect(field<HTMLInputElement>(root, label('name'), 'input').value).toBe('Newer editor');
     });
 
-    it('keeps a newer model draft when an older model save finishes late', async () => {
+    it.each([false, true])('keeps a newer draft and recalculates automatic when an older save finishes late (model edit: %p)', async (withModelEdit) => {
         const { view, configuration, settings } = setup();
         view.render();
         await press(root, label('edit'));
         const model = field<HTMLInputElement>(root, label('chatModel'), 'input');
         model.value = 'first-model';
         model.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+        const context = field<HTMLInputElement>(root, label('contextWindow'), 'input');
+        context.value = '64,000';
+        context.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
         let finish!: () => void;
         configuration.updateAIConnection.mockImplementationOnce(() => new Promise<AIConnection>(resolve => {
             finish = () => resolve(JSON.parse(JSON.stringify({
                 ...settings.connections[0], models: { ...settings.connections[0].models, chat: 'first-model' },
+                contextWindowOverrides: { chat: { 'first-model': 64_000 } },
             })) as AIConnection);
         }));
         const saving = press(root, label('save'));
         view.back();
         await press(root, label('continueEditing'));
         const newerModel = field<HTMLInputElement>(root, label('chatModel'), 'input');
-        newerModel.value = 'newer-model';
-        newerModel.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+        if (withModelEdit) {
+            newerModel.value = 'newer-model';
+            newerModel.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+        }
+        const newerContext = field<HTMLInputElement>(root, label('contextWindow'), 'input');
+        newerContext.value = '128,000';
+        newerContext.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+        expect(newerContext.value).toBe('128,000');
+        if (!withModelEdit) {
+            newerContext.value = '';
+            newerContext.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+        }
         view.back();
         settings.connections[0].models.chat = 'first-model';
+        settings.connections[0].contextWindowOverrides = { chat: { 'first-model': 64_000 } };
         finish();
         await saving;
         await press(root, label('continueEditing'));
+        expect(field<HTMLInputElement>(root, label('contextWindow'), 'input').value)
+            .toBe(withModelEdit ? '128,000' : '');
+        expect(configuration.getAIConnectionChatContextWindow('work')).toMatchObject({
+            contextWindowTokens: 64_000,
+            windowSource: 'manual',
+        });
         const key = field<HTMLInputElement>(root, label('newKey'), 'input');
         key.value = 'replacement-key';
         key.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
         await press(root, label('save'));
         expect(configuration.updateAIConnection).toHaveBeenLastCalledWith(
             'work',
-            { models: { chat: 'newer-model' } },
+            {
+                ...(withModelEdit ? { models: { chat: 'newer-model' } } : {}),
+                contextWindow: withModelEdit
+                    ? { operation: 'set', contextWindowTokens: 128_000 }
+                    : { operation: 'delete' },
+            },
             'replacement-key',
         );
     });

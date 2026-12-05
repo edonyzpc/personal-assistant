@@ -5,6 +5,7 @@ import { RunnableLambda } from "@langchain/core/runnables";
 
 import { CapabilityRegistry } from "../src/ai-services/capability-registry";
 import { createChatToolCapability } from "../src/ai-services/capability-adapter";
+import { AIUtils } from "../src/ai-services/ai-utils";
 import type { AiServiceHost } from "../src/ai-services/AiServiceHost";
 import { formatPlannerToolDefinitions, PaAgentRuntime } from "../src/ai-services/pa-agent-runtime";
 import { completeInputLineage } from "../src/ai-services/input-lineage";
@@ -107,6 +108,12 @@ function host(): AiServiceHost {
         isOperationsAgentEnabled: false,
         getMemoryExtractionPromptContext: () => undefined,
     } as unknown as AiServiceHost;
+}
+
+function runtimeAiUtils(runtimeHost: AiServiceHost, model: unknown): AIUtils {
+    const aiUtils = new AIUtils(runtimeHost);
+    Object.assign(aiUtils, { createChatModel: async () => model });
+    return aiUtils;
 }
 
 describe("B-170 independent computation", () => {
@@ -354,7 +361,8 @@ describe("B-170 independent computation", () => {
                 return boundModel;
             }),
         };
-        const runtime = new PaAgentRuntime(host(), { createChatModel: async () => model } as never, {
+        const runtimeHost = host();
+        const runtime = new PaAgentRuntime(runtimeHost, runtimeAiUtils(runtimeHost, model), {
             skillContextProvider: null,
         });
         const lifecycle: Array<{ type: string; message?: { role: string; toolName?: string; inputLineage?: unknown } }> = [];

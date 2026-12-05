@@ -28,6 +28,13 @@ export interface AIConnection {
         embeddingDimensions?: number;
         chat?: Record<string, unknown>;
     };
+    /**
+     * Sparse local budget overrides. Values are positive safe integers; a missing
+     * model means automatic resolution. This is not provider SDK request state.
+     */
+    contextWindowOverrides?: {
+        chat?: Record<string, number>;
+    };
     revision: number;
 }
 

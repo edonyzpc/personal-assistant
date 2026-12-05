@@ -1,5 +1,6 @@
 import { TFile, getFrontMatterInfo, type App } from "obsidian";
 import type { AIPurpose } from "../ai-services/ai-connection-types";
+import type { ChatContextWindowChange } from "../ai-services/chat-model-context-window";
 
 import { decideDataBoundaryForSource } from "../pa/contracts";
 import { ImageProcessor } from "./image-processor";
@@ -65,6 +66,7 @@ export interface ChatHostActions {
     prepareWritingStyleForScene: WritingStyleService["prepare"];
     createMemoryStatus(): MemoryStatusPort;
     onSettingsChanged(listener: () => void | Promise<void>): () => void;
+    onChatContextWindowChanged(listener: (change: ChatContextWindowChange) => void): () => void;
     scheduleMemoryExtractionAfterChatTurn(conversationId: string, turnCount: number): void;
     openMemorySettings(targetId?: string): void | Promise<void>;
     hasPendingMemoryReview?: ChatHost["hasPendingMemoryReview"];
@@ -471,6 +473,7 @@ export class ChatPluginIntegration {
                 invalidateOperationsReviewSession: (reviewId) => this.dependencies.invalidateOperationsReviewSession?.(reviewId),
             } : {}),
             onSettingsChanged: (listener) => actions.onSettingsChanged(listener),
+            onChatContextWindowChanged: (listener) => actions.onChatContextWindowChanged(listener),
             scheduleMemoryExtractionAfterChatTurn: (conversationId, turnCount) =>
                 actions.scheduleMemoryExtractionAfterChatTurn(conversationId, turnCount),
             openMemorySettings: (claimId) => actions.openMemorySettings(claimId),

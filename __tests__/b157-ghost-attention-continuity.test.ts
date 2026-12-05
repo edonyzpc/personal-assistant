@@ -13,16 +13,31 @@ import type { GhostPublishingController, GhostPublishingSession } from '../src/g
 import { GhostPublishingService } from '../src/ghost-publishing/service';
 import { GhostPreviewStore } from '../src/ghost-publishing/state-store';
 import type { GhostLocalOperation } from '../src/ghost-publishing/state-schema';
+import type { AIUtils } from '../src/ai-services/ai-utils';
 import { FakeGovernanceIndexedDbFactory } from './helpers/fake-governance-indexeddb';
 
 jest.mock('obsidian');
 const mockCreateChatModel = jest.fn<(...args: unknown[]) => Promise<unknown>>();
 jest.mock('../src/ai-services/ai-utils', () => ({
     ...jest.requireActual<typeof import('../src/ai-services/ai-utils')>('../src/ai-services/ai-utils'),
-    AIUtils: jest.fn(() => ({ createChatModel: mockCreateChatModel,
-        getNativeToolCallingCapability: () => ({ supported: true, status: 'supported', provider: 'qwen',
-            model: 'qwen3.6-plus', baseURL: 'https://dashscope.aliyuncs.com/compatible-mode/v1' }),
-        resolveChatTransport: () => ({ responseDelivery: 'incremental' }) })),
+    AIUtils: jest.fn((host: ConstructorParameters<typeof AIUtils>[0]) => {
+        const ActualAIUtils = jest.requireActual<
+            typeof import('../src/ai-services/ai-utils')
+        >('../src/ai-services/ai-utils').AIUtils;
+        const aiUtils = new ActualAIUtils(host);
+        return {
+            createChatModel: mockCreateChatModel,
+            getNativeToolCallingCapability: () => ({ supported: true, status: 'supported', provider: 'qwen',
+                model: 'qwen3.6-plus', baseURL: 'https://dashscope.aliyuncs.com/compatible-mode/v1' }),
+            resolveChatTransport: () => ({ responseDelivery: 'incremental' }),
+            getEffectiveAISettings: (...args: Parameters<AIUtils['getEffectiveAISettings']>) =>
+                aiUtils.getEffectiveAISettings(...args),
+            getConnectionRequestIdentity: (...args: Parameters<AIUtils['getConnectionRequestIdentity']>) =>
+                aiUtils.getConnectionRequestIdentity(...args),
+            getChatContextWindow: (...args: Parameters<AIUtils['getChatContextWindow']>) =>
+                aiUtils.getChatContextWindow(...args),
+        };
+    }),
 }));
 jest.mock('@langchain/core/prompts', () => ({
     ...jest.requireActual<typeof import('@langchain/core/prompts')>('@langchain/core/prompts'),

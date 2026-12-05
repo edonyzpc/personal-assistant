@@ -1,6 +1,7 @@
 import { setIcon, Setting, type App } from 'obsidian';
 import type {
     AIConnectionCreationPreview,
+    AIConnectionContextWindowOverridePatch,
     AIConnectionPatch,
     AIConnectionSelectionEffective,
     AIConnectionSelectionPreview,
@@ -14,6 +15,10 @@ import {
     type PurposeBinding,
     type ResolvedAIConnection,
 } from '../ai-services/ai-connection-types';
+import {
+    FALLBACK_CHAT_CONTEXT_WINDOW_TOKENS,
+    manualChatContextWindowTokens,
+} from '../ai-services/chat-model-context-window';
 import { createConnectionDefaults, getProviderDefinition, getProviderDefinitions } from '../ai-services/provider-definitions';
 import { isHttpEndpoint, resolveAIConnection } from '../ai-services/ai-connection-resolver';
 import { confirmUserAction } from '../confirm';
@@ -25,6 +30,13 @@ interface ConnectionEditorDraft {
     baseline?: AIConnection;
     creation?: Promise<AIConnection>;
     created?: AIConnection;
+    contextWindow?: ConnectionContextWindowDraft;
+}
+
+interface ConnectionContextWindowDraft {
+    text: string;
+    operation: 'set' | 'delete' | 'none' | 'invalid';
+    tokens?: number;
 }
 
 interface SelectionDraft {
@@ -732,13 +744,16 @@ export class AIConnectionsSettingsView {
     }
 
     private draftChanged(draftState: ConnectionEditorDraft): boolean {
+        const contextWindowDirty = draftState.contextWindow?.operation === 'set'
+            || draftState.contextWindow?.operation === 'delete'
+            || draftState.contextWindow?.operation === 'invalid';
         if (draftState.baseline) {
             const draft = draftState.draft;
             const baseline = draftState.baseline;
-            return JSON.stringify(draft) !== JSON.stringify(baseline);
+            return contextWindowDirty || JSON.stringify(draft) !== JSON.stringify(baseline);
         }
         const defaults = createConnectionDefaults(draftState.draft.providerId ?? 'openai');
-        return JSON.stringify(draftState.draft) !== JSON.stringify(defaults);
+        return contextWindowDirty || JSON.stringify(draftState.draft) !== JSON.stringify(defaults);
     }
 
     private renderConnections(connections: AIConnection[]): void {
@@ -821,6 +836,44 @@ export class AIConnectionsSettingsView {
         return issues;
     }
 
+    private savedContextWindowTokens(connection: Partial<AIConnection>): number | undefined {
+        return manualChatContextWindowTokens(connection.contextWindowOverrides, {
+            connectionId: connection.id ?? '',
+            endpoint: connection.endpoints?.chat ?? '',
+            model: connection.models?.chat ?? '',
+            thinking: connection.options?.chat?.enableThinking === true,
+        });
+    }
+
+    private parseContextWindowDraft(
+        value: string,
+        hasSavedOverride: boolean,
+    ): ConnectionContextWindowDraft {
+        const text = value.trim();
+        if (!text) {
+            return { text: '', operation: hasSavedOverride ? 'delete' : 'none' };
+        }
+        if (!/^(?:\d{1,3}(?:,\d{3})+|\d+)$/.test(text)) {
+            return { text, operation: 'invalid' };
+        }
+        const tokens = Number(text.replace(/,/g, ''));
+        if (!Number.isSafeInteger(tokens) || tokens <= 0) return { text, operation: 'invalid' };
+        return { text, operation: 'set', tokens };
+    }
+
+    private contextWindowPatch(
+        state: ConnectionContextWindowDraft | undefined,
+    ): AIConnectionContextWindowOverridePatch | undefined {
+        if (state === undefined || state.operation === 'none' || state.operation === 'invalid') return undefined;
+        return state.operation === 'set'
+            ? { operation: 'set', contextWindowTokens: state.tokens }
+            : { operation: 'delete' };
+    }
+
+    private formatTokens(value: number): string {
+        return value.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    }
+
     private async saveEditor(
         draftId: string,
         draftState: ConnectionEditorDraft,
@@ -829,11 +882,12 @@ export class AIConnectionsSettingsView {
         key: string | undefined,
         usage: AIPurpose | 'default' | undefined,
         displayedPreview: AIConnectionCreationPreview | undefined,
+        contextWindow: AIConnectionContextWindowOverridePatch | undefined,
         afterSave: (saved: AIConnection) => void,
     ): Promise<void> {
         const patch: AIConnectionPatch = baseline
-            ? this.changedFields(draft, baseline)
-            : draft;
+            ? { ...this.changedFields(draft, baseline), ...(contextWindow ? { contextWindow } : {}) }
+            : { ...draft, ...(contextWindow ? { contextWindow } : {}) };
         if (baseline) {
             const saved = await this.configuration.updateAIConnection(baseline.id, patch, key);
             afterSave(saved);
@@ -1005,6 +1059,8 @@ export class AIConnectionsSettingsView {
             this.decorateSummary(advancedSummary, this.text('advanced'));
             const advancedBody = advanced.createDiv({ cls: 'pa-settings-detail__body' });
             const endpointFields: Array<{ input: HTMLInputElement; error: HTMLElement }> = [];
+            const contextWindowFields: Array<{ input: HTMLInputElement; error: HTMLElement }> = [];
+            let refreshContextWindowControl: () => void = () => undefined;
             const validateEndpoints = () => {
                 let firstInvalid: HTMLInputElement | undefined;
                 for (const { input, error } of endpointFields) {
@@ -1023,7 +1079,12 @@ export class AIConnectionsSettingsView {
                     advanced.open = true;
                     firstInvalid.focus();
                 }
-                return !firstInvalid;
+                const invalidContext = draftState.contextWindow?.operation === 'invalid';
+                if (invalidContext) {
+                    advanced.open = true;
+                    contextWindowFields[0]?.input.focus();
+                }
+                return !firstInvalid && !invalidContext;
             };
 
             if (!connection) {
@@ -1032,6 +1093,7 @@ export class AIConnectionsSettingsView {
                     dropdown.setValue(draft.providerId ?? 'openai').onChange(value => {
                         key = '';
                         draft = createConnectionDefaults(value);
+                        draftState.contextWindow = undefined;
                         draw();
                     });
                 });
@@ -1065,8 +1127,14 @@ export class AIConnectionsSettingsView {
                 }
                 const modelParent = connection || draft.providerId === 'custom' ? this.root : advancedBody;
                 new Setting(modelParent).setName(this.text(`${purpose}Model`)).addText(input => {
-                    input.setValue(models[purpose] ?? '').onChange(value => {
+                    let previousModel = draft.models?.[purpose] ?? '';
+                    input.setValue(previousModel).onChange(value => {
+                        if (purpose === 'chat' && value !== previousModel) {
+                            draftState.contextWindow = undefined;
+                        }
                         draft.models = { ...draft.models, [purpose]: value };
+                        previousModel = value;
+                        refreshContextWindowControl();
                         updateImpact();
                     });
                 });
@@ -1082,7 +1150,9 @@ export class AIConnectionsSettingsView {
                     row.addText(input => {
                         endpointFields.push({ input: input.inputEl, error });
                         input.setValue(endpoints[purpose] ?? '').onChange(value => {
+                            if (purpose === 'chat') draftState.contextWindow = undefined;
                             draft.endpoints = { ...draft.endpoints, [purpose]: value };
+                            refreshContextWindowControl();
                             input.inputEl.removeAttribute('aria-invalid');
                             input.inputEl.removeAttribute('aria-describedby');
                             error.hidden = true;
@@ -1120,6 +1190,73 @@ export class AIConnectionsSettingsView {
                         });
                     });
                 }
+            }
+
+            if (models.chat !== undefined || draft.providerId === 'custom') {
+                const contextRow = new Setting(advancedBody).setName(this.text('contextWindow'))
+                    .setDesc(this.text('contextWindowHelp'));
+                const contextError = contextRow.settingEl.createEl('p', {
+                    text: this.text('contextWindowInvalid'),
+                    attr: { id: `pa-ai-context-window-error-${this.versionToken()}` },
+                });
+                contextError.hidden = true;
+                let contextInput: HTMLInputElement | null = null;
+                contextRow.addText(input => {
+                    input.inputEl.type = 'text';
+                    input.inputEl.inputMode = 'numeric';
+                    input.inputEl.id = `pa-ai-context-window-${this.versionToken()}`;
+                    contextInput = input.inputEl;
+                    input.onChange(value => {
+                        const currentTokens = this.savedContextWindowTokens(draft);
+                        const next = this.parseContextWindowDraft(value, currentTokens !== undefined);
+                        draftState.contextWindow = next;
+                        contextError.hidden = next.operation !== 'invalid';
+                        if (next.operation === 'invalid') {
+                            input.inputEl.setAttribute('aria-invalid', 'true');
+                            input.inputEl.setAttribute('aria-describedby', contextError.id);
+                        } else {
+                            input.inputEl.removeAttribute('aria-invalid');
+                            input.inputEl.removeAttribute('aria-describedby');
+                        }
+                    });
+                });
+                refreshContextWindowControl = () => {
+                    if (!contextInput) return;
+                    const currentTokens = this.savedContextWindowTokens(draft);
+                    const state = draftState.contextWindow;
+                    const automaticResolution = this.configuration.previewAIConnectionChatContextWindow(
+                        draft,
+                        draft.options?.chat?.enableThinking === true,
+                    );
+                    const automaticTokens = automaticResolution.autoContextWindowTokens
+                        ?? (automaticResolution.windowSource === 'manual'
+                            ? FALLBACK_CHAT_CONTEXT_WINDOW_TOKENS
+                            : automaticResolution.contextWindowTokens);
+                    contextInput.value = state?.text ?? (currentTokens === undefined
+                        ? ''
+                        : this.formatTokens(currentTokens));
+                    contextInput.placeholder = this.text('automaticContextWindow', {
+                        tokens: this.formatTokens(automaticTokens),
+                    });
+                    contextError.hidden = state?.operation !== 'invalid';
+                    if (state?.operation === 'invalid') {
+                        contextInput.setAttribute('aria-invalid', 'true');
+                        contextInput.setAttribute('aria-describedby', contextError.id);
+                    } else {
+                        contextInput.removeAttribute('aria-invalid');
+                        contextInput.removeAttribute('aria-describedby');
+                    }
+                };
+                refreshContextWindowControl();
+                contextRow.addButton(button => button.setButtonText(this.text('restoreAutomaticContextWindow'))
+                    .onClick(() => {
+                        draftState.contextWindow = { text: '', operation: 'delete' };
+                        if (contextInput) contextInput.value = '';
+                        contextError.hidden = true;
+                        contextInput?.removeAttribute('aria-invalid');
+                        contextInput?.removeAttribute('aria-describedby');
+                    }));
+                contextWindowFields.push({ input: contextRow.settingEl.querySelector<HTMLInputElement>('input')!, error: contextError });
             }
 
             new Setting(advancedBody).setName(this.text('name')).addText(input => {
@@ -1198,9 +1335,11 @@ export class AIConnectionsSettingsView {
                 const status = this.root.createEl('p', { attr: { role: 'status', 'aria-live': 'polite' } });
                 status.textContent = this.text('saving');
                 const submittedDraft = JSON.stringify(draft);
+                const submittedContextWindow = draftState.contextWindow;
+                const contextWindow = this.contextWindowPatch(submittedContextWindow);
                 const patch: AIConnectionPatch = baseline
-                    ? this.changedFields(draft as AIConnection, baseline)
-                    : draft as AIConnectionPatch;
+                    ? { ...this.changedFields(draft as AIConnection, baseline), ...(contextWindow ? { contextWindow } : {}) }
+                    : { ...draft, ...(contextWindow ? { contextWindow } : {}) } as AIConnectionPatch;
                 try {
                     await this.saveEditor(
                         draftId,
@@ -1210,6 +1349,7 @@ export class AIConnectionsSettingsView {
                         key || undefined,
                         usage,
                         previewState,
+                        contextWindow,
                         saved => {
                         if (usage === 'default') this.ensureSelectionDraft().defaultId = saved.id;
                         else if (usage) this.ensureSelectionDraft().values[usage] = saved.id;
@@ -1221,6 +1361,10 @@ export class AIConnectionsSettingsView {
                     const retainedByThisEditor = retainedNow !== undefined && retainedNow.baseline === baseline;
                     const unchangedRetainedDraft = retainedByThisEditor
                         && JSON.stringify(retainedNow.draft) === submittedDraft;
+                    // Each context input replaces this object, so identity
+                    // distinguishes a real edit from an equivalent patch.
+                    const unchangedRetainedContextWindow = retainedByThisEditor
+                        && retainedNow.contextWindow === submittedContextWindow;
                     if (baseline) {
                         const savedConnection = this.configuration.getAIConnections()?.connections
                             .find(item => item.id === baseline.id);
@@ -1260,8 +1404,28 @@ export class AIConnectionsSettingsView {
                             }
                             baseline.options.chat = { ...savedCurrent.options.chat };
                         }
+                        if (contextWindow) {
+                            baseline.contextWindowOverrides = savedCurrent.contextWindowOverrides === undefined
+                                ? undefined
+                                : JSON.parse(JSON.stringify(savedCurrent.contextWindowOverrides)) as AIConnection['contextWindowOverrides'];
+                            if (retainedByThisEditor) {
+                                retainedNow.draft.contextWindowOverrides = baseline.contextWindowOverrides === undefined
+                                    ? undefined
+                                    : JSON.parse(JSON.stringify(baseline.contextWindowOverrides)) as AIConnection['contextWindowOverrides'];
+                                // A blank submitted against the pre-save state
+                                // becomes a delete once that route is manual.
+                                if (retainedNow.contextWindow?.operation === 'none'
+                                    && this.savedContextWindowTokens(retainedNow.draft) !== undefined) {
+                                    retainedNow.contextWindow = {
+                                        ...retainedNow.contextWindow,
+                                        operation: 'delete',
+                                    };
+                                }
+                            }
+                        }
                     }
-                    if (unchangedRetainedDraft) {
+                    if (contextWindow && unchangedRetainedContextWindow) draftState.contextWindow = undefined;
+                    if (unchangedRetainedDraft && unchangedRetainedContextWindow) {
                         this.editorDrafts.delete(draftId);
                     }
                     if (this.root.isConnected && this.mode === 'editor' && this.versionToken() === pageVersion) {

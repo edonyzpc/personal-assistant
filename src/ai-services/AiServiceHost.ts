@@ -13,6 +13,7 @@ import type { AgentInsightStagePort } from "./agent-insight-tool";
 import type { InsightReadPort } from "../pa/insight-read-port";
 import type { InsightActionPort } from "../pa/insight-action-port";
 import type { AIConnectionsSettings } from './ai-connection-types';
+import type { ResolvedChatContextWindow } from './chat-model-context-window';
 
 export type { MemoryManagementReadPort };
 import type {
@@ -113,6 +114,7 @@ export interface AiServiceHost {
     getAPIToken(): Promise<string>;
     getAIConnectionToken?(connectionId: string): Promise<string>;
     getAIConnectionCredentialRevision?(connectionId: string): number;
+    getAIConnectionChatContextWindow?(connectionId: string, thinking?: boolean): ResolvedChatContextWindow;
 
     /** Whether the operations agent is enabled after runtime gates. */
     readonly isOperationsAgentEnabled: boolean;

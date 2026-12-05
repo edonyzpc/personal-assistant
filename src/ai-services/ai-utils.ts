@@ -21,6 +21,12 @@ import type { AgentDebugCallScope } from './agent-debug-port';
 import type { PaAgentModelBudgetFacts } from './context/PaAgentContextBudget';
 import { resolveAIConnection, resolveLegacyAIProviderId } from './ai-connection-resolver';
 import type { AIPurpose, AIConnectionsSettings, AIConnectionResolution } from './ai-connection-types';
+import {
+    FALLBACK_CHAT_CONTEXT_WINDOW_TOKENS,
+    manualChatContextWindowTokens,
+    resolveChatContextWindow,
+    type ResolvedChatContextWindow,
+} from './chat-model-context-window';
 import { OPENAI_TERRA_MODEL, PaChatOpenAI } from './openai-responses-adapter';
 
 export type ChatTransport = 'obsidian' | 'native';
@@ -279,11 +285,17 @@ export interface AIUtilsHost {
         embeddingModelName: string;
         baseURL: string;
         debug?: boolean;
+        qwenThinkingEnabled?: boolean;
+        webSearchEnabled?: boolean;
         aiConnections?: AIConnectionsSettings;
     };
     getAPIToken(): Promise<string>;
     getAIConnectionToken?(connectionId: string): Promise<string>;
     getAIConnectionCredentialRevision?(connectionId: string): number;
+    getAIConnectionChatContextWindow?(
+        connectionId: string,
+        thinking?: boolean,
+    ): ResolvedChatContextWindow;
     log(message: string, ...args: unknown[]): void;
 }
 
@@ -358,6 +370,55 @@ export class AIUtils {
                 qwenThinkingEnabled: connection.options.chat?.enableThinking === true,
                 webSearchEnabled: connection.options.chat?.webSearchEnabled === true } : {}),
         };
+    }
+
+    /**
+     * Resolve the effective Chat capacity route without reading credentials. Invalid
+     * connections still receive the local fallback, but provider auth/admission checks
+     * continue to own whether a request can actually be sent.
+     */
+    getChatContextWindow(thinking?: boolean): ResolvedChatContextWindow {
+        const resolution = this.getConnectionConfiguration('chat');
+        if (resolution === undefined) {
+            const route = {
+                endpoint: this.host.settings.baseURL,
+                model: this.host.settings.chatModelName,
+                thinking: thinking ?? this.host.settings.qwenThinkingEnabled === true,
+            };
+            return {
+                ...resolveChatContextWindow({ route: { ...route, connectionId: 'legacy' } }),
+                routeKey: JSON.stringify(['chat', 'legacy', this.host.settings.aiProvider,
+                    this.host.settings.baseURL, this.host.settings.chatModelName, route.thinking]),
+            };
+        }
+        if (!resolution.ok) {
+            return {
+                routeKey: JSON.stringify(['chat', 'invalid', resolution.issue, resolution.connectionId ?? null]),
+                contextWindowTokens: FALLBACK_CHAT_CONTEXT_WINDOW_TOKENS,
+                windowSource: 'default',
+            };
+        }
+        const connection = resolution.connection;
+        const mode = thinking ?? connection.options.chat?.enableThinking === true;
+        return this.host.getAIConnectionChatContextWindow?.(connection.connectionId, mode)
+            ?? resolveChatContextWindow({
+                route: {
+                    connectionId: connection.connectionId,
+                    endpoint: connection.endpoint,
+                    model: connection.model,
+                    thinking: mode,
+                },
+                manualTokens: manualChatContextWindowTokens(
+                    this.host.settings.aiConnections?.connections.find(item => item.id === connection.connectionId)
+                        ?.contextWindowOverrides,
+                    {
+                        connectionId: connection.connectionId,
+                        endpoint: connection.endpoint,
+                        model: connection.model,
+                        thinking: mode,
+                    },
+                ),
+            });
     }
 
     private async getPurposeToken(purpose: AIPurpose, identity: string): Promise<string> {

@@ -89,8 +89,13 @@ import {
 } from "./agent-runtime-primitives";
 import { canReuseReadNoteSummary, PaAgentContextSummarizer,
     type PaAgentSummaryInvoke } from "./context/PaAgentContextSummarizer";
-import { resolvePaAgentInputTokenLimit, resolvePaAgentPromptCharCeiling,
-    type PaAgentModelBudgetFacts } from "./context/PaAgentContextBudget";
+import {
+    createPaAgentChatModelBudgetFacts,
+    resolvePaAgentInputTokenLimit,
+    resolvePaAgentPromptCharCeiling,
+    type PaAgentChatContextWindow,
+    type PaAgentModelBudgetFacts,
+} from "./context/PaAgentContextBudget";
 import { prepareContextSteps } from "./cooperative-task";
 import { getPaAgentToolSummaryCandidates } from './context/PaAgentContextCompactor';
 import { isCurrentHistorySummary, projectPaAgentSummaryActionStates,
@@ -303,6 +308,57 @@ export interface PaAgentRunOptions {
     onStatus?: (status: ChatAgentStatus) => void;
 }
 
+export interface PaAgentContextUsageRoute {
+    provider: string;
+    model: string;
+    baseURL: string;
+}
+
+export interface PaAgentContextUsageWindow {
+    contextWindowTokens: number;
+    windowSource: PaAgentChatContextWindow["windowSource"];
+}
+
+export type PaAgentContextUsageEvent =
+    | {
+        type: "request_start";
+        conversationId?: string;
+        runId: string;
+        turnId: string;
+        messageId?: string;
+        attemptId: string;
+        routeKey: string;
+        route: PaAgentContextUsageRoute;
+        contextWindow: PaAgentContextUsageWindow;
+        estimatedPromptTokens: number;
+        estimateMethod: string;
+    }
+    | {
+        type: "request_success";
+        conversationId?: string;
+        runId: string;
+        turnId: string;
+        messageId?: string;
+        attemptId: string;
+        routeKey: string;
+        route: PaAgentContextUsageRoute;
+        contextWindow: PaAgentContextUsageWindow;
+        inputTokens: number;
+        measured: boolean;
+    }
+    | {
+        type: "request_end";
+        conversationId?: string;
+        runId: string;
+        turnId: string;
+        messageId?: string;
+        attemptId: string;
+        routeKey: string;
+        route: PaAgentContextUsageRoute;
+        contextWindow: PaAgentContextUsageWindow;
+        status: "failed" | "cancelled";
+    };
+
 export interface PaAgentStreamOptions extends PaAgentRunOptions {
     /** In-memory owner bindings, never persisted or supplied by a model. */
     coldWritingVersions?: ReadonlyMap<string, ColdWritingVersion>;
@@ -314,6 +370,8 @@ export interface PaAgentStreamOptions extends PaAgentRunOptions {
     debugRecorder?: AgentDebugRunRecorder;
     /** Content-free, run-local accounting report for evaluation and diagnostics. */
     onUsageAccounting?: (snapshot: PaAgentUsageLedgerSnapshot) => void;
+    /** Main-answer request usage for the ordinary Chat surface; auxiliary calls never report here. */
+    onContextUsage?: (event: PaAgentContextUsageEvent) => void;
     /** Debug correlation with the service's pre-runtime lease wait. Never enters model input. */
     debugRequestId?: string;
     /** Host-only writing output selection. Production Chat enables native after B-135 validation. */
@@ -1319,6 +1377,7 @@ export class PaAgentRuntime {
     private readonly host: AiServiceHost;
     private readonly planner: ChatPlanner;
     private readonly memoryTool: MemorySearchTool;
+    private readonly aiUtils: AIUtils;
     private readonly contextManager: PaAgentContextManager;
     private readonly contextSummarizer: PaAgentContextSummarizer;
     private readonly toolRegistry: CapabilityRegistry;
@@ -1344,6 +1403,7 @@ export class PaAgentRuntime {
 
     constructor(host: AiServiceHost, aiUtils: AIUtils, options: PaAgentRuntimeOptions = {}) {
         this.host = host;
+        this.aiUtils = aiUtils;
         this.resourceIdentities = new TaskSourceResourceIdentities({
             runId: "runtime",
             getAbstractFileByPath: path => host.app.vault.getAbstractFileByPath(path) ?? null,
@@ -1485,14 +1545,35 @@ export class PaAgentRuntime {
             throw new Error('PA Agent command invocation is not bound to this publishing request.');
         }
         const nativeWritingRequest = options.writingOutputProtocol === "native" ? options.writingRequest : undefined;
+        const effectiveChatSettings = this.aiUtils.getEffectiveAISettings('chat');
         const budgetModelIdentity = {
-            provider: this.host.settings.aiProvider,
-            model: this.host.settings.chatModelName,
-            baseURL: this.host.settings.baseURL,
+            provider: effectiveChatSettings.aiProvider,
+            model: effectiveChatSettings.chatModelName,
+            baseURL: effectiveChatSettings.baseURL,
         };
-        const modelBudgetFacts = resolvePaAgentModelBudgetFacts(budgetModelIdentity);
-        const maxPromptChars = resolvePaAgentPromptCharCeiling(modelBudgetFacts, MAX_PA_AGENT_PROMPT_CHARS);
-        const maxInputTokens = resolvePaAgentInputTokenLimit(modelBudgetFacts);
+        const budgetConnectionIdentity = this.aiUtils.getConnectionRequestIdentity('chat');
+        interface MainAnswerBudgetSnapshot {
+            readonly chatContextWindow: PaAgentChatContextWindow;
+            readonly modelBudgetFacts: PaAgentModelBudgetFacts;
+            readonly maxPromptChars: number;
+            readonly maxInputTokens: number | undefined;
+        }
+        const createMainAnswerBudgetSnapshot = (): MainAnswerBudgetSnapshot => {
+            const chatContextWindow = this.aiUtils.getChatContextWindow(
+                options.qwenRequestOptions?.enableThinking === true,
+            );
+            const requestModelBudgetFacts = resolvePaAgentModelBudgetFacts(budgetModelIdentity);
+            const modelBudgetFacts = createPaAgentChatModelBudgetFacts(
+                chatContextWindow,
+                requestModelBudgetFacts,
+            );
+            return {
+                chatContextWindow,
+                modelBudgetFacts,
+                maxPromptChars: resolvePaAgentPromptCharCeiling(modelBudgetFacts, MAX_PA_AGENT_PROMPT_CHARS),
+                maxInputTokens: resolvePaAgentInputTokenLimit(modelBudgetFacts),
+            };
+        };
         const writingContextHost = nativeWritingRequest ? options.writingContextHost : undefined;
         let allowLegacyWritingContext = !runSourceSelection;
         let legacyWritingContextIdentity: string | undefined;
@@ -1539,13 +1620,14 @@ export class PaAgentRuntime {
         let preparedWritingGeneration: WritingGenerationSnapshot | undefined;
         let writingGeneration: WritingGenerationSnapshot | undefined;
         let answerSourceValidity: (() => boolean) | undefined;
-        const assertRequestSourcesCurrent = (signal?: AbortSignal): void => {
-            if (this.host.settings.aiProvider !== budgetModelIdentity.provider
-                || this.host.settings.chatModelName !== budgetModelIdentity.model
-                || this.host.settings.baseURL !== budgetModelIdentity.baseURL) {
+        const assertModelConfigurationCurrent = (): void => {
+            if (this.aiUtils.getConnectionRequestIdentity('chat') !== budgetConnectionIdentity) {
                 throw new Error('PA Agent model configuration changed during this run');
             }
             if (options.isCurrent?.() === false) throw createAbortError();
+        };
+        const assertRequestSourcesCurrent = (signal?: AbortSignal): void => {
+            assertModelConfigurationCurrent();
             if (runSourceSelection && allowLegacyWritingContext && options.writingContext
                 && JSON.stringify(options.writingContext) !== legacyWritingContextIdentity) {
                 throw new ChatImageRequestError('request_changed');
@@ -1557,9 +1639,15 @@ export class PaAgentRuntime {
             throwIfAborted(signal ?? options.signal);
             assertRequestSourcesCurrent(signal);
         };
-        // Local estimates guide compaction, not admission. Only an impossible
-        // explicit model configuration can fail before the provider is tried.
-        if (maxInputTokens === 0) throw new PaAgentContextOverflowError(0, maxPromptChars);
+        // Local estimates guide compaction; only an impossible explicit model
+        // configuration fails. Each main-answer call owns one immutable snapshot;
+        // auxiliary work and an in-flight provider stream never re-read it.
+        const readMainAnswerBudgetSnapshot = (signal?: AbortSignal): MainAnswerBudgetSnapshot => {
+            const snapshot = createMainAnswerBudgetSnapshot();
+            throwIfAborted(signal ?? options.signal);
+            assertModelConfigurationCurrent();
+            return snapshot;
+        };
         const runtimeStartedAt = Date.now();
         const startupTimings: PaAgentStartupTiming[] = [];
         const operationsActionsEligible = this.areOperationsActionsAvailable();
@@ -2346,8 +2434,9 @@ export class PaAgentRuntime {
             : input;
         const buildCanonicalModelInput = async (
             input: PaAgentModelInput,
-            toolDefinitions?: ChatToolRegistryDefinition[],
-            boundSchemas?: ChatToolProviderSchema[],
+            toolDefinitions: ChatToolRegistryDefinition[],
+            boundSchemas: ChatToolProviderSchema[],
+            budgetSnapshot: MainAnswerBudgetSnapshot,
             toolDisclosure?: PaAgentToolDisclosureProjection,
             history?: ChatMessage[],
             directory?: ContextInstructionReceipt,
@@ -2363,13 +2452,14 @@ export class PaAgentRuntime {
                 boundSchemas,
                 runSummaries,
                 actionProjectionMode,
-                modelBudgetFacts,
+                budgetSnapshot.modelBudgetFacts,
                 reusableProjection,
             );
         const previewCanonicalModelInput = async (
             input: PaAgentModelInput,
             toolDefinitions: ChatToolRegistryDefinition[],
             boundSchemas: ChatToolProviderSchema[],
+            budgetSnapshot: MainAnswerBudgetSnapshot,
             toolDisclosure?: PaAgentToolDisclosureProjection,
             cache?: CanonicalProjectionCache,
         ) => {
@@ -2386,7 +2476,7 @@ export class PaAgentRuntime {
                 withImageContext(providerInput, directory, boundSchemas, toolDisclosure),
                 toolConstraintsFromAgentControlSnapshot(input.controlSnapshot) ?? toolUseConstraints,
                 toolDefinitions, toolDisclosure, injectedContext, boundSchemas,
-                runSummaries, actionProjectionMode, modelBudgetFacts,
+                runSummaries, actionProjectionMode, budgetSnapshot.modelBudgetFacts,
             );
             if (cache && canonicalProjectionReuseIsSafe()) {
                 cache.entry = {
@@ -2427,6 +2517,7 @@ export class PaAgentRuntime {
             input: PaAgentModelInput,
             definitions: ChatToolRegistryDefinition[],
             schemas: ChatToolProviderSchema[],
+            budgetSnapshot: MainAnswerBudgetSnapshot,
             toolDisclosure?: PaAgentToolDisclosureProjection,
             projectionCache?: CanonicalProjectionCache,
         ): Promise<{ providerInput: Record<string, unknown>; vaultBinding: AnswerVaultBinding }> => {
@@ -2447,11 +2538,14 @@ export class PaAgentRuntime {
             const reusableProjection = canonicalProjectionReuseIsSafe() && reusableEntry
                 && sameContextDirectory(reusableEntry.directory, directoryReceipt)
                 ? reusableEntry : undefined;
-            if (projectionCache && !reusableProjection) projectionCache.entry = undefined;
+            if (projectionCache) {
+                if (!reusableProjection) projectionCache.entry = undefined;
+            }
             const { providerInput: result, projection } = await buildCanonicalModelInput(
                 input,
                 definitions,
                 schemas,
+                budgetSnapshot,
                 toolDisclosure,
                 acceptedHistory,
                 directoryReceipt,
@@ -2592,13 +2686,14 @@ export class PaAgentRuntime {
             }
             const actualEnvelope = await measurePaAgentRequestEnvelopeAsync(result as Record<string, string>, schemas,
                 result.messages as import("@langchain/core/messages").BaseMessage[], input.signal);
-            const actualMaxChars = maxPromptChars;
+            const actualMaxChars = budgetSnapshot.maxPromptChars;
             if (actualEnvelope.promptChars > actualMaxChars
-                || (maxInputTokens !== undefined
-                    && actualEnvelope.estimatedPromptTokens > maxInputTokens)) {
+                || (budgetSnapshot.maxInputTokens !== undefined
+                    && actualEnvelope.estimatedPromptTokens > budgetSnapshot.maxInputTokens)) {
                 debug('context_capacity_pressure', { promptChars: actualEnvelope.promptChars,
                     estimatedPromptTokens: actualEnvelope.estimatedPromptTokens,
-                    maxInputTokens, basis: modelBudgetFacts.contextWindowSource });
+                    maxInputTokens: budgetSnapshot.maxInputTokens,
+                    basis: budgetSnapshot.modelBudgetFacts.contextWindowSource });
             }
             assertProviderInputCurrent(input.signal);
             answerVaultBinding.promptEstimate = actualEnvelope;
@@ -2609,17 +2704,20 @@ export class PaAgentRuntime {
         };
         const prepareCanonicalProviderInput = async (
             input: PaAgentModelInput, definitions: ChatToolRegistryDefinition[], schemas: ChatToolProviderSchema[],
+            budgetSnapshot: MainAnswerBudgetSnapshot,
             toolDisclosure?: PaAgentToolDisclosureProjection,
             projectionCache?: CanonicalProjectionCache,
         ): Promise<{ providerInput: Record<string, unknown>; vaultBinding: AnswerVaultBinding }> => {
             if (imageScope?.hasSelectedImages && options.imageCapability?.get() === "unsupported") throw new ChatImageRequestError("unsupported_model");
             if (imageScope?.hasSelectedImages) await imageScope.prepare(input.signal);
-            return await buildProviderInput(input, definitions, schemas, toolDisclosure, projectionCache);
+            return await buildProviderInput(input, definitions, schemas, budgetSnapshot, toolDisclosure, projectionCache);
         };
-        const debugModelIdentity = () => ({ provider: this.host.settings.aiProvider, model: this.host.settings.chatModelName });
+        const debugModelIdentity = () => ({ provider: budgetModelIdentity.provider, model: budgetModelIdentity.model });
         const model: PaAgentModel = {
             reportsProviderRequestStart: true,
-            stream: async function* (input: PaAgentModelInput): AsyncIterable<PaAgentModelStreamChunk> {
+            stream: (input: PaAgentModelInput): AsyncGenerator<PaAgentModelStreamChunk, void, unknown> => {
+                const stream: AsyncGenerator<PaAgentModelStreamChunk, void, unknown> = (async function* (input: PaAgentModelInput) {
+                const budgetSnapshot = readMainAnswerBudgetSnapshot(input.signal);
                 const debugCall = createAgentDebugCall(debugRecorder, {
                     parentId: input.turnId, turnId: input.turnId, messageId: input.messageId,
                     purpose: "answer",
@@ -2630,6 +2728,98 @@ export class PaAgentRuntime {
                 let debugConsumerEnded = false;
                 let debugProviderCompletion: string | undefined;
                 let debugStreamPhaseId: string | undefined;
+                let answerUsageAttemptSerial = 0;
+                interface AnswerUsageAttempt {
+                    attemptId: string;
+                    estimatedPromptTokens: number;
+                    estimateMethod: string;
+                    measuredPromptTokens?: number;
+                    terminal: boolean;
+                }
+                let activeAnswerUsageAttempt: AnswerUsageAttempt | undefined;
+                let lastAnswerUsageSuccess: AnswerUsageAttempt | undefined;
+                const answerUsageStatus = (): "failed" | "cancelled" =>
+                    input.signal?.aborted === true ? "cancelled" : "failed";
+                const answerUsageEventFields = (attempt: AnswerUsageAttempt) => ({
+                    ...(options.conversationId !== undefined ? { conversationId: options.conversationId } : {}),
+                    runId,
+                    turnId: input.turnId,
+                    ...(input.messageId !== undefined ? { messageId: input.messageId } : {}),
+                    attemptId: attempt.attemptId,
+                    routeKey: budgetSnapshot.chatContextWindow.routeKey,
+                    route: { ...budgetModelIdentity },
+                    contextWindow: {
+                        contextWindowTokens: budgetSnapshot.chatContextWindow.contextWindowTokens,
+                        windowSource: budgetSnapshot.chatContextWindow.windowSource,
+                    },
+                });
+                const startAnswerUsageAttempt = (
+                    estimatedPromptTokens: number,
+                    estimateMethod: string,
+                ): void => {
+                    finishAnswerUsageAttempt(answerUsageStatus());
+                    answerUsageAttemptSerial += 1;
+                    const attempt = {
+                        attemptId: `${runId}:${input.turnId}:${input.messageId ?? 'answer'}:${answerUsageAttemptSerial}`,
+                        estimatedPromptTokens,
+                        estimateMethod,
+                        terminal: false,
+                    };
+                    activeAnswerUsageAttempt = attempt;
+                    options.onContextUsage?.({
+                        type: "request_start",
+                        ...answerUsageEventFields(attempt),
+                        estimatedPromptTokens,
+                        estimateMethod,
+                    });
+                };
+                const finishAnswerUsageAttempt = (status: "failed" | "cancelled"): void => {
+                    const attempt = activeAnswerUsageAttempt;
+                    if (!attempt || attempt.terminal) return;
+                    attempt.terminal = true;
+                    activeAnswerUsageAttempt = undefined;
+                    options.onContextUsage?.({
+                        type: "request_end",
+                        ...answerUsageEventFields(attempt),
+                        status,
+                    });
+                };
+                const recordAnswerUsageDiagnostic = (measuredPromptTokens: number): void => {
+                    if (!Number.isSafeInteger(measuredPromptTokens) || measuredPromptTokens < 0) return;
+                    const attempt = activeAnswerUsageAttempt;
+                    if (attempt && !attempt.terminal) {
+                        attempt.measuredPromptTokens = measuredPromptTokens;
+                        return;
+                    }
+                    // A usage frame can follow provider completion. Correct only
+                    // that committed success; a newer active attempt owns the frame.
+                    if (lastAnswerUsageSuccess && (!attempt || attempt === lastAnswerUsageSuccess)) {
+                        lastAnswerUsageSuccess.measuredPromptTokens = measuredPromptTokens;
+                        options.onContextUsage?.({
+                            type: "request_success",
+                            ...answerUsageEventFields(lastAnswerUsageSuccess),
+                            inputTokens: measuredPromptTokens,
+                            measured: true,
+                        });
+                    }
+                };
+                const finishAnswerUsageSuccess = (): void => {
+                    const attempt = activeAnswerUsageAttempt;
+                    if (!attempt || attempt.terminal) return;
+                    attempt.terminal = true;
+                    activeAnswerUsageAttempt = undefined;
+                    lastAnswerUsageSuccess = attempt;
+                    options.onContextUsage?.({
+                        type: "request_success",
+                        ...answerUsageEventFields(attempt),
+                        inputTokens: attempt.measuredPromptTokens ?? attempt.estimatedPromptTokens,
+                        measured: attempt.measuredPromptTokens !== undefined,
+                    });
+                };
+                const notifyAnswerProviderRequestFailed = (): void => {
+                    finishAnswerUsageAttempt(input.signal?.aborted === true ? "cancelled" : "failed");
+                    input.notifyProviderRequestFailed?.();
+                };
                 try {
                 const activeToolUseConstraints = toolConstraintsFromAgentControlSnapshot(input.controlSnapshot)
                     ?? toolUseConstraints;
@@ -2689,7 +2879,8 @@ export class PaAgentRuntime {
                     await planner.createFinalAnswerModel(0.8, {
                         transport: "native",
                         expectedModelIdentity: budgetModelIdentity,
-                        ...(modelBudgetFacts.maxTokens ? { maxTokens: modelBudgetFacts.maxTokens } : {}),
+                        ...(budgetSnapshot.modelBudgetFacts.maxTokens
+                            ? { maxTokens: budgetSnapshot.modelBudgetFacts.maxTokens } : {}),
                         qwenRequestOptions: options.qwenRequestOptions,
                         providerRequestScope,
                         agentDebugCall: debugCall,
@@ -2705,11 +2896,20 @@ export class PaAgentRuntime {
                             try {
                                 const binding = attempt.binding;
                                 if (!binding) throw new Error("Answer vault observation projection is not bound");
+                                const estimatedPromptTokens = binding.promptEstimate?.estimatedPromptTokens;
+                                if (typeof estimatedPromptTokens !== "number"
+                                    || !Number.isSafeInteger(estimatedPromptTokens) || estimatedPromptTokens < 0) {
+                                    throw new Error("Answer prompt estimate is unavailable");
+                                }
                                 if (binding.promptEstimate && debugCall) debugCall.promptEstimate = {
                                     tokens: binding.promptEstimate.estimatedPromptTokens,
                                     method: binding.promptEstimate.estimateMethod,
                                 };
                                 assertProviderInputCurrent(input.signal);
+                                startAnswerUsageAttempt(
+                                    estimatedPromptTokens,
+                                    binding.promptEstimate?.estimateMethod ?? "unknown",
+                                );
                                 answerSourceValidity = binding.isSourceCurrent;
                                 writingGeneration = preparedWritingGeneration;
                                 input.notifyProviderRequestStarted?.();
@@ -2719,7 +2919,7 @@ export class PaAgentRuntime {
                                 throw error;
                             }
                         },
-                        onProviderRequestFailed: input.notifyProviderRequestFailed,
+                        onProviderRequestFailed: notifyAnswerProviderRequestFailed,
                         onProviderRequestDiagnostic: requestDiagnostic("answer", input.turnId),
                         isProviderRequestTraceEnabled: debugEnabled,
                         onProviderRequestTrace: (event: import('./obsidian-fetch').ProviderRequestTrace) =>
@@ -2766,7 +2966,8 @@ export class PaAgentRuntime {
                 // here would only duplicate the projection used by final assembly.
                 const preview = input.toolMode === "final_answer_only"
                     ? undefined
-                    : await previewCanonicalModelInput(providerInput, toolDefinitions, schemas, toolDisclosure, projectionCache);
+                    : await previewCanonicalModelInput(
+                        providerInput, toolDefinitions, schemas, budgetSnapshot, toolDisclosure, projectionCache);
                 const needsHistorySummary = preview?.history.historyBudgetLimited === true;
                 if (input.toolMode !== "final_answer_only" && preview?.outcome.needsCompaction) {
                     // Prepare the selected image inputs before optional compaction.
@@ -2923,7 +3124,8 @@ export class PaAgentRuntime {
                         if (history !== previousHistorySummary) {
                             projectionCache.entry = undefined;
                         }
-                        let remaining = await previewCanonicalModelInput(providerInput, toolDefinitions, schemas, toolDisclosure, projectionCache);
+                        let remaining = await previewCanonicalModelInput(
+                            providerInput, toolDefinitions, schemas, budgetSnapshot, toolDisclosure, projectionCache);
                         for (const source of getPaAgentToolSummaryCandidates(providerInput.transcript)) {
                             if (!remaining.outcome.needsCompaction) break;
                             if (toolSummaryAttempts.get(source.id) === source) continue;
@@ -2937,7 +3139,8 @@ export class PaAgentRuntime {
                             if (summary) {
                                 tools.set(source.id, summary);
                                 projectionCache.entry = undefined;
-                                remaining = await previewCanonicalModelInput(providerInput, toolDefinitions, schemas, toolDisclosure, projectionCache);
+                                remaining = await previewCanonicalModelInput(
+                                    providerInput, toolDefinitions, schemas, budgetSnapshot, toolDisclosure, projectionCache);
                             }
                         }
                     } catch (error) {
@@ -2959,7 +3162,8 @@ export class PaAgentRuntime {
                     } };
                 }
                 const canonicalAnswer = await traceAgentPhase(debug, 'canonical_projection',
-                    () => prepareCanonicalProviderInput(providerInput, toolDefinitions, schemas, toolDisclosure, projectionCache),
+                    () => prepareCanonicalProviderInput(
+                        providerInput, toolDefinitions, schemas, budgetSnapshot, toolDisclosure, projectionCache),
                     { turnId: input.turnId, toolMode: input.toolMode ?? 'normal', toolCount: schemas.length });
                 streamAttempt.binding = canonicalAnswer.vaultBinding;
                 debugStreamPhaseId = createAgentDebugPhaseInstanceId();
@@ -2967,7 +3171,7 @@ export class PaAgentRuntime {
                 // P0-D: if streaming fails before any visible output (e.g., provider rejected stream
                 // outright or dropped the connection pre-flight), retry via chain.invoke() so the user
                 // still gets the answer instead of a hard runtime error.
-                for await (const chunk of streamWithInvokeFallback({
+                const modelChunks = streamWithInvokeFallback({
                     chain,
                     debugCall,
                     input: canonicalAnswer.providerInput,
@@ -2999,6 +3203,7 @@ export class PaAgentRuntime {
                         return canonicalAnswer.providerInput;
                     },
                     onFallback: (reason, error) => {
+                        finishAnswerUsageAttempt(answerUsageStatus());
                         debug('llm_invoke_fallback', { turnId: input.turnId, reason, ...describeAgentError(error) });
                         legacyEvents.activity(
                             "fallback-stream-invoke",
@@ -3013,20 +3218,54 @@ export class PaAgentRuntime {
                             },
                         );
                     },
-                })) {
-                    if (chunk.type === "provider_completion") debugProviderCompletion = chunk.completion;
-                    const providerUsage = readProviderUsageDiagnostic(chunk);
-                    if (providerUsage) {
-                        contextManager.recordProviderUsage(providerUsage);
+                });
+                // The ModelChunkConsumer may be between reads when the run is
+                // aborted. In that state it can report abort without resuming this
+                // generator, so cancellation must request transport closure and
+                // retire the pending read from the abort notification itself.
+                let modelChunksClosed = false;
+                const closeModelChunks = (): void => {
+                    if (modelChunksClosed) return;
+                    modelChunksClosed = true;
+                    void Promise.resolve(modelChunks.return()).catch(() => undefined);
+                };
+                const onModelChunksAborted = (): void => {
+                    closeModelChunks();
+                    // A completed answer is already committed; cancellation may
+                    // only stop its optional usage/EOF tail.
+                    if (debugProviderCompletion === undefined && activeAnswerUsageAttempt !== undefined) {
+                        notifyAnswerProviderRequestFailed();
                     }
-                    yield chunk;
+                    requestOwnReturn?.();
+                };
+                input.signal?.addEventListener("abort", onModelChunksAborted, { once: true });
+                try {
+                    for await (const chunk of modelChunks) {
+                        if (chunk.type === "provider_completion") {
+                            debugProviderCompletion = chunk.completion;
+                            finishAnswerUsageSuccess();
+                        }
+                        const providerUsage = readProviderUsageDiagnostic(chunk);
+                        if (providerUsage) {
+                            contextManager.recordProviderUsage(providerUsage);
+                            if (typeof providerUsage.promptTokens === "number") {
+                                recordAnswerUsageDiagnostic(providerUsage.promptTokens);
+                            }
+                        }
+                        yield chunk;
+                    }
+                } finally {
+                    input.signal?.removeEventListener("abort", onModelChunksAborted);
                 }
+                if (debugProviderCompletion !== undefined) finishAnswerUsageSuccess();
+                else finishAnswerUsageAttempt(answerUsageStatus());
                 if (imageScope?.hasSelectedImages) options.imageCapability?.onSuccess();
                 debug('llm_stream:end', { turnId: input.turnId, phaseInstanceId: debugStreamPhaseId });
                 observeAgentDebugCall(debugCall, { phase: "consumer_end", status: "completed",
                     timing: { event: "consumer_end", at: agentDebugNow() } });
                 debugConsumerEnded = true;
                 } catch (error) {
+                    finishAnswerUsageAttempt(input.signal?.aborted === true ? "cancelled" : "failed");
                     const debugErrorStatus = debugProviderCompletion === "stop" ? "completed" : input.signal?.aborted ? "cancelled" : "failed";
                     observeAgentDebugCall(debugCall, { phase: "error", status: debugErrorStatus, error: agentDebugError(error),
                         ...(debugProviderCompletion ? { missingReason: "transport_ended_after_completion" } : {}),
@@ -3052,6 +3291,11 @@ export class PaAgentRuntime {
                         missingReason: "consumer_closed_before_eof", timing: { event: "consumer_end", at: agentDebugNow() },
                     });
                 }
+                })(input);
+                const requestOwnReturn = () => {
+                    void Promise.resolve(stream.return()).catch(() => undefined);
+                };
+                return stream;
             },
         };
         const operationsSession = this.options.operationsIntentController;

@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it, jest } from "@jest/globals";
 import { AIMessage, BaseMessage, HumanMessage } from "@langchain/core/messages";
 import { ChatOpenAI } from "@langchain/openai";
 import { AIUtils, type CreateChatModelOptions } from "../src/ai-services/ai-utils";
-import * as aiUtilsModule from '../src/ai-services/ai-utils';
 import { createReadNoteTool } from "../src/ai-services/chat-tool-factories";
 import type { VaultSnippetSearchOutput } from "../src/ai-services/chat-tool-types";
 import { computeContentHash } from "../src/vss-helpers";
@@ -169,11 +168,12 @@ function fixture(replies: Reply[] | ((body: RequestBody, index: number) => Reply
     const run = async (options: Partial<PaAgentStreamOptions> & { summaryPressure?: boolean } = {}) => {
         const { summaryPressure, ...streamOptions } = options;
         if (summaryPressure) {
-            // Exercise summary admission with a known small whole-model window;
-            // a history lane target alone no longer creates capacity pressure.
-            jest.spyOn(aiUtilsModule, 'resolvePaAgentModelBudgetFacts').mockReturnValue({
-                contextWindowTokens: 4000, outputReserveTokens: 512,
-                contextWindowSource: 'verified_metadata', outputReserveSource: 'verified_metadata',
+            // Exercise summary admission with an explicit small current Chat
+            // window; a history lane target alone no longer creates pressure.
+            jest.spyOn(AIUtils.prototype, 'getChatContextWindow').mockReturnValue({
+                routeKey: 'b129-multimodal:small-window',
+                contextWindowTokens: 4_000,
+                windowSource: 'manual',
             });
         }
         try { await runtime.streamTurn({ prompt: "请描述图片", memoryMode: "auto", images: [image(1)], imageAssetService: service as unknown as ImageAssetService,

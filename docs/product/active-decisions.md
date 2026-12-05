@@ -1,7 +1,7 @@
 # Active Decision Register
 
 Document status: Current
-Updated: 2026-12-02
+Updated: 2026-12-05
 Authority: PA 跨 feature 的当前产品、架构和延期决策 repo-local 摘要。
 
 本文件与 [Decision index](./decisions/README.md) 是仓库内权威。Chat、Issue、Claude/Codex Memory 或其他外部工具只能提供输入；若外部记录与本文件、Accepted Decision 或当前 Product Spec 冲突，必须先在仓库内完成 Decision/Spec 校准。
@@ -18,6 +18,7 @@ Authority: PA 跨 feature 的当前产品、架构和延期决策 repo-local 摘
 
 | ID | Decision | Boundary / rationale | Current evidence | Revisit trigger |
 | --- | --- | --- | --- | --- |
+| DEC-083 | Chat 模型窗口与用量提示 | 连接自动识别、未知统一按 200k 规划，手动可恢复；有可靠分母才显示占比 | [Decision](./decisions/dec-083-chat-model-context-window.md), [Spec](./specs/pa-chat-model-context-window-product-spec.md) | 部署限额与目录出现可复现差异，或需改变元数据查询边界 |
 | DEC-082 | PA 自主归纳与洞察记忆 | 过去的洞察可以辅助眼前判断；长期默认需明确意图，聊天与记忆分别删除 | [Decision](./decisions/dec-082-pa-agent-insight-memory.md), [Spec](./specs/pa-agent-insight-memory-product-spec.md) | 用户纠正后仍沿用旧归因、提醒打扰当前任务，或需要扩大历史来源与后台学习范围 |
 | DEC-081 | PA Agent 前台性能 | 按有效交付和恢复提交衡量性能，允许正文查询显式返回原句与出处 | [Decision](./decisions/dec-081-pa-agent-foreground-performance.md), [Spec](./specs/pa-agent-foreground-performance-product-spec.md) | D3 暂缓，待实测能量化首条合格引文可提前的秒数后由维护者决定排期 |
 | DEC-080 | Chat 确认后后台准备 Memory | 准备与检索期限分离、真实取消和进度恢复；不扩展Pagelet/任务框架 | [Decision](./decisions/dec-080-memory-preparation-lifecycle.md), [Spec](./specs/pa-memory-preparation-lifecycle-product-spec.md) | 必须改变来源/成本/生命周期边界 |

@@ -1,6 +1,8 @@
 import { WorkspaceLeaf, MarkdownView, Notice, ItemView, Modal, Platform, setIcon, Component, TFile, type EventRef, type ViewStateResult } from 'obsidian';
 import type { AIPurpose } from '../ai-services/ai-connection-types';
 import { ChatService, type AgentEvent, type ChatAgentStatus, type ChatContextUsedItem, type ChatMessage, type ChatTurnMemoryMetadata } from '../ai-services/chat-service';
+import type { PaAgentContextUsageEvent } from '../ai-services/pa-agent-runtime';
+import type { PaAgentChatContextWindow } from '../ai-services/context/PaAgentContextBudget';
 import { BUNDLED_SKILL_CATALOG } from '../ai-services/bundled-skill-catalog';
 import { parseGhostCommand } from '../ghost-publishing/entry';
 import { renderGhostPublishingCard } from '../ghost-publishing/card';
@@ -374,6 +376,35 @@ type MemoryChipState = {
     actionKind?: "prepare" | "update" | "status";
 };
 
+type ContextUsageReading = {
+    attemptId: string;
+    tokens: number;
+    estimated: boolean;
+};
+
+type ContextUsageState = {
+    owner: string;
+    routeKey: string;
+    current?: ContextUsageReading;
+    last?: ContextUsageReading;
+};
+
+const CONTEXT_USAGE_RING_RADIUS = 7;
+const CONTEXT_USAGE_RING_CIRCUMFERENCE = 2 * Math.PI * CONTEXT_USAGE_RING_RADIUS;
+const CONTEXT_USAGE_SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
+
+function formatContextUsageTokenValue(tokens: number): string {
+    if (tokens < 10_000) return tokens.toLocaleString(getPluginUiLanguage() === 'zh' ? 'zh-CN' : 'en-US');
+    return new Intl.NumberFormat(getPluginUiLanguage() === 'zh' ? 'zh-CN' : 'en-US', {
+        notation: 'compact',
+        maximumFractionDigits: 1,
+    }).format(tokens);
+}
+
+function formatContextUsagePercent(tokens: number, windowTokens: number): string {
+    return String(Math.max(0, Math.round(tokens / windowTokens * 100)));
+}
+
 function createMessageActionButton(
     parent: HTMLElement,
     { cls, icon, label }: { cls: string; icon: string; label: string },
@@ -428,6 +459,7 @@ export class LLMView extends ItemView {
     private readonly conversationPersistence: ConversationPersistence;
     private memoryStatusUnsubscribe: (() => void) | null = null;
     private settingsChangeUnsubscribe: (() => void) | null = null;
+    private chatContextWindowUnsubscribe: (() => void) | null = null;
     private markdownRenderOwners = new Set<Component>();
     private readonly markdownBridges = new Set<NativeMarkdownBridge>();
     private chatUiStore: ChatUiStore | null = null;
@@ -1090,6 +1122,45 @@ export class LLMView extends ItemView {
             }).open();
         };
         const transportControl = buttonDiv.createSpan({ cls: 'pa-chat-composer-action-group pa-chat-transport-actions' });
+        const contextUsageRingControl = transportControl.createSpan({ cls: 'pa-chat-context-usage-ring-control' });
+        const contextUsageRing = contextUsageRingControl.createEl('button', {
+            cls: 'pa-chat-icon-button pa-chat-context-usage-ring',
+            attr: {
+                type: 'button',
+                'aria-haspopup': 'dialog',
+                'aria-expanded': 'false',
+                'aria-label': t('plugin.chat.contextUsage.controlEmpty'),
+                title: t('plugin.chat.contextUsage.controlEmpty'),
+            },
+        });
+        contextUsageRing.hidden = true;
+        const contextUsageRingSvg = contextUsageRing.ownerDocument.createElementNS(
+            CONTEXT_USAGE_SVG_NAMESPACE,
+            'svg',
+        );
+        contextUsageRingSvg.classList.add('pa-chat-context-usage-ring-svg');
+        contextUsageRing.appendChild(contextUsageRingSvg);
+        contextUsageRingSvg.setAttribute('viewBox', '0 0 20 20');
+        contextUsageRingSvg.setAttribute('aria-hidden', 'true');
+        const contextUsageRingTrack = contextUsageRingSvg.ownerDocument.createElementNS(
+            CONTEXT_USAGE_SVG_NAMESPACE,
+            'circle',
+        );
+        contextUsageRingTrack.classList.add('pa-chat-context-usage-ring-track');
+        contextUsageRingSvg.appendChild(contextUsageRingTrack);
+        contextUsageRingTrack.setAttribute('cx', '10');
+        contextUsageRingTrack.setAttribute('cy', '10');
+        contextUsageRingTrack.setAttribute('r', String(CONTEXT_USAGE_RING_RADIUS));
+        const contextUsageRingProgress = contextUsageRingSvg.ownerDocument.createElementNS(
+            CONTEXT_USAGE_SVG_NAMESPACE,
+            'circle',
+        );
+        contextUsageRingProgress.classList.add('pa-chat-context-usage-ring-progress');
+        contextUsageRingSvg.appendChild(contextUsageRingProgress);
+        contextUsageRingProgress.setAttribute('cx', '10');
+        contextUsageRingProgress.setAttribute('cy', '10');
+        contextUsageRingProgress.setAttribute('r', String(CONTEXT_USAGE_RING_RADIUS));
+        contextUsageRingProgress.setAttribute('stroke-dasharray', String(CONTEXT_USAGE_RING_CIRCUMFERENCE));
         const sendButton = transportControl.createEl('button', {
             text: t("plugin.chat.action.ask"),
             cls: 'pa-chat-icon-button send-button-visible',
@@ -1155,6 +1226,262 @@ export class LLMView extends ItemView {
         moreButton.createSpan({ cls: 'pa-sr-only', text: t("plugin.chat.action.moreChatActions") });
         const composerMenu = moreControl.createDiv({ cls: 'pa-chat-menu pa-chat-composer-menu' });
         composerMenu.hidden = true;
+        const contextUsageMenuControl = moreControl.createSpan({ cls: 'pa-chat-context-usage-menu-control' });
+        const contextUsageMenuId = `pa-chat-context-usage-menu-${sessionId}`;
+        const contextUsageMenu = contextUsageMenuControl.createDiv({
+            cls: 'pa-chat-menu pa-chat-context-usage-menu',
+            attr: {
+                role: 'dialog',
+                'aria-modal': 'false',
+                'aria-label': t('plugin.chat.action.contextUsage'),
+                tabindex: '-1',
+            },
+        });
+        contextUsageMenu.id = contextUsageMenuId;
+        contextUsageMenu.hidden = true;
+        contextUsageRing.setAttribute('aria-controls', contextUsageMenuId);
+        createChatMenuLabel(contextUsageMenu, t('plugin.chat.action.contextUsage'), 'gauge');
+        const contextUsageMenuValue = contextUsageMenu.createDiv({
+            cls: 'pa-chat-context-usage-value',
+            attr: { role: 'status' },
+        });
+        const contextUsageButton = createChatMenuItem(composerMenu, {
+            text: t('plugin.chat.action.contextUsage'),
+            icon: 'gauge',
+        });
+        contextUsageButton.setAttribute('aria-haspopup', 'dialog');
+        contextUsageButton.setAttribute('aria-controls', contextUsageMenuId);
+        let closeComposerMenuForContextUsage: () => void = () => undefined;
+        // Assigned only after the shared idle-menu helper is declared later in this render pass.
+        // eslint-disable-next-line prefer-const
+        let contextUsageMenuAutoClose: {
+            clear: () => void;
+            close: () => void;
+            schedule: () => void;
+        } | undefined;
+        let contextUsageState: ContextUsageState | undefined;
+        let contextWindow: PaAgentChatContextWindow | undefined;
+        let contextUsageReturnTrigger: HTMLButtonElement | undefined;
+        let contextUsageRouteChangePending = false;
+        let contextUsageActivatedByClick = false;
+        let contextUsageSuppressFocusOpen = false;
+        const readChatContextWindow = (): PaAgentChatContextWindow | undefined =>
+            this.chatService.getChatContextWindow?.();
+        const clearContextUsage = (): void => {
+            contextUsageState = undefined;
+            renderContextUsage();
+        };
+        const eventContextWindow = (event: PaAgentContextUsageEvent): PaAgentChatContextWindow => ({
+            routeKey: event.routeKey,
+            contextWindowTokens: event.contextWindow.contextWindowTokens,
+            windowSource: event.contextWindow.windowSource,
+        });
+        const pruneContextUsageForWindow = (windowTokens: number | undefined): void => {
+            if (windowTokens === undefined || !contextUsageState?.last || contextUsageState.last.tokens <= windowTokens) return;
+            contextUsageState.last = undefined;
+        };
+        const refreshContextUsageWindow = (): void => {
+            const previousWindow = contextWindow;
+            contextWindow = readChatContextWindow();
+            if (!contextWindow || (contextUsageState && contextUsageState.routeKey !== contextWindow.routeKey)) {
+                contextUsageState = undefined;
+                contextUsageRouteChangePending = true;
+            } else if (previousWindow?.routeKey === contextWindow.routeKey
+                && previousWindow.contextWindowTokens !== contextWindow.contextWindowTokens) {
+                // Only a real same-route window change makes an old successful
+                // reading incomparable. A fresh over-window reading stays input-only.
+                pruneContextUsageForWindow(contextWindow.contextWindowTokens);
+            }
+            renderContextUsage();
+        };
+        const closeContextUsageMenu = (restoreFocus = false): void => {
+            const wasActivatedByClick = contextUsageActivatedByClick;
+            contextUsageActivatedByClick = false;
+            contextUsageMenuAutoClose?.clear();
+            contextUsageMenu.hidden = true;
+            contextUsageRing.setAttribute('aria-expanded', 'false');
+            if (restoreFocus) {
+                // A hover-only ring opening leaves the composer alone. Menu
+                // activation and an already-focused ring restore their trigger.
+                const activeElement = contextUsageMenu.ownerDocument?.activeElement;
+                if (contextUsageReturnTrigger === contextUsageRing
+                    && !wasActivatedByClick
+                    && activeElement !== contextUsageRing
+                    && !contextUsageMenu.contains(activeElement)) return;
+                contextUsageSuppressFocusOpen = true;
+                contextUsageReturnTrigger?.focus();
+                contextUsageSuppressFocusOpen = false;
+            }
+        };
+        const openContextUsageMenu = (trigger: HTMLButtonElement, anchor: HTMLElement): void => {
+            if (!contextUsageMenu.hidden) closeContextUsageMenu();
+            anchor.appendChild(contextUsageMenu);
+            contextUsageMenu.hidden = false;
+            contextUsageReturnTrigger = trigger;
+            contextUsageRing.setAttribute('aria-expanded', 'true');
+            updateChatMenuAvailableWidth(contextUsageMenu);
+            contextUsageMenuAutoClose?.schedule();
+        };
+        const renderContextUsage = (): void => {
+            const reading = contextUsageState?.current ?? contextUsageState?.last;
+            const comparableWindow = contextWindow
+                && (contextWindow.windowSource === 'manual' || contextWindow.windowSource === 'verified')
+                && (!contextUsageState || contextUsageState.routeKey === contextWindow.routeKey)
+                ? contextWindow.contextWindowTokens : undefined;
+            const ringVisible = Boolean(reading && comparableWindow !== undefined && reading.tokens <= comparableWindow);
+            contextUsageRing.hidden = !ringVisible;
+            if (reading) {
+                const tokens = formatContextUsageTokenValue(reading.tokens);
+                const exact = !reading.estimated && reading.tokens < 10_000;
+                const isCurrent = contextUsageState?.current === reading;
+                const useTokenHeadline = reading.tokens < 10_000;
+                const headline = useTokenHeadline
+                    ? t(isCurrent
+                        ? 'plugin.chat.contextUsage.current'
+                        : exact ? 'plugin.chat.contextUsage.lastExact' : 'plugin.chat.contextUsage.last', { tokens })
+                    : comparableWindow !== undefined && reading.tokens <= comparableWindow
+                    ? t(isCurrent
+                        ? 'plugin.chat.contextUsage.currentRatio'
+                        : 'plugin.chat.contextUsage.lastRatio', {
+                        percent: formatContextUsagePercent(reading.tokens, comparableWindow),
+                    })
+                    : t(isCurrent
+                        ? exact ? 'plugin.chat.contextUsage.currentExact' : 'plugin.chat.contextUsage.current'
+                        : exact ? 'plugin.chat.contextUsage.lastExact' : 'plugin.chat.contextUsage.last', { tokens });
+                const detail = comparableWindow !== undefined && reading.tokens <= comparableWindow
+                    ? t('plugin.chat.contextUsage.detail', {
+                        input: tokens,
+                        window: formatContextUsageTokenValue(comparableWindow),
+                    })
+                    : t(exact
+                        ? 'plugin.chat.contextUsage.tokensExact'
+                        : 'plugin.chat.contextUsage.tokens', { tokens });
+                contextUsageMenuValue.empty();
+                contextUsageMenuValue.createDiv({ cls: 'pa-chat-context-usage-headline', text: headline });
+                contextUsageMenuValue.createDiv({ cls: 'pa-chat-context-usage-detail', text: detail });
+                contextUsageMenuValue.dataset.state = isCurrent ? 'current' : 'last';
+                contextUsageRing.setAttribute('aria-label', headline);
+                contextUsageRing.setAttribute('title', headline);
+                if (ringVisible) {
+                    const ratio = Math.min(1, reading.tokens / comparableWindow!);
+                    contextUsageRingProgress.setAttribute(
+                        'stroke-dashoffset',
+                        String(CONTEXT_USAGE_RING_CIRCUMFERENCE * (1 - ratio)),
+                    );
+                }
+            } else {
+                contextUsageMenuValue.empty();
+                contextUsageMenuValue.createDiv({
+                    cls: 'pa-chat-context-usage-empty',
+                    text: t('plugin.chat.contextUsage.empty'),
+                });
+                contextUsageMenuValue.dataset.state = 'empty';
+                contextUsageRing.setAttribute('aria-label', t('plugin.chat.contextUsage.controlEmpty'));
+                contextUsageRing.setAttribute('title', t('plugin.chat.contextUsage.controlEmpty'));
+            }
+        };
+        const handleContextUsageEvent = (event: PaAgentContextUsageEvent): void => {
+            if (!isCurrentSession()) return;
+            const owner = event.conversationId ?? `view:${this.viewSessionId}`;
+            const currentWindow = readChatContextWindow();
+            if (contextUsageRouteChangePending && event.type !== 'request_start') return;
+            if (currentWindow && currentWindow.routeKey !== event.routeKey
+                && (contextUsageRouteChangePending || contextUsageState)) return;
+            if (event.type === 'request_start'
+                && (!currentWindow || currentWindow.routeKey === event.routeKey)) {
+                contextUsageRouteChangePending = false;
+            }
+            // A request carries the immutable route/window snapshot used by
+            // its budget projection. The host may already have a newer result
+            // while asynchronous preparation is still completing.
+            contextWindow = event.type === 'request_start'
+                ? eventContextWindow(event)
+                : currentWindow?.routeKey === event.routeKey
+                    ? currentWindow
+                    : eventContextWindow(event);
+            if (contextUsageState && contextUsageState.owner !== owner) contextUsageState = undefined;
+            if (contextUsageState && contextUsageState.routeKey !== event.routeKey) contextUsageState = undefined;
+            if (event.type === 'request_start') {
+                contextUsageState = {
+                    owner,
+                    routeKey: event.routeKey,
+                    current: {
+                        attemptId: event.attemptId,
+                        tokens: event.estimatedPromptTokens,
+                        estimated: true,
+                    },
+                    ...(contextUsageState?.routeKey === event.routeKey ? { last: contextUsageState.last } : {}),
+                };
+            } else if (event.type === 'request_success') {
+                if (contextUsageState?.current?.attemptId !== event.attemptId
+                    && contextUsageState?.last?.attemptId !== event.attemptId) {
+                    renderContextUsage();
+                    return;
+                }
+                if (contextUsageState.current?.attemptId === event.attemptId) contextUsageState.current = undefined;
+                contextUsageState.last = {
+                    attemptId: event.attemptId,
+                    tokens: event.inputTokens,
+                    estimated: !event.measured,
+                };
+            } else if (contextUsageState?.current?.attemptId === event.attemptId) {
+                contextUsageState.current = undefined;
+            }
+            renderContextUsage();
+        };
+        contextUsageButton.onclick = () => {
+            closeComposerMenuForContextUsage();
+            openContextUsageMenu(contextUsageButton, contextUsageMenuControl);
+        };
+        contextUsageRing.addEventListener('pointerenter', () => {
+            if (contextUsageRing.hidden) return;
+            if (contextUsageMenu.hidden) {
+                openContextUsageMenu(contextUsageRing, contextUsageRingControl);
+            }
+        });
+        contextUsageRing.addEventListener('focus', () => {
+            if (contextUsageSuppressFocusOpen) return;
+            if (!contextUsageRing.hidden && contextUsageMenu.hidden) {
+                openContextUsageMenu(contextUsageRing, contextUsageRingControl);
+            }
+        });
+        contextUsageRing.onclick = () => {
+            if (contextUsageRing.hidden) return;
+            if (contextUsageMenu.hidden) {
+                contextUsageActivatedByClick = true;
+                openContextUsageMenu(contextUsageRing, contextUsageRingControl);
+            } else if (!contextUsageActivatedByClick) {
+                contextUsageActivatedByClick = true;
+            } else {
+                closeContextUsageMenu(true);
+            }
+        };
+        refreshContextUsageWindow();
+        const contextUsageDocument = containerEl.ownerDocument ?? getOptionalPlatformDocument();
+        const onContextUsageOutsidePointer = (event: Event): void => {
+            if (contextUsageMenu.hidden) return;
+            const target = event.target as Node | null;
+            if (contextUsageRingControl.contains(target)
+                || contextUsageMenuControl.contains(target)
+                || contextUsageButton.contains(target)) return;
+            closeContextUsageMenu(false);
+        };
+        const onContextUsageEscape = (event: Event): void => {
+            if (contextUsageMenu.hidden || (event as KeyboardEvent).key !== 'Escape') return;
+            event.preventDefault();
+            closeContextUsageMenu(true);
+        };
+        for (const event of ['pointerdown', 'click'] as const) {
+            contextUsageDocument?.addEventListener?.(event, onContextUsageOutsidePointer, true);
+        }
+        contextUsageDocument?.addEventListener?.('keydown', onContextUsageEscape, true);
+        this.registerViewTeardown(() => {
+            for (const event of ['pointerdown', 'click'] as const) {
+                contextUsageDocument?.removeEventListener?.(event, onContextUsageOutsidePointer, true);
+            }
+            contextUsageDocument?.removeEventListener?.('keydown', onContextUsageEscape, true);
+            contextUsageMenuAutoClose?.close();
+        });
         const newChatButton = createChatMenuItem(composerMenu, {
             text: t("plugin.chat.action.newChat"),
             icon: 'plus-square',
@@ -7857,6 +8184,7 @@ export class LLMView extends ItemView {
                         } : undefined,
                         writingMaterialContext: turn.writingMaterialContext,
                         pageletHandoff: turnPageletHandoff ?? undefined,
+                        onContextUsage: handleContextUsageEvent,
                         onOperationsIntentStaged: (intent) => {
                             if (!acceptingStreamEvents || !isLiveTurn()) return;
                             // Host-owned identity comes first: only the current
@@ -8333,6 +8661,10 @@ export class LLMView extends ItemView {
             composerMenu.hidden = true;
             moreButton.setAttribute('aria-expanded', 'false');
         });
+        contextUsageMenuAutoClose = createIdleMenuAutoClose(contextUsageMenu, contextUsageRing, () => {
+            closeContextUsageMenu(false);
+        });
+        closeComposerMenuForContextUsage = () => composerMenuAutoClose.close();
         const composerMenuDocument = containerEl.ownerDocument ?? getOptionalPlatformDocument();
         const onComposerMenuOutsidePointer = (event: Event) => {
             if (composerMenu.hidden || moreControl.contains(event.target as Node)) return;
@@ -8637,6 +8969,7 @@ export class LLMView extends ItemView {
                 cancelHistoryRendering();
                 this.chatHistory = [];
                 timelineEntries = [];
+                clearContextUsage();
                 imageTasksConversationId = null;
                 imageOperationByTurn.clear();
                 clearImageTaskCards();
@@ -8833,6 +9166,7 @@ export class LLMView extends ItemView {
             this.cancelScheduledScroll();
             this.chatHistory = hydrated.chatHistory;
             timelineEntries = hydrated.timelineEntries;
+            clearContextUsage();
             // Restore only the current task (or its exact failed-parent lineage),
             // never revive an older writing task across a later ordinary turn.
             const restoredTimeline = timelineEntries;
@@ -9197,8 +9531,15 @@ export class LLMView extends ItemView {
                     if (rendered) renderPendingMemoryReviews(rendered, entry);
                 }
             }
+            refreshContextUsageWindow();
             syncComposerControls();
             renderEmptyState();
+        }) ?? null;
+        this.chatContextWindowUnsubscribe = this.host.onChatContextWindowChanged?.(change => {
+            if (!isCurrentSession()) return;
+            const currentWindow = readChatContextWindow();
+            if (currentWindow?.routeKey !== change.routeKey) return;
+            refreshContextUsageWindow();
         }) ?? null;
         this.registerViewTeardown(this.host.subscribeAgentDebug?.(change => {
             if (!isCurrentSession() || !change?.invalidated) return;
@@ -9253,6 +9594,7 @@ export class LLMView extends ItemView {
         this.mobileInputAdapter.disconnectKeyboardClearance();
         this.disconnectMemoryStatusListener();
         this.disconnectSettingsChangeListener();
+        this.disconnectChatContextWindowListener();
         this.conversationPersistence.dispose();
         this.mobileInputAdapter.teardownMobileTabBarAutoHide();
         this.clearChatDrawerHost();
@@ -9273,6 +9615,7 @@ export class LLMView extends ItemView {
         this.mobileInputAdapter.disconnectKeyboardClearance();
         this.disconnectMemoryStatusListener();
         this.disconnectSettingsChangeListener();
+        this.disconnectChatContextWindowListener();
         this.viewSessionId += 1;
         return this.viewSessionId;
     }
@@ -9308,6 +9651,11 @@ export class LLMView extends ItemView {
     private disconnectSettingsChangeListener() {
         this.settingsChangeUnsubscribe?.();
         this.settingsChangeUnsubscribe = null;
+    }
+
+    private disconnectChatContextWindowListener() {
+        this.chatContextWindowUnsubscribe?.();
+        this.chatContextWindowUnsubscribe = null;
     }
 
     private markChatDrawerHost(containerEl: HTMLElement) {

@@ -4,6 +4,7 @@ import { RunnableLambda } from "@langchain/core/runnables";
 import { TFile } from 'obsidian';
 import { ChatPluginIntegration, type ChatPluginIntegrationDependencies } from '../src/chat/plugin-integration';
 import type { AiServiceHost } from "../src/ai-services/AiServiceHost";
+import { AIUtils } from "../src/ai-services/ai-utils";
 import { PaAgentRuntime } from "../src/ai-services/pa-agent-runtime";
 import { paAgentCreateImageCommandDefinition } from "../src/ai-services/pa-agent-command";
 import { createChatToolCapability } from "../src/ai-services/capability-adapter";
@@ -49,6 +50,12 @@ function createNaturalImageSourceHost(file: { path: string }, reads: Array<{ pat
         getAPIToken: async () => "b161-synthetic-token", log: () => undefined,
         isOperationsAgentEnabled: false, getMemoryExtractionPromptContext: () => undefined,
     } as unknown as AiServiceHost;
+}
+
+function runtimeAiUtils(host: AiServiceHost, model: unknown): AIUtils {
+    const aiUtils = new AIUtils(host);
+    Object.assign(aiUtils, { createChatModel: async () => model });
+    return aiUtils;
 }
 
 describe("B-133 create_image host binding", () => {
@@ -113,9 +120,10 @@ describe("B-133 create_image host binding", () => {
             yield new AIMessageChunk({ content: "", response_metadata: { finish_reason: call ? "tool_calls" : "stop" } });
         });
         const model = { bindTools: jest.fn(() => boundModel) };
+        const aiUtils = runtimeAiUtils(host, model);
         const runtime = new PaAgentRuntime(
             host,
-            { createChatModel: async () => model } as never,
+            aiUtils,
             { skillContextProvider: null },
         );
         const rawUserText = "@CreateImage 根据我刚才提到的旅行笔记生成一张封面";

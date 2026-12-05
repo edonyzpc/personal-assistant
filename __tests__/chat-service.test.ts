@@ -5,6 +5,7 @@ import { ChatService, canFallbackToNonStreaming, getBailianWebSearchEndpointForB
 import {
     PaAgentRuntime,
     parseNativeToolCallsFromModelResponse,
+    type PaAgentContextUsageEvent,
 } from '../src/ai-services/pa-agent-runtime';
 import { CapabilityRegistry } from '../src/ai-services/capability-registry';
 import { GhostHostAdmissionError } from '../src/ghost-publishing/types';
@@ -57,6 +58,7 @@ import {
     getMemorySearchInvocation,
     MemorySearchTool,
 } from '../src/ai-services/memory-search-tool';
+import type { AIUtils } from '../src/ai-services/ai-utils';
 
 jest.mock('obsidian');
 
@@ -64,14 +66,56 @@ const mockCreateChatModel = jest.fn<(...args: unknown[]) => Promise<unknown>>();
 const mockGetNativeToolCallingCapability = jest.fn<(...args: unknown[]) => unknown>();
 const mockResolveChatTransport = jest.fn<(...args: unknown[]) => unknown>();
 const mockResolvePaAgentModelBudgetFacts = jest.fn<typeof import('../src/ai-services/ai-utils').resolvePaAgentModelBudgetFacts>();
+const mockGetChatContextWindow = jest.fn<
+    (fallback: ReturnType<AIUtils['getChatContextWindow']>) => ReturnType<AIUtils['getChatContextWindow']>
+>();
+type MockAIUtilsHost = {
+    settings: {
+        aiProvider: string;
+        baseURL: string;
+        chatModelName: string;
+        embeddingModelName: string;
+        policyModelName?: string;
+        qwenThinkingEnabled?: boolean;
+        webSearchEnabled?: boolean;
+    };
+};
+type MockAIUtilsFactory = (host: MockAIUtilsHost) => unknown;
+
+function effectiveAISettings(
+    settings: MockAIUtilsHost['settings'],
+    purpose: 'chat' | 'embedding' = 'chat',
+) {
+    return purpose === 'chat'
+        ? {
+            ...settings,
+            policyModelName: settings.policyModelName ?? '',
+            qwenThinkingEnabled: settings.qwenThinkingEnabled === true,
+            webSearchEnabled: settings.webSearchEnabled === true,
+        }
+        : settings;
+}
 
 jest.mock('../src/ai-services/ai-utils', () => ({
     resolvePaAgentModelBudgetFacts: (...args: Parameters<typeof mockResolvePaAgentModelBudgetFacts>) => mockResolvePaAgentModelBudgetFacts(...args),
-    AIUtils: jest.fn().mockImplementation(() => ({
+    AIUtils: jest.fn<MockAIUtilsFactory>().mockImplementation(host => ({
         createChatModel: mockCreateChatModel,
         getAPIToken: jest.fn(async () => 'sk-SECRET_TOKEN_SENTINEL'),
         getNativeToolCallingCapability: mockGetNativeToolCallingCapability,
         resolveChatTransport: mockResolveChatTransport,
+        getEffectiveAISettings: (purpose: 'chat' | 'embedding' = 'chat') =>
+            effectiveAISettings(host.settings, purpose),
+        getConnectionRequestIdentity: (purpose: 'chat' | 'embedding') => JSON.stringify([
+            purpose,
+            host.settings.aiProvider,
+            host.settings.baseURL,
+            purpose === 'chat' ? host.settings.chatModelName : host.settings.embeddingModelName,
+        ]),
+        getChatContextWindow: () => mockGetChatContextWindow({
+            routeKey: `${host.settings.aiProvider}:${host.settings.chatModelName}`,
+            contextWindowTokens: 200_000,
+            windowSource: 'default',
+        }),
     })),
     DASHSCOPE_INTL_COMPATIBLE_BASE_URL: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1',
     isDashScopeCompatibleBaseURL: (baseURL: string) => {
@@ -103,6 +147,7 @@ beforeEach(() => {
     mockCreateChatModel.mockReset();
     mockGetNativeToolCallingCapability.mockReset();
     mockResolveChatTransport.mockReset();
+    mockGetChatContextWindow.mockReset().mockImplementation(window => window);
     mockResolvePaAgentModelBudgetFacts.mockReset().mockImplementation(
         jest.requireActual<typeof import('../src/ai-services/ai-utils')>('../src/ai-services/ai-utils').resolvePaAgentModelBudgetFacts);
     mockResolveChatTransport.mockReturnValue({ responseDelivery: 'incremental' });
@@ -120,6 +165,8 @@ beforeEach(() => {
 function enableSummaryPressure(): void {
     // A small known model window creates whole-request pressure. History lane
     // targets alone no longer trigger optional summary work or block dispatch.
+    mockGetChatContextWindow.mockReturnValue({ routeKey: 'qwen:qwen3.6-plus', contextWindowTokens: 4000,
+        windowSource: 'manual' });
     mockResolvePaAgentModelBudgetFacts.mockReturnValue({ contextWindowTokens: 4000, outputReserveTokens: 512,
         contextWindowSource: 'verified_metadata', outputReserveSource: 'verified_metadata' });
 }
@@ -294,25 +341,27 @@ function createPlugin(overrides: {
 } = {}) {
     const markdownFiles = overrides.markdownFiles ?? [];
     const abstractFiles = [...markdownFiles, ...(overrides.abstractFiles ?? [])];
+    const settings = {
+        aiProvider: overrides.aiProvider ?? 'qwen',
+        chatModelName: overrides.chatModelName ?? 'qwen3.6-plus',
+        baseURL: overrides.baseURL ?? 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+        apiToken: 'sk-SECRET_TOKEN_SENTINEL',
+        qwenThinkingEnabled: overrides.qwenThinkingEnabled ?? false,
+        webSearchEnabled: overrides.webSearchEnabled ?? false,
+        licenseTier: overrides.licenseTier ?? MOCK_LICENSE_TIER,
+        policyModelName: overrides.policyModelName ?? '',
+        embeddingModelName: 'text-embedding-3-small',
+        memoryEnabled: true,
+        operationsProactiveSaveSuggestionsEnabled: true,
+        statisticsVaultId: 'test-vault',
+        ...(overrides.skillContextEnabled === undefined ? {} : { skillContextEnabled: overrides.skillContextEnabled }),
+        ...(overrides.enabledSkillIds === undefined ? {} : { enabledSkillIds: overrides.enabledSkillIds }),
+    };
     return {
         ...(overrides.getMemoryEvidenceEpoch ? { getMemoryEvidenceEpoch: overrides.getMemoryEvidenceEpoch } : {}),
         ...(overrides.getPageletEvidenceEpoch ? { getPageletEvidenceEpoch: overrides.getPageletEvidenceEpoch } : {}),
-        settings: {
-            aiProvider: overrides.aiProvider ?? 'qwen',
-            chatModelName: overrides.chatModelName ?? 'qwen3.6-plus',
-            baseURL: overrides.baseURL ?? 'https://dashscope.aliyuncs.com/compatible-mode/v1',
-            apiToken: 'sk-SECRET_TOKEN_SENTINEL',
-            qwenThinkingEnabled: overrides.qwenThinkingEnabled ?? false,
-            webSearchEnabled: overrides.webSearchEnabled ?? false,
-            licenseTier: overrides.licenseTier ?? MOCK_LICENSE_TIER,
-            policyModelName: overrides.policyModelName ?? '',
-            embeddingModelName: 'text-embedding-3-small',
-            memoryEnabled: true,
-            operationsProactiveSaveSuggestionsEnabled: true,
-            statisticsVaultId: 'test-vault',
-            ...(overrides.skillContextEnabled === undefined ? {} : { skillContextEnabled: overrides.skillContextEnabled }),
-            ...(overrides.enabledSkillIds === undefined ? {} : { enabledSkillIds: overrides.enabledSkillIds }),
-        },
+        settings,
+        getEffectiveAISettings: (purpose: 'chat' | 'embedding' = 'chat') => effectiveAISettings(settings, purpose),
         app: {
             workspace: {
                 getActiveViewOfType: jest.fn(() => overrides.activeMarkdownView ?? null),
@@ -499,6 +548,19 @@ function createRuntime(
         {
             createChatModel: mockCreateChatModel,
             getNativeToolCallingCapability: mockGetNativeToolCallingCapability,
+            getEffectiveAISettings: (purpose: 'chat' | 'embedding' = 'chat') =>
+                effectiveAISettings(host.settings, purpose),
+            getConnectionRequestIdentity: (purpose: 'chat' | 'embedding') => JSON.stringify([
+                purpose,
+                host.settings.aiProvider,
+                host.settings.baseURL,
+                purpose === 'chat' ? host.settings.chatModelName : host.settings.embeddingModelName,
+            ]),
+            getChatContextWindow: () => mockGetChatContextWindow({
+                routeKey: `${host.settings.aiProvider}:${host.settings.chatModelName}`,
+                contextWindowTokens: 200_000,
+                windowSource: 'default' as const,
+            }),
         } as never,
         { nativeToolPlanningInternalGate, skillContextProvider: null, ...extraOptions },
     );
@@ -1944,6 +2006,81 @@ describe('ChatService.streamLLM integration', () => {
         }
     });
 
+    it('passes main-answer context usage events through the ordinary Chat path', async () => {
+        const plugin = createPlugin();
+        const service = new ChatService(plugin as unknown as ConstructorParameters<typeof ChatService>[0]);
+        const events: PaAgentContextUsageEvent[] = [];
+        let runtimeOptions: Parameters<PaAgentRuntime['streamTurn']>[0] | undefined;
+        const stream = jest.spyOn(PaAgentRuntime.prototype, 'streamTurn').mockImplementation(async function (
+            this: PaAgentRuntime,
+            options: Parameters<PaAgentRuntime['streamTurn']>[0],
+        ) {
+            runtimeOptions = options;
+            options.onContextUsage?.({
+                type: 'request_start',
+                conversationId: 'conversation-1',
+                runId: 'run-1',
+                turnId: 'turn-1',
+                messageId: 'message-1',
+                attemptId: 'attempt-1',
+                routeKey: 'qwen:qwen3.6-plus',
+                route: {
+                    provider: 'qwen',
+                    model: 'qwen3.6-plus',
+                    baseURL: plugin.settings.baseURL,
+                },
+                contextWindow: {
+                    contextWindowTokens: 1_000_000,
+                    windowSource: 'verified',
+                },
+                estimatedPromptTokens: 99,
+                estimateMethod: 'cjk_text_and_serialized_schema',
+            });
+        });
+        try {
+            expect(service.getChatContextWindow()).toMatchObject({
+                routeKey: 'qwen:qwen3.6-plus',
+                contextWindowTokens: 200_000,
+                windowSource: 'default',
+            });
+            await service.streamLLM('hello', jest.fn(), undefined, [], {
+                conversationId: 'conversation-1',
+                memoryMode: 'skip-memory',
+                onContextUsage: event => events.push(event),
+            });
+        } finally {
+            stream.mockRestore();
+        }
+        expect(events).toHaveLength(1);
+        expect(events[0]).toMatchObject({
+            type: 'request_start',
+            conversationId: 'conversation-1',
+            estimatedPromptTokens: 99,
+        });
+        plugin.settings.chatModelName = 'changed-model';
+        runtimeOptions?.onContextUsage?.({
+            type: 'request_success',
+            conversationId: 'conversation-1',
+            runId: 'run-1',
+            turnId: 'turn-1',
+            messageId: 'message-1',
+            attemptId: 'attempt-1',
+            routeKey: 'qwen:qwen3.6-plus',
+            route: {
+                provider: 'qwen',
+                model: 'qwen3.6-plus',
+                baseURL: plugin.settings.baseURL,
+            },
+            contextWindow: {
+                contextWindowTokens: 1_000_000,
+                windowSource: 'verified',
+            },
+            inputTokens: 12,
+            measured: true,
+        });
+        expect(events).toHaveLength(1);
+    });
+
     it('rejects stale startup after a conversation reset and releases its pending lease', async () => {
         let provideLease!: (lease: { release: () => void }) => void;
         const lease = new Promise<{ release: () => void }>((resolve) => { provideLease = resolve; });
@@ -2676,6 +2813,7 @@ describe('ChatService.streamLLM integration', () => {
     });
 
     it('sends complete losslessly fitting history without a summary provider call', async () => {
+        enableSummaryPressure();
         const chatHistory: ChatMessage[] = Array.from({ length: 8 }, (_, index) => [
             { role: 'user' as const, content: `${'Repeated background only. '.repeat(250)}Requirement ${index}: keep export offline. ${'Repeated background only. '.repeat(250)}` },
             { role: 'assistant' as const, content: `Acknowledged requirement ${index}.` },

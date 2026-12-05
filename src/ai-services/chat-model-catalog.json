@@ -1,0 +1,2964 @@
+{
+  "schemaVersion": 2,
+  "catalogVersion": "2026-12-05.2",
+  "reviewedAt": "2026-12-05",
+  "input": {
+    "id": "official-records-v1",
+    "sha256": "95add95e6093ea3c59ef611eeab3a6e7c28c5657f5c7770c5dbd9fa59ba5ccb0",
+    "version": 1,
+    "recordCount": 122,
+    "omittedCandidateCount": 5
+  },
+  "endpoints": {
+    "dashscope-cn": {
+      "baseUrl": "https://dashscope.aliyuncs.com/compatible-mode/v1"
+    },
+    "dashscope-intl": {
+      "baseUrl": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1"
+    },
+    "openai": {
+      "baseUrl": "https://api.openai.com/v1"
+    }
+  },
+  "normalization": {
+    "modelIds": "exact-case-sensitive",
+    "aliases": "none",
+    "canonicalModelIds": "not-aliases",
+    "baseUrls": "exact-stock-https-base-url"
+  },
+  "mergePolicy": [
+    "Match the service endpoint, full model ID, and thinking mode exactly; preserve case and namespace.",
+    "Only official public/native fields enter the catalog; models.dev numeric values are candidate differences only.",
+    "Official fields override matching prior fields; an absent official field keeps a prior reviewed field.",
+    "Official thinking mode uses the model-wide context window unless it has an explicit mode-specific window; input and output limits remain mode-specific.",
+    "Native imports require the documented successful payload and all sequential pages and rows; complete labels do not replace missing pages.",
+    "An absent route preserves prior official entries and their source references unless removal is explicitly allowed."
+  ],
+  "sources": {
+    "official:public:02c7e5af35204a7d": {
+      "kind": "official",
+      "name": "Alibaba Cloud Model Studio public model page",
+      "url": "https://www.alibabacloud.com/help/en/model-studio/glm-5-3-by-zhipu",
+      "sourceSha256": "02c7e5af35204a7dc65b9f4d05b0bbd3c41ecab68ec94312837e2b9175d3b572",
+      "reviewedAt": "2026-12-05",
+      "endpoints": [
+        "dashscope-intl"
+      ]
+    },
+    "official:public:02dff9ef937bbc97": {
+      "kind": "official",
+      "name": "OpenAI public model documentation",
+      "url": "https://developers.openai.com/api/docs/models/gpt-6.1-sol.md",
+      "sourceSha256": "02dff9ef937bbc97fb24ba7c936269a549563cfb8a49b91a6ba1c1575d2b77c0",
+      "reviewedAt": "2026-12-05",
+      "endpoints": [
+        "openai"
+      ]
+    },
+    "official:public:06fe66212db9900e": {
+      "kind": "official",
+      "name": "Alibaba Cloud Model Studio public model page",
+      "url": "https://www.alibabacloud.com/help/en/model-studio/glm-5-3",
+      "sourceSha256": "06fe66212db9900eb0c23dabafca4ff1856d52911bb842b69bd0f8de4bb2ae25",
+      "reviewedAt": "2026-12-05",
+      "endpoints": [
+        "dashscope-cn",
+        "dashscope-intl"
+      ]
+    },
+    "official:public:088d3def9d07a57b": {
+      "kind": "official",
+      "name": "Alibaba Cloud Model Studio public model page",
+      "url": "https://www.alibabacloud.com/help/en/model-studio/kimi-k2-5",
+      "sourceSha256": "088d3def9d07a57bc018e568c41e4897346a80270cfa8f2dbee64f561983b573",
+      "reviewedAt": "2026-12-05",
+      "endpoints": [
+        "dashscope-cn"
+      ]
+    },
+    "official:public:1152876e8a527c8c": {
+      "kind": "official",
+      "name": "Alibaba Cloud Model Studio public model page",
+      "url": "https://www.alibabacloud.com/help/en/model-studio/deepseek-v4-1-flash",
+      "sourceSha256": "1152876e8a527c8c5e4ba8b35042be5915c77023e0571d193e54066629f46f2d",
+      "reviewedAt": "2026-12-05",
+      "endpoints": [
+        "dashscope-cn",
+        "dashscope-intl"
+      ]
+    },
+    "official:public:12fe3cbacb51cbdd": {
+      "kind": "official",
+      "name": "OpenAI public model documentation",
+      "url": "https://developers.openai.com/api/docs/models/gpt-5.5-pro.md",
+      "sourceSha256": "12fe3cbacb51cbdd712becc7264a37385c11709f7fba96094c20988814f71ac5",
+      "reviewedAt": "2026-12-05",
+      "endpoints": [
+        "openai"
+      ]
+    },
+    "official:public:14738e642bc4995d": {
+      "kind": "official",
+      "name": "Alibaba Cloud Model Studio public model page",
+      "url": "https://www.alibabacloud.com/help/en/model-studio/qwen3-6-flash",
+      "sourceSha256": "14738e642bc4995d89c3e5cdd69a9c2cb9d25bdb9e65cee861f8c039e32d2dae",
+      "reviewedAt": "2026-12-05",
+      "endpoints": [
+        "dashscope-cn",
+        "dashscope-intl"
+      ]
+    },
+    "official:public:18a6039b6e261715": {
+      "kind": "official",
+      "name": "OpenAI public model documentation",
+      "url": "https://developers.openai.com/api/docs/models/gpt-5.3-codex.md",
+      "sourceSha256": "18a6039b6e2617159b8358670ce40a62346c9206bf9125a745571ed0e794204b",
+      "reviewedAt": "2026-12-05",
+      "endpoints": [
+        "openai"
+      ]
+    },
+    "official:public:2077c6c1e3fc9a0d": {
+      "kind": "official",
+      "name": "OpenAI public model documentation",
+      "url": "https://developers.openai.com/api/docs/models/gpt-4o-mini.md",
+      "sourceSha256": "2077c6c1e3fc9a0d44d972c56596301ab2dfe8210cd41dc8ff610e69903d169d",
+      "reviewedAt": "2026-12-05",
+      "endpoints": [
+        "openai"
+      ]
+    },
+    "official:public:25645d70cbd2239c": {
+      "kind": "official",
+      "name": "Alibaba Cloud Model Studio public model page",
+      "url": "https://www.alibabacloud.com/help/en/model-studio/qwen3-8-max",
+      "sourceSha256": "25645d70cbd2239cfad2a9a733ae089aa6612ec63d024537c2f0bd0c5c34c17e",
+      "reviewedAt": "2026-12-05",
+      "endpoints": [
+        "dashscope-cn",
+        "dashscope-intl"
+      ]
+    },
+    "official:public:265d7431b52eef17": {
+      "kind": "official",
+      "name": "Alibaba Cloud Model Studio public model page",
+      "url": "https://www.alibabacloud.com/help/en/model-studio/glm-5-1",
+      "sourceSha256": "265d7431b52eef172ab4fa3a9df0073982c87ac4f09e5f899e20be920a0593b5",
+      "reviewedAt": "2026-12-05",
+      "endpoints": [
+        "dashscope-cn",
+        "dashscope-intl"
+      ]
+    },
+    "official:public:2dba2ef6e813b9a9": {
+      "kind": "official",
+      "name": "Alibaba Cloud Model Studio public model page",
+      "url": "https://www.alibabacloud.com/help/en/model-studio/qwen3-coder-flash",
+      "sourceSha256": "2dba2ef6e813b9a9e3d02a5c64610ddacf5072f36f620de35993cfbfe9c31c6b",
+      "reviewedAt": "2026-12-05",
+      "endpoints": [
+        "dashscope-cn",
+        "dashscope-intl"
+      ]
+    },
+    "official:public:31d55873985379d2": {
+      "kind": "official",
+      "name": "OpenAI public model documentation",
+      "url": "https://developers.openai.com/api/docs/models/gpt-6-astra.md",
+      "sourceSha256": "31d55873985379d2b4e129fd41f974e8511b9de1a5105dc4e0692b53b504a8cb",
+      "reviewedAt": "2026-12-05",
+      "endpoints": [
+        "openai"
+      ]
+    },
+    "official:public:3752988ef4e00d90": {
+      "kind": "official",
+      "name": "Alibaba Cloud Model Studio public model page",
+      "url": "https://www.alibabacloud.com/help/en/model-studio/qwen4-35b-a3b",
+      "sourceSha256": "3752988ef4e00d90927fdf4905f87fc20e54f33c6e24594aaf91556304a50d80",
+      "reviewedAt": "2026-12-05",
+      "endpoints": [
+        "dashscope-cn",
+        "dashscope-intl"
+      ]
+    },
+    "official:public:39231d4b441d7cc0": {
+      "kind": "official",
+      "name": "OpenAI public model documentation",
+      "url": "https://developers.openai.com/api/docs/models/gpt-5-mini.md",
+      "sourceSha256": "39231d4b441d7cc000ccb11e1c18baa41e41418f0cc31870cf74f85ef8c55152",
+      "reviewedAt": "2026-12-05",
+      "endpoints": [
+        "openai"
+      ]
+    },
+    "official:public:3b41ae9e053c8033": {
+      "kind": "official",
+      "name": "OpenAI public model documentation",
+      "url": "https://developers.openai.com/api/docs/models/o3-pro.md",
+      "sourceSha256": "3b41ae9e053c803346698ebdaf1a3cb5a02067d5f149a94681a462f361d07fed",
+      "reviewedAt": "2026-12-05",
+      "endpoints": [
+        "openai"
+      ]
+    },
+    "official:public:3ec60ee70452ff5e": {
+      "kind": "official",
+      "name": "OpenAI public model documentation",
+      "url": "https://developers.openai.com/api/docs/models/gpt-5.2-pro.md",
+      "sourceSha256": "3ec60ee70452ff5e2349e2a8e8cbc87eb6d3aaeb5353034bb097bea7008a14ab",
+      "reviewedAt": "2026-12-05",
+      "endpoints": [
+        "openai"
+      ]
+    },
+    "official:public:4b7addf1bfb073b7": {
+      "kind": "official",
+      "name": "Alibaba Cloud Model Studio public model page",
+      "url": "https://www.alibabacloud.com/help/en/model-studio/kimi-k3",
+      "sourceSha256": "4b7addf1bfb073b71b8516a14ea02834dc87a927d9509a2bd3b16de43f786f46",
+      "reviewedAt": "2026-12-05",
+      "endpoints": [
+        "dashscope-cn",
+        "dashscope-intl"
+      ]
+    },
+    "official:public:4c5ff883ec5868f2": {
+      "kind": "official",
+      "name": "Alibaba Cloud Model Studio public model page",
+      "url": "https://www.alibabacloud.com/help/en/model-studio/qwen3-8-flash",
+      "sourceSha256": "4c5ff883ec5868f21453fda5eef8caf3fbf0146b884a3b9a7c5c3dec98068e16",
+      "reviewedAt": "2026-12-05",
+      "endpoints": [
+        "dashscope-cn",
+        "dashscope-intl"
+      ]
+    },
+    "official:public:5c508a781addc036": {
+      "kind": "official",
+      "name": "OpenAI public model documentation",
+      "url": "https://developers.openai.com/api/docs/models/gpt-5.5.md",
+      "sourceSha256": "5c508a781addc036a8d03475e7b7e22587258fe298a8fe95d59631c3b142d0f6",
+      "reviewedAt": "2026-12-05",
+      "endpoints": [
+        "openai"
+      ]
+    },
+    "official:public:5e1cff45f0040beb": {
+      "kind": "official",
+      "name": "Alibaba Cloud Model Studio public model page",
+      "url": "https://help.aliyun.com/zh/model-studio/glm-5-4-by-zhipu",
+      "sourceSha256": "5e1cff45f0040bebf383ea8732f8bf4d4b04ef69e5843d90dfa749689100a214",
+      "reviewedAt": "2026-12-05",
+      "endpoints": [
+        "dashscope-cn"
+      ]
+    },
+    "official:public:67ec2f88f9cd8118": {
+      "kind": "official",
+      "name": "OpenAI public model documentation",
+      "url": "https://developers.openai.com/api/docs/models/gpt-5.6-terra.md",
+      "sourceSha256": "67ec2f88f9cd8118e4ee5ecf619953df7270357785ddbe81fda7065350612be7",
+      "reviewedAt": "2026-12-05",
+      "endpoints": [
+        "openai"
+      ]
+    },
+    "official:public:694767b7e2493858": {
+      "kind": "official",
+      "name": "Alibaba Cloud Model Studio public model page",
+      "url": "https://www.alibabacloud.com/help/en/model-studio/deepseek-v4-pro",
+      "sourceSha256": "694767b7e249385863cfc5a556d5f35fd422dea50732f99d83d2f795c8f21467",
+      "reviewedAt": "2026-12-05",
+      "endpoints": [
+        "dashscope-cn",
+        "dashscope-intl"
+      ]
+    },
+    "official:public:775c5a80fa61e5a5": {
+      "kind": "official",
+      "name": "OpenAI public model documentation",
+      "url": "https://developers.openai.com/api/docs/models/gpt-5.1.md",
+      "sourceSha256": "775c5a80fa61e5a5b657cc57c1fa3efad865f8acd2aa02b61b02fbf31abfbe63",
+      "reviewedAt": "2026-12-05",
+      "endpoints": [
+        "openai"
+      ]
+    },
+    "official:public:811be9b4d82372f7": {
+      "kind": "official",
+      "name": "OpenAI public model documentation",
+      "url": "https://developers.openai.com/api/docs/models/gpt-5.6-sol.md",
+      "sourceSha256": "811be9b4d82372f7b16e2bfbcc8e27467f2e24dc33297d67e189f5d45832ab64",
+      "reviewedAt": "2026-12-05",
+      "endpoints": [
+        "openai"
+      ]
+    },
+    "official:public:83b3e6e3f77a3035": {
+      "kind": "official",
+      "name": "Alibaba Cloud Model Studio public model page",
+      "url": "https://www.alibabacloud.com/help/en/model-studio/glm-5-2-by-zhipu",
+      "sourceSha256": "83b3e6e3f77a30359737556d08dbfc717cca6b94638deb5f344c3e13de08a20e",
+      "reviewedAt": "2026-12-05",
+      "endpoints": [
+        "dashscope-intl"
+      ]
+    },
+    "official:public:8e4c2cc03c86804b": {
+      "kind": "official",
+      "name": "OpenAI public model documentation",
+      "url": "https://developers.openai.com/api/docs/models/gpt-5.6-luna.md",
+      "sourceSha256": "8e4c2cc03c86804b4f5a0bf73ebb9508666ab712db32b6e2b4723a67d053ede4",
+      "reviewedAt": "2026-12-05",
+      "endpoints": [
+        "openai"
+      ]
+    },
+    "official:public:918538197843348f": {
+      "kind": "official",
+      "name": "Alibaba Cloud Model Studio public model page",
+      "url": "https://www.alibabacloud.com/help/en/model-studio/kimi-k2-6",
+      "sourceSha256": "918538197843348f6fa464ffda2bfdfec7083e1b8aada4f26bf291b05d538fef",
+      "reviewedAt": "2026-12-05",
+      "endpoints": [
+        "dashscope-cn"
+      ]
+    },
+    "official:public:955f9b70517504f1": {
+      "kind": "official",
+      "name": "Alibaba Cloud Model Studio public model page",
+      "url": "https://www.alibabacloud.com/help/en/model-studio/kimi-k3-1-pro",
+      "sourceSha256": "955f9b70517504f1c8de9377b8b53aba9ffe337a68f0eeadf826deac0f2f0e5d",
+      "reviewedAt": "2026-12-05",
+      "endpoints": [
+        "dashscope-cn",
+        "dashscope-intl"
+      ]
+    },
+    "official:public:9cfb636e72c3f90f": {
+      "kind": "official",
+      "name": "Alibaba Cloud Model Studio public model page",
+      "url": "https://help.aliyun.com/zh/model-studio/kimi-k3-1-pro-highspeed-by-moonshot",
+      "sourceSha256": "9cfb636e72c3f90f5ca63315c56207565538103ee9054c7e62649b5bb5daa880",
+      "reviewedAt": "2026-12-05",
+      "endpoints": [
+        "dashscope-cn"
+      ]
+    },
+    "official:public:a42564661cf4cc79": {
+      "kind": "official",
+      "name": "Alibaba Cloud Model Studio public model page",
+      "url": "https://help.aliyun.com/zh/model-studio/minimax-m4",
+      "sourceSha256": "a42564661cf4cc79cbe022ced287975de265ee4a8d997eb9af1a18063a65d44d",
+      "reviewedAt": "2026-12-05",
+      "endpoints": [
+        "dashscope-cn"
+      ]
+    },
+    "official:public:a45d279e6b3cd785": {
+      "kind": "official",
+      "name": "OpenAI public model documentation",
+      "url": "https://developers.openai.com/api/docs/models/gpt-6.1-terra.md",
+      "sourceSha256": "a45d279e6b3cd7855f777030f80f093c9131671a36d682f132fdfff6363c4566",
+      "reviewedAt": "2026-12-05",
+      "endpoints": [
+        "openai"
+      ]
+    },
+    "official:public:acb2397c2f788c1f": {
+      "kind": "official",
+      "name": "Alibaba Cloud Model Studio public model page",
+      "url": "https://www.alibabacloud.com/help/en/model-studio/qwen3-6-plus",
+      "sourceSha256": "acb2397c2f788c1f4a2d6116c242c840fa8c84a0812a1937acd6821a7d1c4453",
+      "reviewedAt": "2026-12-05",
+      "endpoints": [
+        "dashscope-cn",
+        "dashscope-intl"
+      ]
+    },
+    "official:public:b1ffeff26ce077fd": {
+      "kind": "official",
+      "name": "OpenAI public model documentation",
+      "url": "https://developers.openai.com/api/docs/models/gpt-5-pro.md",
+      "sourceSha256": "b1ffeff26ce077fd81d97c3e44faf4a351ca000d657016e44910867269198970",
+      "reviewedAt": "2026-12-05",
+      "endpoints": [
+        "openai"
+      ]
+    },
+    "official:public:b517bb0722deb01b": {
+      "kind": "official",
+      "name": "OpenAI public model documentation",
+      "url": "https://developers.openai.com/api/docs/models/gpt-5-nano.md",
+      "sourceSha256": "b517bb0722deb01b96004021a45420d32e999771fd57354fd20f32e56e33f18b",
+      "reviewedAt": "2026-12-05",
+      "endpoints": [
+        "openai"
+      ]
+    },
+    "official:public:b7ec99793e2e2729": {
+      "kind": "official",
+      "name": "Alibaba Cloud Model Studio public model page",
+      "url": "https://www.alibabacloud.com/help/en/model-studio/qwen3-7-plus",
+      "sourceSha256": "b7ec99793e2e2729f405b7bf31513e4291070450c20ced0112c387eecb3d56e3",
+      "reviewedAt": "2026-12-05",
+      "endpoints": [
+        "dashscope-cn",
+        "dashscope-intl"
+      ]
+    },
+    "official:public:b8ae32391b54f60c": {
+      "kind": "official",
+      "name": "OpenAI public model documentation",
+      "url": "https://developers.openai.com/api/docs/models/gpt-6-luna.md",
+      "sourceSha256": "b8ae32391b54f60c1c14026959908bcf7ec0776b53d2f9cf6b1cdcb01da85df8",
+      "reviewedAt": "2026-12-05",
+      "endpoints": [
+        "openai"
+      ]
+    },
+    "official:public:ba68865b04cdde26": {
+      "kind": "official",
+      "name": "Alibaba Cloud Model Studio public model page",
+      "url": "https://www.alibabacloud.com/help/en/model-studio/qwen3-5-flash",
+      "sourceSha256": "ba68865b04cdde269d6846c30bfc0a2c446be881214725951b61f6ad50a99b04",
+      "reviewedAt": "2026-12-05",
+      "endpoints": [
+        "dashscope-cn",
+        "dashscope-intl"
+      ]
+    },
+    "official:public:baa0f3aa720c9ab9": {
+      "kind": "official",
+      "name": "OpenAI public model documentation",
+      "url": "https://developers.openai.com/api/docs/models/gpt-4.1.md",
+      "sourceSha256": "baa0f3aa720c9ab9faf3d060d56549ecc6273dd366336d7269c92bebe95b3389",
+      "reviewedAt": "2026-12-05",
+      "endpoints": [
+        "openai"
+      ]
+    },
+    "official:public:c04810187c24bc24": {
+      "kind": "official",
+      "name": "OpenAI public model documentation",
+      "url": "https://developers.openai.com/api/docs/models/gpt-4.1-mini.md",
+      "sourceSha256": "c04810187c24bc24b5b9c97ce92eb0b565eabb84c0c31b05fbf458174919cf9a",
+      "reviewedAt": "2026-12-05",
+      "endpoints": [
+        "openai"
+      ]
+    },
+    "official:public:c23c02dfce646220": {
+      "kind": "official",
+      "name": "OpenAI public model documentation",
+      "url": "https://developers.openai.com/api/docs/models/gpt-6.2-sol.md",
+      "sourceSha256": "c23c02dfce6462202760f8438813fccac22171a9cfa22ea9eeaf5238dbebd5a0",
+      "reviewedAt": "2026-12-05",
+      "endpoints": [
+        "openai"
+      ]
+    },
+    "official:public:c70b0e04f31ee99e": {
+      "kind": "official",
+      "name": "Alibaba Cloud Model Studio public model page",
+      "url": "https://www.alibabacloud.com/help/en/model-studio/qwen4-max",
+      "sourceSha256": "c70b0e04f31ee99e11f5ae0878528eb212afc2ae209370757b3bfe7ca3ab7764",
+      "reviewedAt": "2026-12-05",
+      "endpoints": [
+        "dashscope-cn",
+        "dashscope-intl"
+      ]
+    },
+    "official:public:c7d1bb110f429411": {
+      "kind": "official",
+      "name": "Alibaba Cloud Model Studio public model page",
+      "url": "https://www.alibabacloud.com/help/en/model-studio/qwen3-7-flash",
+      "sourceSha256": "c7d1bb110f429411c5ab67980dc31184d2d42a324526519787c7d7f5cb50d65c",
+      "reviewedAt": "2026-12-05",
+      "endpoints": [
+        "dashscope-cn",
+        "dashscope-intl"
+      ]
+    },
+    "official:public:c98d07da49edad49": {
+      "kind": "official",
+      "name": "OpenAI public model documentation",
+      "url": "https://developers.openai.com/api/docs/models/gpt-4o.md",
+      "sourceSha256": "c98d07da49edad494c7c945dbd70666f151d6acda57671802118c8515f3c0986",
+      "reviewedAt": "2026-12-05",
+      "endpoints": [
+        "openai"
+      ]
+    },
+    "official:public:c9dff72fc4859be8": {
+      "kind": "official",
+      "name": "OpenAI public model documentation",
+      "url": "https://developers.openai.com/api/docs/models/gpt-5.4-pro.md",
+      "sourceSha256": "c9dff72fc4859be8ada08899fb7e9843614eea041e600820f084c254c676cdcb",
+      "reviewedAt": "2026-12-05",
+      "endpoints": [
+        "openai"
+      ]
+    },
+    "official:public:ca1b92347ef42147": {
+      "kind": "official",
+      "name": "OpenAI public model documentation",
+      "url": "https://developers.openai.com/api/docs/models/gpt-5.4-nano.md",
+      "sourceSha256": "ca1b92347ef4214704551ffcb2ad023b13eb11736bd47fa4101b1cf635731331",
+      "reviewedAt": "2026-12-05",
+      "endpoints": [
+        "openai"
+      ]
+    },
+    "official:public:cea2ae28c4e96eca": {
+      "kind": "official",
+      "name": "OpenAI public model documentation",
+      "url": "https://developers.openai.com/api/docs/models/gpt-5.md",
+      "sourceSha256": "cea2ae28c4e96eca9f3d66afc0f7fc3a022a1824ae17cf03e15e0c730e115636",
+      "reviewedAt": "2026-12-05",
+      "endpoints": [
+        "openai"
+      ]
+    },
+    "official:public:d7e74d507dceceb4": {
+      "kind": "official",
+      "name": "Alibaba Cloud Model Studio public model page",
+      "url": "https://www.alibabacloud.com/help/en/model-studio/minimax-m2-5",
+      "sourceSha256": "d7e74d507dceceb4dc4b630ef4e69b76a669cde8b5f06b96cde3351f477cfa79",
+      "reviewedAt": "2026-12-05",
+      "endpoints": [
+        "dashscope-cn"
+      ]
+    },
+    "official:public:e1e013241a139f85": {
+      "kind": "official",
+      "name": "Alibaba Cloud Model Studio public model page",
+      "url": "https://www.alibabacloud.com/help/en/model-studio/qwen3-7-max",
+      "sourceSha256": "e1e013241a139f8587e614ca3ee829dda0efab70d266e57a55fcadc8506e075b",
+      "reviewedAt": "2026-12-05",
+      "endpoints": [
+        "dashscope-cn",
+        "dashscope-intl"
+      ]
+    },
+    "official:public:e9b36be0b1f4b1c3": {
+      "kind": "official",
+      "name": "OpenAI public model documentation",
+      "url": "https://developers.openai.com/api/docs/models/gpt-5.4.md",
+      "sourceSha256": "e9b36be0b1f4b1c3c74dbafdee288cd73767af4befd8895850e8cc3571d75b2d",
+      "reviewedAt": "2026-12-05",
+      "endpoints": [
+        "openai"
+      ]
+    },
+    "official:public:ec1ac0251a816847": {
+      "kind": "official",
+      "name": "Alibaba Cloud Model Studio public model page",
+      "url": "https://www.alibabacloud.com/help/en/model-studio/glm-5-2",
+      "sourceSha256": "ec1ac0251a816847fa203dfd080a4f4e40ad7b16df90aa9983de70eafc068408",
+      "reviewedAt": "2026-12-05",
+      "endpoints": [
+        "dashscope-cn",
+        "dashscope-intl"
+      ]
+    },
+    "official:public:f0573705cc885a9d": {
+      "kind": "official",
+      "name": "OpenAI public model documentation",
+      "url": "https://developers.openai.com/api/docs/models/gpt-5.4-mini.md",
+      "sourceSha256": "f0573705cc885a9de21bbc13c9d504eae364f65834ac7a48b8686a1ef7988e85",
+      "reviewedAt": "2026-12-05",
+      "endpoints": [
+        "openai"
+      ]
+    },
+    "official:public:f07c463ebc1108f8": {
+      "kind": "official",
+      "name": "OpenAI public model documentation",
+      "url": "https://developers.openai.com/api/docs/models/gpt-5.2.md",
+      "sourceSha256": "f07c463ebc1108f8e71b4d53ffa5341c96556d270479d52df683daa559e5c516",
+      "reviewedAt": "2026-12-05",
+      "endpoints": [
+        "openai"
+      ]
+    },
+    "official:public:f0adbf7a5cf25d3e": {
+      "kind": "official",
+      "name": "Alibaba Cloud Model Studio public model page",
+      "url": "https://www.alibabacloud.com/help/en/model-studio/qwen3-5-plus",
+      "sourceSha256": "f0adbf7a5cf25d3ef21f8c47552f0770adf10b15974eb3571bf674fa1fcacc9d",
+      "reviewedAt": "2026-12-05",
+      "endpoints": [
+        "dashscope-cn",
+        "dashscope-intl"
+      ]
+    },
+    "official:public:f0f582c96eabcf9a": {
+      "kind": "official",
+      "name": "OpenAI public model documentation",
+      "url": "https://developers.openai.com/api/docs/models/gpt-6.2-astra.md",
+      "sourceSha256": "f0f582c96eabcf9a61e25972ef45651ef16eb4b117902436f0ea49fc559fdf8b",
+      "reviewedAt": "2026-12-05",
+      "endpoints": [
+        "openai"
+      ]
+    },
+    "official:public:f2b10b35cc27286c": {
+      "kind": "official",
+      "name": "OpenAI public model documentation",
+      "url": "https://developers.openai.com/api/docs/models/o3.md",
+      "sourceSha256": "f2b10b35cc27286cbee11155c1d0cb1b48262b4600ee0037ece376bd4d692615",
+      "reviewedAt": "2026-12-05",
+      "endpoints": [
+        "openai"
+      ]
+    }
+  },
+  "entries": [
+    {
+      "endpointId": "dashscope-cn",
+      "modelId": "MiniMax-M2.5",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:d7e74d507dceceb4",
+        "maxInputTokens": "official:public:d7e74d507dceceb4",
+        "maxOutputTokens": "official:public:d7e74d507dceceb4"
+      },
+      "contextWindowTokens": 204800,
+      "maxInputTokens": 196608,
+      "maxOutputTokens": 32768
+    },
+    {
+      "endpointId": "dashscope-cn",
+      "modelId": "MiniMax/MiniMax-M4",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:a42564661cf4cc79",
+        "maxInputTokens": "official:public:a42564661cf4cc79"
+      },
+      "contextWindowTokens": 1048576,
+      "maxInputTokens": 1048576
+    },
+    {
+      "endpointId": "dashscope-cn",
+      "modelId": "ZHIPU/GLM-5.4",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:5e1cff45f0040beb",
+        "maxInputTokens": "official:public:5e1cff45f0040beb",
+        "maxOutputTokens": "official:public:5e1cff45f0040beb"
+      },
+      "contextWindowTokens": 1048576,
+      "maxInputTokens": 1048576,
+      "maxOutputTokens": 131072
+    },
+    {
+      "endpointId": "dashscope-cn",
+      "modelId": "ZHIPU/GLM-5.4",
+      "thinking": true,
+      "provenance": {
+        "contextWindowTokens": "official:public:5e1cff45f0040beb",
+        "maxInputTokens": "official:public:5e1cff45f0040beb",
+        "maxOutputTokens": "official:public:5e1cff45f0040beb"
+      },
+      "contextWindowTokens": 1048576,
+      "maxInputTokens": 1048576,
+      "maxOutputTokens": 131072
+    },
+    {
+      "endpointId": "dashscope-cn",
+      "modelId": "deepseek-v4-pro",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:694767b7e2493858",
+        "maxInputTokens": "official:public:694767b7e2493858",
+        "maxOutputTokens": "official:public:694767b7e2493858"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 1000000,
+      "maxOutputTokens": 393216
+    },
+    {
+      "endpointId": "dashscope-cn",
+      "modelId": "deepseek-v4-pro-0813",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:694767b7e2493858",
+        "maxInputTokens": "official:public:694767b7e2493858",
+        "maxOutputTokens": "official:public:694767b7e2493858"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 1000000,
+      "maxOutputTokens": 393216
+    },
+    {
+      "endpointId": "dashscope-cn",
+      "modelId": "deepseek-v4-pro-0813",
+      "thinking": true,
+      "provenance": {
+        "contextWindowTokens": "official:public:694767b7e2493858",
+        "maxInputTokens": "official:public:694767b7e2493858",
+        "maxOutputTokens": "official:public:694767b7e2493858"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 1000000,
+      "maxOutputTokens": 393216
+    },
+    {
+      "endpointId": "dashscope-cn",
+      "modelId": "deepseek-v4.1-flash",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:1152876e8a527c8c",
+        "maxInputTokens": "official:public:1152876e8a527c8c",
+        "maxOutputTokens": "official:public:1152876e8a527c8c"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 1000000,
+      "maxOutputTokens": 393216
+    },
+    {
+      "endpointId": "dashscope-cn",
+      "modelId": "deepseek-v4.1-flash",
+      "thinking": true,
+      "provenance": {
+        "contextWindowTokens": "official:public:1152876e8a527c8c",
+        "maxInputTokens": "official:public:1152876e8a527c8c",
+        "maxOutputTokens": "official:public:1152876e8a527c8c"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 1000000,
+      "maxOutputTokens": 393216
+    },
+    {
+      "endpointId": "dashscope-cn",
+      "modelId": "deepseek-v4.1-flash-1017",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:1152876e8a527c8c",
+        "maxInputTokens": "official:public:1152876e8a527c8c",
+        "maxOutputTokens": "official:public:1152876e8a527c8c"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 1000000,
+      "maxOutputTokens": 393216
+    },
+    {
+      "endpointId": "dashscope-cn",
+      "modelId": "deepseek-v4.1-flash-1017",
+      "thinking": true,
+      "provenance": {
+        "contextWindowTokens": "official:public:1152876e8a527c8c",
+        "maxInputTokens": "official:public:1152876e8a527c8c",
+        "maxOutputTokens": "official:public:1152876e8a527c8c"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 1000000,
+      "maxOutputTokens": 393216
+    },
+    {
+      "endpointId": "dashscope-cn",
+      "modelId": "glm-5.1",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:265d7431b52eef17",
+        "maxInputTokens": "official:public:265d7431b52eef17",
+        "maxOutputTokens": "official:public:265d7431b52eef17"
+      },
+      "contextWindowTokens": 202745,
+      "maxInputTokens": 202745,
+      "maxOutputTokens": 131072
+    },
+    {
+      "endpointId": "dashscope-cn",
+      "modelId": "glm-5.1",
+      "thinking": true,
+      "provenance": {
+        "contextWindowTokens": "official:public:265d7431b52eef17",
+        "maxInputTokens": "official:public:265d7431b52eef17",
+        "maxOutputTokens": "official:public:265d7431b52eef17"
+      },
+      "contextWindowTokens": 202745,
+      "maxInputTokens": 169984,
+      "maxOutputTokens": 131072
+    },
+    {
+      "endpointId": "dashscope-cn",
+      "modelId": "glm-5.2",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:ec1ac0251a816847",
+        "maxInputTokens": "official:public:ec1ac0251a816847",
+        "maxOutputTokens": "official:public:ec1ac0251a816847"
+      },
+      "contextWindowTokens": 1048576,
+      "maxInputTokens": 1048576,
+      "maxOutputTokens": 131072
+    },
+    {
+      "endpointId": "dashscope-cn",
+      "modelId": "glm-5.2",
+      "thinking": true,
+      "provenance": {
+        "contextWindowTokens": "official:public:ec1ac0251a816847",
+        "maxInputTokens": "official:public:ec1ac0251a816847",
+        "maxOutputTokens": "official:public:ec1ac0251a816847"
+      },
+      "contextWindowTokens": 1048576,
+      "maxInputTokens": 1048576,
+      "maxOutputTokens": 131072
+    },
+    {
+      "endpointId": "dashscope-cn",
+      "modelId": "glm-5.3",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:06fe66212db9900e",
+        "maxInputTokens": "official:public:06fe66212db9900e",
+        "maxOutputTokens": "official:public:06fe66212db9900e"
+      },
+      "contextWindowTokens": 1048576,
+      "maxInputTokens": 1048576,
+      "maxOutputTokens": 131072
+    },
+    {
+      "endpointId": "dashscope-cn",
+      "modelId": "glm-5.3",
+      "thinking": true,
+      "provenance": {
+        "contextWindowTokens": "official:public:06fe66212db9900e",
+        "maxInputTokens": "official:public:06fe66212db9900e",
+        "maxOutputTokens": "official:public:06fe66212db9900e"
+      },
+      "contextWindowTokens": 1048576,
+      "maxInputTokens": 1048576,
+      "maxOutputTokens": 131072
+    },
+    {
+      "endpointId": "dashscope-cn",
+      "modelId": "kimi-k2.5",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:088d3def9d07a57b",
+        "maxInputTokens": "official:public:088d3def9d07a57b",
+        "maxOutputTokens": "official:public:088d3def9d07a57b"
+      },
+      "contextWindowTokens": 262144,
+      "maxInputTokens": 229376,
+      "maxOutputTokens": 16384
+    },
+    {
+      "endpointId": "dashscope-cn",
+      "modelId": "kimi-k2.6",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:918538197843348f",
+        "maxInputTokens": "official:public:918538197843348f",
+        "maxOutputTokens": "official:public:918538197843348f"
+      },
+      "contextWindowTokens": 262144,
+      "maxInputTokens": 229376,
+      "maxOutputTokens": 16384
+    },
+    {
+      "endpointId": "dashscope-cn",
+      "modelId": "kimi-k3",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:4b7addf1bfb073b7",
+        "maxInputTokens": "official:public:4b7addf1bfb073b7",
+        "maxOutputTokens": "official:public:4b7addf1bfb073b7"
+      },
+      "contextWindowTokens": 1048576,
+      "maxInputTokens": 1048576,
+      "maxOutputTokens": 1048576
+    },
+    {
+      "endpointId": "dashscope-cn",
+      "modelId": "kimi-k3",
+      "thinking": true,
+      "provenance": {
+        "contextWindowTokens": "official:public:4b7addf1bfb073b7",
+        "maxInputTokens": "official:public:4b7addf1bfb073b7",
+        "maxOutputTokens": "official:public:4b7addf1bfb073b7"
+      },
+      "contextWindowTokens": 1048576,
+      "maxInputTokens": 1048576,
+      "maxOutputTokens": 1048576
+    },
+    {
+      "endpointId": "dashscope-cn",
+      "modelId": "kimi-k3.1-pro",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:955f9b70517504f1",
+        "maxInputTokens": "official:public:955f9b70517504f1",
+        "maxOutputTokens": "official:public:955f9b70517504f1"
+      },
+      "contextWindowTokens": 1048576,
+      "maxInputTokens": 1048576,
+      "maxOutputTokens": 1048576
+    },
+    {
+      "endpointId": "dashscope-cn",
+      "modelId": "kimi-k3.1-pro",
+      "thinking": true,
+      "provenance": {
+        "contextWindowTokens": "official:public:955f9b70517504f1",
+        "maxInputTokens": "official:public:955f9b70517504f1",
+        "maxOutputTokens": "official:public:955f9b70517504f1"
+      },
+      "contextWindowTokens": 1048576,
+      "maxInputTokens": 1048576,
+      "maxOutputTokens": 1048576
+    },
+    {
+      "endpointId": "dashscope-cn",
+      "modelId": "kimi/kimi-k3.1-pro-highspeed",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:9cfb636e72c3f90f",
+        "maxInputTokens": "official:public:9cfb636e72c3f90f",
+        "maxOutputTokens": "official:public:9cfb636e72c3f90f"
+      },
+      "contextWindowTokens": 1048576,
+      "maxInputTokens": 1048576,
+      "maxOutputTokens": 1048576
+    },
+    {
+      "endpointId": "dashscope-cn",
+      "modelId": "kimi/kimi-k3.1-pro-highspeed",
+      "thinking": true,
+      "provenance": {
+        "contextWindowTokens": "official:public:9cfb636e72c3f90f",
+        "maxInputTokens": "official:public:9cfb636e72c3f90f",
+        "maxOutputTokens": "official:public:9cfb636e72c3f90f"
+      },
+      "contextWindowTokens": 1048576,
+      "maxInputTokens": 1048576,
+      "maxOutputTokens": 1048576
+    },
+    {
+      "endpointId": "dashscope-cn",
+      "modelId": "qwen3-coder-flash",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:2dba2ef6e813b9a9",
+        "maxInputTokens": "official:public:2dba2ef6e813b9a9",
+        "maxOutputTokens": "official:public:2dba2ef6e813b9a9"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 997952,
+      "maxOutputTokens": 65536
+    },
+    {
+      "endpointId": "dashscope-cn",
+      "modelId": "qwen3-coder-flash-2025-07-28",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:2dba2ef6e813b9a9",
+        "maxInputTokens": "official:public:2dba2ef6e813b9a9",
+        "maxOutputTokens": "official:public:2dba2ef6e813b9a9"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 997952,
+      "maxOutputTokens": 65536
+    },
+    {
+      "endpointId": "dashscope-cn",
+      "modelId": "qwen3.5-flash",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:ba68865b04cdde26",
+        "maxInputTokens": "official:public:ba68865b04cdde26",
+        "maxOutputTokens": "official:public:ba68865b04cdde26"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 991808,
+      "maxOutputTokens": 65536
+    },
+    {
+      "endpointId": "dashscope-cn",
+      "modelId": "qwen3.5-flash",
+      "thinking": true,
+      "provenance": {
+        "contextWindowTokens": "official:public:ba68865b04cdde26",
+        "maxInputTokens": "official:public:ba68865b04cdde26",
+        "maxOutputTokens": "official:public:ba68865b04cdde26"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 983616,
+      "maxOutputTokens": 65536
+    },
+    {
+      "endpointId": "dashscope-cn",
+      "modelId": "qwen3.5-flash-2026-02-23",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:ba68865b04cdde26",
+        "maxInputTokens": "official:public:ba68865b04cdde26",
+        "maxOutputTokens": "official:public:ba68865b04cdde26"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 991808,
+      "maxOutputTokens": 65536
+    },
+    {
+      "endpointId": "dashscope-cn",
+      "modelId": "qwen3.5-flash-2026-02-23",
+      "thinking": true,
+      "provenance": {
+        "contextWindowTokens": "official:public:ba68865b04cdde26",
+        "maxInputTokens": "official:public:ba68865b04cdde26",
+        "maxOutputTokens": "official:public:ba68865b04cdde26"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 983616,
+      "maxOutputTokens": 65536
+    },
+    {
+      "endpointId": "dashscope-cn",
+      "modelId": "qwen3.5-plus",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:f0adbf7a5cf25d3e",
+        "maxInputTokens": "official:public:f0adbf7a5cf25d3e",
+        "maxOutputTokens": "official:public:f0adbf7a5cf25d3e"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 991808,
+      "maxOutputTokens": 65536
+    },
+    {
+      "endpointId": "dashscope-cn",
+      "modelId": "qwen3.5-plus",
+      "thinking": true,
+      "provenance": {
+        "contextWindowTokens": "official:public:f0adbf7a5cf25d3e",
+        "maxInputTokens": "official:public:f0adbf7a5cf25d3e",
+        "maxOutputTokens": "official:public:f0adbf7a5cf25d3e"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 983616,
+      "maxOutputTokens": 65536
+    },
+    {
+      "endpointId": "dashscope-cn",
+      "modelId": "qwen3.5-plus-2026-02-15",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:f0adbf7a5cf25d3e",
+        "maxInputTokens": "official:public:f0adbf7a5cf25d3e",
+        "maxOutputTokens": "official:public:f0adbf7a5cf25d3e"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 991808,
+      "maxOutputTokens": 65536
+    },
+    {
+      "endpointId": "dashscope-cn",
+      "modelId": "qwen3.5-plus-2026-02-15",
+      "thinking": true,
+      "provenance": {
+        "contextWindowTokens": "official:public:f0adbf7a5cf25d3e",
+        "maxInputTokens": "official:public:f0adbf7a5cf25d3e",
+        "maxOutputTokens": "official:public:f0adbf7a5cf25d3e"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 983616,
+      "maxOutputTokens": 65536
+    },
+    {
+      "endpointId": "dashscope-cn",
+      "modelId": "qwen3.5-plus-2026-04-20",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:f0adbf7a5cf25d3e",
+        "maxInputTokens": "official:public:f0adbf7a5cf25d3e",
+        "maxOutputTokens": "official:public:f0adbf7a5cf25d3e"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 991808,
+      "maxOutputTokens": 65536
+    },
+    {
+      "endpointId": "dashscope-cn",
+      "modelId": "qwen3.5-plus-2026-04-20",
+      "thinking": true,
+      "provenance": {
+        "contextWindowTokens": "official:public:f0adbf7a5cf25d3e",
+        "maxInputTokens": "official:public:f0adbf7a5cf25d3e",
+        "maxOutputTokens": "official:public:f0adbf7a5cf25d3e"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 983616,
+      "maxOutputTokens": 65536
+    },
+    {
+      "endpointId": "dashscope-cn",
+      "modelId": "qwen3.6-flash",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:14738e642bc4995d",
+        "maxInputTokens": "official:public:14738e642bc4995d",
+        "maxOutputTokens": "official:public:14738e642bc4995d"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 991808,
+      "maxOutputTokens": 65536
+    },
+    {
+      "endpointId": "dashscope-cn",
+      "modelId": "qwen3.6-flash",
+      "thinking": true,
+      "provenance": {
+        "contextWindowTokens": "official:public:14738e642bc4995d",
+        "maxInputTokens": "official:public:14738e642bc4995d",
+        "maxOutputTokens": "official:public:14738e642bc4995d"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 983616,
+      "maxOutputTokens": 65536
+    },
+    {
+      "endpointId": "dashscope-cn",
+      "modelId": "qwen3.6-flash-2026-04-16",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:14738e642bc4995d",
+        "maxInputTokens": "official:public:14738e642bc4995d",
+        "maxOutputTokens": "official:public:14738e642bc4995d"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 991808,
+      "maxOutputTokens": 65536
+    },
+    {
+      "endpointId": "dashscope-cn",
+      "modelId": "qwen3.6-flash-2026-04-16",
+      "thinking": true,
+      "provenance": {
+        "contextWindowTokens": "official:public:14738e642bc4995d",
+        "maxInputTokens": "official:public:14738e642bc4995d",
+        "maxOutputTokens": "official:public:14738e642bc4995d"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 983616,
+      "maxOutputTokens": 65536
+    },
+    {
+      "endpointId": "dashscope-cn",
+      "modelId": "qwen3.6-plus",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:acb2397c2f788c1f",
+        "maxInputTokens": "official:public:acb2397c2f788c1f",
+        "maxOutputTokens": "official:public:acb2397c2f788c1f"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 991808,
+      "maxOutputTokens": 65536
+    },
+    {
+      "endpointId": "dashscope-cn",
+      "modelId": "qwen3.6-plus",
+      "thinking": true,
+      "provenance": {
+        "contextWindowTokens": "official:public:acb2397c2f788c1f",
+        "maxInputTokens": "official:public:acb2397c2f788c1f",
+        "maxOutputTokens": "official:public:acb2397c2f788c1f"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 983616,
+      "maxOutputTokens": 65536
+    },
+    {
+      "endpointId": "dashscope-cn",
+      "modelId": "qwen3.6-plus-2026-04-02",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:acb2397c2f788c1f",
+        "maxInputTokens": "official:public:acb2397c2f788c1f",
+        "maxOutputTokens": "official:public:acb2397c2f788c1f"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 991808,
+      "maxOutputTokens": 65536
+    },
+    {
+      "endpointId": "dashscope-cn",
+      "modelId": "qwen3.6-plus-2026-04-02",
+      "thinking": true,
+      "provenance": {
+        "contextWindowTokens": "official:public:acb2397c2f788c1f",
+        "maxInputTokens": "official:public:acb2397c2f788c1f",
+        "maxOutputTokens": "official:public:acb2397c2f788c1f"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 983616,
+      "maxOutputTokens": 65536
+    },
+    {
+      "endpointId": "dashscope-cn",
+      "modelId": "qwen3.7-flash",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:c7d1bb110f429411",
+        "maxInputTokens": "official:public:c7d1bb110f429411",
+        "maxOutputTokens": "official:public:c7d1bb110f429411"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 991808,
+      "maxOutputTokens": 131072
+    },
+    {
+      "endpointId": "dashscope-cn",
+      "modelId": "qwen3.7-flash",
+      "thinking": true,
+      "provenance": {
+        "contextWindowTokens": "official:public:c7d1bb110f429411",
+        "maxInputTokens": "official:public:c7d1bb110f429411",
+        "maxOutputTokens": "official:public:c7d1bb110f429411"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 983616,
+      "maxOutputTokens": 131072
+    },
+    {
+      "endpointId": "dashscope-cn",
+      "modelId": "qwen3.7-flash-2026-07-15",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:c7d1bb110f429411",
+        "maxInputTokens": "official:public:c7d1bb110f429411",
+        "maxOutputTokens": "official:public:c7d1bb110f429411"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 991808,
+      "maxOutputTokens": 131072
+    },
+    {
+      "endpointId": "dashscope-cn",
+      "modelId": "qwen3.7-flash-2026-07-15",
+      "thinking": true,
+      "provenance": {
+        "contextWindowTokens": "official:public:c7d1bb110f429411",
+        "maxInputTokens": "official:public:c7d1bb110f429411",
+        "maxOutputTokens": "official:public:c7d1bb110f429411"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 983616,
+      "maxOutputTokens": 131072
+    },
+    {
+      "endpointId": "dashscope-cn",
+      "modelId": "qwen3.7-max",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:e1e013241a139f85",
+        "maxInputTokens": "official:public:e1e013241a139f85",
+        "maxOutputTokens": "official:public:e1e013241a139f85"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 991808,
+      "maxOutputTokens": 131072
+    },
+    {
+      "endpointId": "dashscope-cn",
+      "modelId": "qwen3.7-max",
+      "thinking": true,
+      "provenance": {
+        "contextWindowTokens": "official:public:e1e013241a139f85",
+        "maxInputTokens": "official:public:e1e013241a139f85",
+        "maxOutputTokens": "official:public:e1e013241a139f85"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 983616,
+      "maxOutputTokens": 131072
+    },
+    {
+      "endpointId": "dashscope-cn",
+      "modelId": "qwen3.7-max-2026-05-20",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:e1e013241a139f85",
+        "maxInputTokens": "official:public:e1e013241a139f85",
+        "maxOutputTokens": "official:public:e1e013241a139f85"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 991808,
+      "maxOutputTokens": 131072
+    },
+    {
+      "endpointId": "dashscope-cn",
+      "modelId": "qwen3.7-max-2026-05-20",
+      "thinking": true,
+      "provenance": {
+        "contextWindowTokens": "official:public:e1e013241a139f85",
+        "maxInputTokens": "official:public:e1e013241a139f85",
+        "maxOutputTokens": "official:public:e1e013241a139f85"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 983616,
+      "maxOutputTokens": 131072
+    },
+    {
+      "endpointId": "dashscope-cn",
+      "modelId": "qwen3.7-max-2026-06-08",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:e1e013241a139f85",
+        "maxInputTokens": "official:public:e1e013241a139f85",
+        "maxOutputTokens": "official:public:e1e013241a139f85"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 991808,
+      "maxOutputTokens": 131072
+    },
+    {
+      "endpointId": "dashscope-cn",
+      "modelId": "qwen3.7-max-2026-06-08",
+      "thinking": true,
+      "provenance": {
+        "contextWindowTokens": "official:public:e1e013241a139f85",
+        "maxInputTokens": "official:public:e1e013241a139f85",
+        "maxOutputTokens": "official:public:e1e013241a139f85"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 983616,
+      "maxOutputTokens": 131072
+    },
+    {
+      "endpointId": "dashscope-cn",
+      "modelId": "qwen3.7-plus",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:b7ec99793e2e2729",
+        "maxInputTokens": "official:public:b7ec99793e2e2729",
+        "maxOutputTokens": "official:public:b7ec99793e2e2729"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 991808,
+      "maxOutputTokens": 131072
+    },
+    {
+      "endpointId": "dashscope-cn",
+      "modelId": "qwen3.7-plus",
+      "thinking": true,
+      "provenance": {
+        "contextWindowTokens": "official:public:b7ec99793e2e2729",
+        "maxInputTokens": "official:public:b7ec99793e2e2729",
+        "maxOutputTokens": "official:public:b7ec99793e2e2729"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 983616,
+      "maxOutputTokens": 131072
+    },
+    {
+      "endpointId": "dashscope-cn",
+      "modelId": "qwen3.7-plus-2026-05-26",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:b7ec99793e2e2729",
+        "maxInputTokens": "official:public:b7ec99793e2e2729",
+        "maxOutputTokens": "official:public:b7ec99793e2e2729"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 991808,
+      "maxOutputTokens": 131072
+    },
+    {
+      "endpointId": "dashscope-cn",
+      "modelId": "qwen3.7-plus-2026-05-26",
+      "thinking": true,
+      "provenance": {
+        "contextWindowTokens": "official:public:b7ec99793e2e2729",
+        "maxInputTokens": "official:public:b7ec99793e2e2729",
+        "maxOutputTokens": "official:public:b7ec99793e2e2729"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 983616,
+      "maxOutputTokens": 131072
+    },
+    {
+      "endpointId": "dashscope-cn",
+      "modelId": "qwen3.8-flash",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:4c5ff883ec5868f2",
+        "maxInputTokens": "official:public:4c5ff883ec5868f2",
+        "maxOutputTokens": "official:public:4c5ff883ec5868f2"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 991808,
+      "maxOutputTokens": 131072
+    },
+    {
+      "endpointId": "dashscope-cn",
+      "modelId": "qwen3.8-flash",
+      "thinking": true,
+      "provenance": {
+        "contextWindowTokens": "official:public:4c5ff883ec5868f2",
+        "maxInputTokens": "official:public:4c5ff883ec5868f2",
+        "maxOutputTokens": "official:public:4c5ff883ec5868f2"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 983616,
+      "maxOutputTokens": 131072
+    },
+    {
+      "endpointId": "dashscope-cn",
+      "modelId": "qwen3.8-max",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:25645d70cbd2239c",
+        "maxInputTokens": "official:public:25645d70cbd2239c",
+        "maxOutputTokens": "official:public:25645d70cbd2239c"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 991808,
+      "maxOutputTokens": 131072
+    },
+    {
+      "endpointId": "dashscope-cn",
+      "modelId": "qwen3.8-max",
+      "thinking": true,
+      "provenance": {
+        "contextWindowTokens": "official:public:25645d70cbd2239c",
+        "maxInputTokens": "official:public:25645d70cbd2239c",
+        "maxOutputTokens": "official:public:25645d70cbd2239c"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 983616,
+      "maxOutputTokens": 131072
+    },
+    {
+      "endpointId": "dashscope-cn",
+      "modelId": "qwen3.8-max-0902",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:25645d70cbd2239c",
+        "maxInputTokens": "official:public:25645d70cbd2239c",
+        "maxOutputTokens": "official:public:25645d70cbd2239c"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 991808,
+      "maxOutputTokens": 131072
+    },
+    {
+      "endpointId": "dashscope-cn",
+      "modelId": "qwen3.8-max-0902",
+      "thinking": true,
+      "provenance": {
+        "contextWindowTokens": "official:public:25645d70cbd2239c",
+        "maxInputTokens": "official:public:25645d70cbd2239c",
+        "maxOutputTokens": "official:public:25645d70cbd2239c"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 983616,
+      "maxOutputTokens": 131072
+    },
+    {
+      "endpointId": "dashscope-cn",
+      "modelId": "qwen4-35b-a3b",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:3752988ef4e00d90"
+      },
+      "contextWindowTokens": 1000000
+    },
+    {
+      "endpointId": "dashscope-cn",
+      "modelId": "qwen4-35b-a3b",
+      "thinking": true,
+      "provenance": {
+        "contextWindowTokens": "official:public:3752988ef4e00d90"
+      },
+      "contextWindowTokens": 1000000
+    },
+    {
+      "endpointId": "dashscope-cn",
+      "modelId": "qwen4-max",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:c70b0e04f31ee99e",
+        "maxInputTokens": "official:public:c70b0e04f31ee99e",
+        "maxOutputTokens": "official:public:c70b0e04f31ee99e"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 991808,
+      "maxOutputTokens": 131072
+    },
+    {
+      "endpointId": "dashscope-cn",
+      "modelId": "qwen4-max",
+      "thinking": true,
+      "provenance": {
+        "contextWindowTokens": "official:public:c70b0e04f31ee99e",
+        "maxInputTokens": "official:public:c70b0e04f31ee99e",
+        "maxOutputTokens": "official:public:c70b0e04f31ee99e"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 983616,
+      "maxOutputTokens": 262144
+    },
+    {
+      "endpointId": "dashscope-intl",
+      "modelId": "ZHIPU/GLM-5.2",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:83b3e6e3f77a3035",
+        "maxInputTokens": "official:public:83b3e6e3f77a3035",
+        "maxOutputTokens": "official:public:83b3e6e3f77a3035"
+      },
+      "contextWindowTokens": 1048576,
+      "maxInputTokens": 1048576,
+      "maxOutputTokens": 131072
+    },
+    {
+      "endpointId": "dashscope-intl",
+      "modelId": "ZHIPU/GLM-5.2",
+      "thinking": true,
+      "provenance": {
+        "contextWindowTokens": "official:public:83b3e6e3f77a3035",
+        "maxInputTokens": "official:public:83b3e6e3f77a3035",
+        "maxOutputTokens": "official:public:83b3e6e3f77a3035"
+      },
+      "contextWindowTokens": 1048576,
+      "maxInputTokens": 1048576,
+      "maxOutputTokens": 131072
+    },
+    {
+      "endpointId": "dashscope-intl",
+      "modelId": "ZHIPU/GLM-5.3",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:02c7e5af35204a7d",
+        "maxInputTokens": "official:public:02c7e5af35204a7d",
+        "maxOutputTokens": "official:public:02c7e5af35204a7d"
+      },
+      "contextWindowTokens": 1048576,
+      "maxInputTokens": 1048576,
+      "maxOutputTokens": 131072
+    },
+    {
+      "endpointId": "dashscope-intl",
+      "modelId": "ZHIPU/GLM-5.3",
+      "thinking": true,
+      "provenance": {
+        "contextWindowTokens": "official:public:02c7e5af35204a7d",
+        "maxInputTokens": "official:public:02c7e5af35204a7d",
+        "maxOutputTokens": "official:public:02c7e5af35204a7d"
+      },
+      "contextWindowTokens": 1048576,
+      "maxInputTokens": 1048576,
+      "maxOutputTokens": 131072
+    },
+    {
+      "endpointId": "dashscope-intl",
+      "modelId": "deepseek-v4-pro",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:694767b7e2493858",
+        "maxInputTokens": "official:public:694767b7e2493858",
+        "maxOutputTokens": "official:public:694767b7e2493858"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 1000000,
+      "maxOutputTokens": 393216
+    },
+    {
+      "endpointId": "dashscope-intl",
+      "modelId": "deepseek-v4-pro-0813",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:694767b7e2493858",
+        "maxInputTokens": "official:public:694767b7e2493858",
+        "maxOutputTokens": "official:public:694767b7e2493858"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 1000000,
+      "maxOutputTokens": 393216
+    },
+    {
+      "endpointId": "dashscope-intl",
+      "modelId": "deepseek-v4-pro-0813",
+      "thinking": true,
+      "provenance": {
+        "contextWindowTokens": "official:public:694767b7e2493858",
+        "maxInputTokens": "official:public:694767b7e2493858",
+        "maxOutputTokens": "official:public:694767b7e2493858"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 1000000,
+      "maxOutputTokens": 393216
+    },
+    {
+      "endpointId": "dashscope-intl",
+      "modelId": "deepseek-v4.1-flash",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:1152876e8a527c8c",
+        "maxInputTokens": "official:public:1152876e8a527c8c",
+        "maxOutputTokens": "official:public:1152876e8a527c8c"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 1000000,
+      "maxOutputTokens": 393216
+    },
+    {
+      "endpointId": "dashscope-intl",
+      "modelId": "deepseek-v4.1-flash",
+      "thinking": true,
+      "provenance": {
+        "contextWindowTokens": "official:public:1152876e8a527c8c",
+        "maxInputTokens": "official:public:1152876e8a527c8c",
+        "maxOutputTokens": "official:public:1152876e8a527c8c"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 1000000,
+      "maxOutputTokens": 393216
+    },
+    {
+      "endpointId": "dashscope-intl",
+      "modelId": "deepseek-v4.1-flash-1017",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:1152876e8a527c8c",
+        "maxInputTokens": "official:public:1152876e8a527c8c",
+        "maxOutputTokens": "official:public:1152876e8a527c8c"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 1000000,
+      "maxOutputTokens": 393216
+    },
+    {
+      "endpointId": "dashscope-intl",
+      "modelId": "deepseek-v4.1-flash-1017",
+      "thinking": true,
+      "provenance": {
+        "contextWindowTokens": "official:public:1152876e8a527c8c",
+        "maxInputTokens": "official:public:1152876e8a527c8c",
+        "maxOutputTokens": "official:public:1152876e8a527c8c"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 1000000,
+      "maxOutputTokens": 393216
+    },
+    {
+      "endpointId": "dashscope-intl",
+      "modelId": "glm-5.1",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:265d7431b52eef17",
+        "maxInputTokens": "official:public:265d7431b52eef17",
+        "maxOutputTokens": "official:public:265d7431b52eef17"
+      },
+      "contextWindowTokens": 202745,
+      "maxInputTokens": 202745,
+      "maxOutputTokens": 131072
+    },
+    {
+      "endpointId": "dashscope-intl",
+      "modelId": "glm-5.1",
+      "thinking": true,
+      "provenance": {
+        "contextWindowTokens": "official:public:265d7431b52eef17",
+        "maxInputTokens": "official:public:265d7431b52eef17",
+        "maxOutputTokens": "official:public:265d7431b52eef17"
+      },
+      "contextWindowTokens": 202745,
+      "maxInputTokens": 169984,
+      "maxOutputTokens": 131072
+    },
+    {
+      "endpointId": "dashscope-intl",
+      "modelId": "glm-5.2",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:ec1ac0251a816847",
+        "maxInputTokens": "official:public:ec1ac0251a816847",
+        "maxOutputTokens": "official:public:ec1ac0251a816847"
+      },
+      "contextWindowTokens": 1048576,
+      "maxInputTokens": 1048576,
+      "maxOutputTokens": 131072
+    },
+    {
+      "endpointId": "dashscope-intl",
+      "modelId": "glm-5.2",
+      "thinking": true,
+      "provenance": {
+        "contextWindowTokens": "official:public:ec1ac0251a816847",
+        "maxInputTokens": "official:public:ec1ac0251a816847",
+        "maxOutputTokens": "official:public:ec1ac0251a816847"
+      },
+      "contextWindowTokens": 1048576,
+      "maxInputTokens": 1048576,
+      "maxOutputTokens": 131072
+    },
+    {
+      "endpointId": "dashscope-intl",
+      "modelId": "glm-5.3",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:06fe66212db9900e",
+        "maxInputTokens": "official:public:06fe66212db9900e",
+        "maxOutputTokens": "official:public:06fe66212db9900e"
+      },
+      "contextWindowTokens": 1048576,
+      "maxInputTokens": 1048576,
+      "maxOutputTokens": 131072
+    },
+    {
+      "endpointId": "dashscope-intl",
+      "modelId": "glm-5.3",
+      "thinking": true,
+      "provenance": {
+        "contextWindowTokens": "official:public:06fe66212db9900e",
+        "maxInputTokens": "official:public:06fe66212db9900e",
+        "maxOutputTokens": "official:public:06fe66212db9900e"
+      },
+      "contextWindowTokens": 1048576,
+      "maxInputTokens": 1048576,
+      "maxOutputTokens": 131072
+    },
+    {
+      "endpointId": "dashscope-intl",
+      "modelId": "kimi-k3",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:4b7addf1bfb073b7",
+        "maxInputTokens": "official:public:4b7addf1bfb073b7",
+        "maxOutputTokens": "official:public:4b7addf1bfb073b7"
+      },
+      "contextWindowTokens": 1048576,
+      "maxInputTokens": 1048576,
+      "maxOutputTokens": 1048576
+    },
+    {
+      "endpointId": "dashscope-intl",
+      "modelId": "kimi-k3",
+      "thinking": true,
+      "provenance": {
+        "contextWindowTokens": "official:public:4b7addf1bfb073b7",
+        "maxInputTokens": "official:public:4b7addf1bfb073b7",
+        "maxOutputTokens": "official:public:4b7addf1bfb073b7"
+      },
+      "contextWindowTokens": 1048576,
+      "maxInputTokens": 1048576,
+      "maxOutputTokens": 1048576
+    },
+    {
+      "endpointId": "dashscope-intl",
+      "modelId": "kimi-k3.1-pro",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:955f9b70517504f1",
+        "maxInputTokens": "official:public:955f9b70517504f1",
+        "maxOutputTokens": "official:public:955f9b70517504f1"
+      },
+      "contextWindowTokens": 1048576,
+      "maxInputTokens": 1048576,
+      "maxOutputTokens": 1048576
+    },
+    {
+      "endpointId": "dashscope-intl",
+      "modelId": "kimi-k3.1-pro",
+      "thinking": true,
+      "provenance": {
+        "contextWindowTokens": "official:public:955f9b70517504f1",
+        "maxInputTokens": "official:public:955f9b70517504f1",
+        "maxOutputTokens": "official:public:955f9b70517504f1"
+      },
+      "contextWindowTokens": 1048576,
+      "maxInputTokens": 1048576,
+      "maxOutputTokens": 1048576
+    },
+    {
+      "endpointId": "dashscope-intl",
+      "modelId": "qwen3-coder-flash",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:2dba2ef6e813b9a9",
+        "maxInputTokens": "official:public:2dba2ef6e813b9a9",
+        "maxOutputTokens": "official:public:2dba2ef6e813b9a9"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 997952,
+      "maxOutputTokens": 65536
+    },
+    {
+      "endpointId": "dashscope-intl",
+      "modelId": "qwen3-coder-flash-2025-07-28",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:2dba2ef6e813b9a9",
+        "maxInputTokens": "official:public:2dba2ef6e813b9a9",
+        "maxOutputTokens": "official:public:2dba2ef6e813b9a9"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 997952,
+      "maxOutputTokens": 65536
+    },
+    {
+      "endpointId": "dashscope-intl",
+      "modelId": "qwen3.5-flash",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:ba68865b04cdde26",
+        "maxInputTokens": "official:public:ba68865b04cdde26",
+        "maxOutputTokens": "official:public:ba68865b04cdde26"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 991808,
+      "maxOutputTokens": 65536
+    },
+    {
+      "endpointId": "dashscope-intl",
+      "modelId": "qwen3.5-flash",
+      "thinking": true,
+      "provenance": {
+        "contextWindowTokens": "official:public:ba68865b04cdde26",
+        "maxInputTokens": "official:public:ba68865b04cdde26",
+        "maxOutputTokens": "official:public:ba68865b04cdde26"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 983616,
+      "maxOutputTokens": 65536
+    },
+    {
+      "endpointId": "dashscope-intl",
+      "modelId": "qwen3.5-flash-2026-02-23",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:ba68865b04cdde26",
+        "maxInputTokens": "official:public:ba68865b04cdde26",
+        "maxOutputTokens": "official:public:ba68865b04cdde26"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 991808,
+      "maxOutputTokens": 65536
+    },
+    {
+      "endpointId": "dashscope-intl",
+      "modelId": "qwen3.5-flash-2026-02-23",
+      "thinking": true,
+      "provenance": {
+        "contextWindowTokens": "official:public:ba68865b04cdde26",
+        "maxInputTokens": "official:public:ba68865b04cdde26",
+        "maxOutputTokens": "official:public:ba68865b04cdde26"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 983616,
+      "maxOutputTokens": 65536
+    },
+    {
+      "endpointId": "dashscope-intl",
+      "modelId": "qwen3.5-plus",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:f0adbf7a5cf25d3e",
+        "maxInputTokens": "official:public:f0adbf7a5cf25d3e",
+        "maxOutputTokens": "official:public:f0adbf7a5cf25d3e"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 991808,
+      "maxOutputTokens": 65536
+    },
+    {
+      "endpointId": "dashscope-intl",
+      "modelId": "qwen3.5-plus",
+      "thinking": true,
+      "provenance": {
+        "contextWindowTokens": "official:public:f0adbf7a5cf25d3e",
+        "maxInputTokens": "official:public:f0adbf7a5cf25d3e",
+        "maxOutputTokens": "official:public:f0adbf7a5cf25d3e"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 983616,
+      "maxOutputTokens": 65536
+    },
+    {
+      "endpointId": "dashscope-intl",
+      "modelId": "qwen3.5-plus-2026-02-15",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:f0adbf7a5cf25d3e",
+        "maxInputTokens": "official:public:f0adbf7a5cf25d3e",
+        "maxOutputTokens": "official:public:f0adbf7a5cf25d3e"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 991808,
+      "maxOutputTokens": 65536
+    },
+    {
+      "endpointId": "dashscope-intl",
+      "modelId": "qwen3.5-plus-2026-02-15",
+      "thinking": true,
+      "provenance": {
+        "contextWindowTokens": "official:public:f0adbf7a5cf25d3e",
+        "maxInputTokens": "official:public:f0adbf7a5cf25d3e",
+        "maxOutputTokens": "official:public:f0adbf7a5cf25d3e"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 983616,
+      "maxOutputTokens": 65536
+    },
+    {
+      "endpointId": "dashscope-intl",
+      "modelId": "qwen3.5-plus-2026-04-20",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:f0adbf7a5cf25d3e",
+        "maxInputTokens": "official:public:f0adbf7a5cf25d3e",
+        "maxOutputTokens": "official:public:f0adbf7a5cf25d3e"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 991808,
+      "maxOutputTokens": 65536
+    },
+    {
+      "endpointId": "dashscope-intl",
+      "modelId": "qwen3.5-plus-2026-04-20",
+      "thinking": true,
+      "provenance": {
+        "contextWindowTokens": "official:public:f0adbf7a5cf25d3e",
+        "maxInputTokens": "official:public:f0adbf7a5cf25d3e",
+        "maxOutputTokens": "official:public:f0adbf7a5cf25d3e"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 983616,
+      "maxOutputTokens": 65536
+    },
+    {
+      "endpointId": "dashscope-intl",
+      "modelId": "qwen3.6-flash",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:14738e642bc4995d",
+        "maxInputTokens": "official:public:14738e642bc4995d",
+        "maxOutputTokens": "official:public:14738e642bc4995d"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 991808,
+      "maxOutputTokens": 65536
+    },
+    {
+      "endpointId": "dashscope-intl",
+      "modelId": "qwen3.6-flash",
+      "thinking": true,
+      "provenance": {
+        "contextWindowTokens": "official:public:14738e642bc4995d",
+        "maxInputTokens": "official:public:14738e642bc4995d",
+        "maxOutputTokens": "official:public:14738e642bc4995d"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 983616,
+      "maxOutputTokens": 65536
+    },
+    {
+      "endpointId": "dashscope-intl",
+      "modelId": "qwen3.6-flash-2026-04-16",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:14738e642bc4995d",
+        "maxInputTokens": "official:public:14738e642bc4995d",
+        "maxOutputTokens": "official:public:14738e642bc4995d"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 991808,
+      "maxOutputTokens": 65536
+    },
+    {
+      "endpointId": "dashscope-intl",
+      "modelId": "qwen3.6-flash-2026-04-16",
+      "thinking": true,
+      "provenance": {
+        "contextWindowTokens": "official:public:14738e642bc4995d",
+        "maxInputTokens": "official:public:14738e642bc4995d",
+        "maxOutputTokens": "official:public:14738e642bc4995d"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 983616,
+      "maxOutputTokens": 65536
+    },
+    {
+      "endpointId": "dashscope-intl",
+      "modelId": "qwen3.6-plus",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:acb2397c2f788c1f",
+        "maxInputTokens": "official:public:acb2397c2f788c1f",
+        "maxOutputTokens": "official:public:acb2397c2f788c1f"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 991808,
+      "maxOutputTokens": 65536
+    },
+    {
+      "endpointId": "dashscope-intl",
+      "modelId": "qwen3.6-plus",
+      "thinking": true,
+      "provenance": {
+        "contextWindowTokens": "official:public:acb2397c2f788c1f",
+        "maxInputTokens": "official:public:acb2397c2f788c1f",
+        "maxOutputTokens": "official:public:acb2397c2f788c1f"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 983616,
+      "maxOutputTokens": 65536
+    },
+    {
+      "endpointId": "dashscope-intl",
+      "modelId": "qwen3.6-plus-2026-04-02",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:acb2397c2f788c1f",
+        "maxInputTokens": "official:public:acb2397c2f788c1f",
+        "maxOutputTokens": "official:public:acb2397c2f788c1f"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 991808,
+      "maxOutputTokens": 65536
+    },
+    {
+      "endpointId": "dashscope-intl",
+      "modelId": "qwen3.6-plus-2026-04-02",
+      "thinking": true,
+      "provenance": {
+        "contextWindowTokens": "official:public:acb2397c2f788c1f",
+        "maxInputTokens": "official:public:acb2397c2f788c1f",
+        "maxOutputTokens": "official:public:acb2397c2f788c1f"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 983616,
+      "maxOutputTokens": 65536
+    },
+    {
+      "endpointId": "dashscope-intl",
+      "modelId": "qwen3.7-flash",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:c7d1bb110f429411",
+        "maxInputTokens": "official:public:c7d1bb110f429411",
+        "maxOutputTokens": "official:public:c7d1bb110f429411"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 991808,
+      "maxOutputTokens": 131072
+    },
+    {
+      "endpointId": "dashscope-intl",
+      "modelId": "qwen3.7-flash",
+      "thinking": true,
+      "provenance": {
+        "contextWindowTokens": "official:public:c7d1bb110f429411",
+        "maxInputTokens": "official:public:c7d1bb110f429411",
+        "maxOutputTokens": "official:public:c7d1bb110f429411"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 983616,
+      "maxOutputTokens": 131072
+    },
+    {
+      "endpointId": "dashscope-intl",
+      "modelId": "qwen3.7-flash-2026-07-15",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:c7d1bb110f429411",
+        "maxInputTokens": "official:public:c7d1bb110f429411",
+        "maxOutputTokens": "official:public:c7d1bb110f429411"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 991808,
+      "maxOutputTokens": 131072
+    },
+    {
+      "endpointId": "dashscope-intl",
+      "modelId": "qwen3.7-flash-2026-07-15",
+      "thinking": true,
+      "provenance": {
+        "contextWindowTokens": "official:public:c7d1bb110f429411",
+        "maxInputTokens": "official:public:c7d1bb110f429411",
+        "maxOutputTokens": "official:public:c7d1bb110f429411"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 983616,
+      "maxOutputTokens": 131072
+    },
+    {
+      "endpointId": "dashscope-intl",
+      "modelId": "qwen3.7-max",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:e1e013241a139f85",
+        "maxInputTokens": "official:public:e1e013241a139f85",
+        "maxOutputTokens": "official:public:e1e013241a139f85"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 991808,
+      "maxOutputTokens": 131072
+    },
+    {
+      "endpointId": "dashscope-intl",
+      "modelId": "qwen3.7-max",
+      "thinking": true,
+      "provenance": {
+        "contextWindowTokens": "official:public:e1e013241a139f85",
+        "maxInputTokens": "official:public:e1e013241a139f85",
+        "maxOutputTokens": "official:public:e1e013241a139f85"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 983616,
+      "maxOutputTokens": 131072
+    },
+    {
+      "endpointId": "dashscope-intl",
+      "modelId": "qwen3.7-max-2026-05-17",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:e1e013241a139f85",
+        "maxInputTokens": "official:public:e1e013241a139f85",
+        "maxOutputTokens": "official:public:e1e013241a139f85"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 991808,
+      "maxOutputTokens": 131072
+    },
+    {
+      "endpointId": "dashscope-intl",
+      "modelId": "qwen3.7-max-2026-05-17",
+      "thinking": true,
+      "provenance": {
+        "contextWindowTokens": "official:public:e1e013241a139f85",
+        "maxInputTokens": "official:public:e1e013241a139f85",
+        "maxOutputTokens": "official:public:e1e013241a139f85"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 983616,
+      "maxOutputTokens": 131072
+    },
+    {
+      "endpointId": "dashscope-intl",
+      "modelId": "qwen3.7-max-2026-05-20",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:e1e013241a139f85",
+        "maxInputTokens": "official:public:e1e013241a139f85",
+        "maxOutputTokens": "official:public:e1e013241a139f85"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 991808,
+      "maxOutputTokens": 131072
+    },
+    {
+      "endpointId": "dashscope-intl",
+      "modelId": "qwen3.7-max-2026-05-20",
+      "thinking": true,
+      "provenance": {
+        "contextWindowTokens": "official:public:e1e013241a139f85",
+        "maxInputTokens": "official:public:e1e013241a139f85",
+        "maxOutputTokens": "official:public:e1e013241a139f85"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 983616,
+      "maxOutputTokens": 131072
+    },
+    {
+      "endpointId": "dashscope-intl",
+      "modelId": "qwen3.7-max-2026-06-08",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:e1e013241a139f85",
+        "maxInputTokens": "official:public:e1e013241a139f85",
+        "maxOutputTokens": "official:public:e1e013241a139f85"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 991808,
+      "maxOutputTokens": 131072
+    },
+    {
+      "endpointId": "dashscope-intl",
+      "modelId": "qwen3.7-max-2026-06-08",
+      "thinking": true,
+      "provenance": {
+        "contextWindowTokens": "official:public:e1e013241a139f85",
+        "maxInputTokens": "official:public:e1e013241a139f85",
+        "maxOutputTokens": "official:public:e1e013241a139f85"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 983616,
+      "maxOutputTokens": 131072
+    },
+    {
+      "endpointId": "dashscope-intl",
+      "modelId": "qwen3.7-max-preview",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:e1e013241a139f85",
+        "maxInputTokens": "official:public:e1e013241a139f85",
+        "maxOutputTokens": "official:public:e1e013241a139f85"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 991808,
+      "maxOutputTokens": 131072
+    },
+    {
+      "endpointId": "dashscope-intl",
+      "modelId": "qwen3.7-max-preview",
+      "thinking": true,
+      "provenance": {
+        "contextWindowTokens": "official:public:e1e013241a139f85",
+        "maxInputTokens": "official:public:e1e013241a139f85",
+        "maxOutputTokens": "official:public:e1e013241a139f85"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 983616,
+      "maxOutputTokens": 131072
+    },
+    {
+      "endpointId": "dashscope-intl",
+      "modelId": "qwen3.7-plus",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:b7ec99793e2e2729",
+        "maxInputTokens": "official:public:b7ec99793e2e2729",
+        "maxOutputTokens": "official:public:b7ec99793e2e2729"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 991808,
+      "maxOutputTokens": 131072
+    },
+    {
+      "endpointId": "dashscope-intl",
+      "modelId": "qwen3.7-plus",
+      "thinking": true,
+      "provenance": {
+        "contextWindowTokens": "official:public:b7ec99793e2e2729",
+        "maxInputTokens": "official:public:b7ec99793e2e2729",
+        "maxOutputTokens": "official:public:b7ec99793e2e2729"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 983616,
+      "maxOutputTokens": 131072
+    },
+    {
+      "endpointId": "dashscope-intl",
+      "modelId": "qwen3.7-plus-2026-05-26",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:b7ec99793e2e2729",
+        "maxInputTokens": "official:public:b7ec99793e2e2729",
+        "maxOutputTokens": "official:public:b7ec99793e2e2729"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 991808,
+      "maxOutputTokens": 131072
+    },
+    {
+      "endpointId": "dashscope-intl",
+      "modelId": "qwen3.7-plus-2026-05-26",
+      "thinking": true,
+      "provenance": {
+        "contextWindowTokens": "official:public:b7ec99793e2e2729",
+        "maxInputTokens": "official:public:b7ec99793e2e2729",
+        "maxOutputTokens": "official:public:b7ec99793e2e2729"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 983616,
+      "maxOutputTokens": 131072
+    },
+    {
+      "endpointId": "dashscope-intl",
+      "modelId": "qwen3.8-flash",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:4c5ff883ec5868f2",
+        "maxInputTokens": "official:public:4c5ff883ec5868f2",
+        "maxOutputTokens": "official:public:4c5ff883ec5868f2"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 991808,
+      "maxOutputTokens": 131072
+    },
+    {
+      "endpointId": "dashscope-intl",
+      "modelId": "qwen3.8-flash",
+      "thinking": true,
+      "provenance": {
+        "contextWindowTokens": "official:public:4c5ff883ec5868f2",
+        "maxInputTokens": "official:public:4c5ff883ec5868f2",
+        "maxOutputTokens": "official:public:4c5ff883ec5868f2"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 983616,
+      "maxOutputTokens": 131072
+    },
+    {
+      "endpointId": "dashscope-intl",
+      "modelId": "qwen3.8-max",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:25645d70cbd2239c",
+        "maxInputTokens": "official:public:25645d70cbd2239c",
+        "maxOutputTokens": "official:public:25645d70cbd2239c"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 991808,
+      "maxOutputTokens": 131072
+    },
+    {
+      "endpointId": "dashscope-intl",
+      "modelId": "qwen3.8-max",
+      "thinking": true,
+      "provenance": {
+        "contextWindowTokens": "official:public:25645d70cbd2239c",
+        "maxInputTokens": "official:public:25645d70cbd2239c",
+        "maxOutputTokens": "official:public:25645d70cbd2239c"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 983616,
+      "maxOutputTokens": 131072
+    },
+    {
+      "endpointId": "dashscope-intl",
+      "modelId": "qwen3.8-max-0902",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:25645d70cbd2239c",
+        "maxInputTokens": "official:public:25645d70cbd2239c",
+        "maxOutputTokens": "official:public:25645d70cbd2239c"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 991808,
+      "maxOutputTokens": 131072
+    },
+    {
+      "endpointId": "dashscope-intl",
+      "modelId": "qwen3.8-max-0902",
+      "thinking": true,
+      "provenance": {
+        "contextWindowTokens": "official:public:25645d70cbd2239c",
+        "maxInputTokens": "official:public:25645d70cbd2239c",
+        "maxOutputTokens": "official:public:25645d70cbd2239c"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 983616,
+      "maxOutputTokens": 131072
+    },
+    {
+      "endpointId": "dashscope-intl",
+      "modelId": "qwen4-35b-a3b",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:3752988ef4e00d90"
+      },
+      "contextWindowTokens": 1000000
+    },
+    {
+      "endpointId": "dashscope-intl",
+      "modelId": "qwen4-35b-a3b",
+      "thinking": true,
+      "provenance": {
+        "contextWindowTokens": "official:public:3752988ef4e00d90"
+      },
+      "contextWindowTokens": 1000000
+    },
+    {
+      "endpointId": "dashscope-intl",
+      "modelId": "qwen4-max",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:c70b0e04f31ee99e",
+        "maxInputTokens": "official:public:c70b0e04f31ee99e",
+        "maxOutputTokens": "official:public:c70b0e04f31ee99e"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 991808,
+      "maxOutputTokens": 131072
+    },
+    {
+      "endpointId": "dashscope-intl",
+      "modelId": "qwen4-max",
+      "thinking": true,
+      "provenance": {
+        "contextWindowTokens": "official:public:c70b0e04f31ee99e",
+        "maxInputTokens": "official:public:c70b0e04f31ee99e",
+        "maxOutputTokens": "official:public:c70b0e04f31ee99e"
+      },
+      "contextWindowTokens": 1000000,
+      "maxInputTokens": 983616,
+      "maxOutputTokens": 262144
+    },
+    {
+      "endpointId": "openai",
+      "modelId": "gpt-4.1",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:baa0f3aa720c9ab9",
+        "maxOutputTokens": "official:public:baa0f3aa720c9ab9"
+      },
+      "contextWindowTokens": 1047576,
+      "maxOutputTokens": 32768
+    },
+    {
+      "endpointId": "openai",
+      "modelId": "gpt-4.1-2025-04-14",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:baa0f3aa720c9ab9",
+        "maxOutputTokens": "official:public:baa0f3aa720c9ab9"
+      },
+      "contextWindowTokens": 1047576,
+      "maxOutputTokens": 32768
+    },
+    {
+      "endpointId": "openai",
+      "modelId": "gpt-4.1-mini",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:c04810187c24bc24",
+        "maxOutputTokens": "official:public:c04810187c24bc24"
+      },
+      "contextWindowTokens": 1047576,
+      "maxOutputTokens": 32768
+    },
+    {
+      "endpointId": "openai",
+      "modelId": "gpt-4.1-mini-2025-04-14",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:c04810187c24bc24",
+        "maxOutputTokens": "official:public:c04810187c24bc24"
+      },
+      "contextWindowTokens": 1047576,
+      "maxOutputTokens": 32768
+    },
+    {
+      "endpointId": "openai",
+      "modelId": "gpt-4o",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:c98d07da49edad49",
+        "maxOutputTokens": "official:public:c98d07da49edad49"
+      },
+      "contextWindowTokens": 128000,
+      "maxOutputTokens": 16384
+    },
+    {
+      "endpointId": "openai",
+      "modelId": "gpt-4o-2024-08-06",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:c98d07da49edad49",
+        "maxOutputTokens": "official:public:c98d07da49edad49"
+      },
+      "contextWindowTokens": 128000,
+      "maxOutputTokens": 16384
+    },
+    {
+      "endpointId": "openai",
+      "modelId": "gpt-4o-mini",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:2077c6c1e3fc9a0d",
+        "maxOutputTokens": "official:public:2077c6c1e3fc9a0d"
+      },
+      "contextWindowTokens": 128000,
+      "maxOutputTokens": 16384
+    },
+    {
+      "endpointId": "openai",
+      "modelId": "gpt-4o-mini-2024-07-18",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:2077c6c1e3fc9a0d",
+        "maxOutputTokens": "official:public:2077c6c1e3fc9a0d"
+      },
+      "contextWindowTokens": 128000,
+      "maxOutputTokens": 16384
+    },
+    {
+      "endpointId": "openai",
+      "modelId": "gpt-5",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:cea2ae28c4e96eca",
+        "maxInputTokens": "official:public:cea2ae28c4e96eca",
+        "maxOutputTokens": "official:public:cea2ae28c4e96eca"
+      },
+      "contextWindowTokens": 400000,
+      "maxInputTokens": 272000,
+      "maxOutputTokens": 128000
+    },
+    {
+      "endpointId": "openai",
+      "modelId": "gpt-5-2025-08-07",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:cea2ae28c4e96eca",
+        "maxInputTokens": "official:public:cea2ae28c4e96eca",
+        "maxOutputTokens": "official:public:cea2ae28c4e96eca"
+      },
+      "contextWindowTokens": 400000,
+      "maxInputTokens": 272000,
+      "maxOutputTokens": 128000
+    },
+    {
+      "endpointId": "openai",
+      "modelId": "gpt-5-mini",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:39231d4b441d7cc0",
+        "maxInputTokens": "official:public:39231d4b441d7cc0",
+        "maxOutputTokens": "official:public:39231d4b441d7cc0"
+      },
+      "contextWindowTokens": 400000,
+      "maxInputTokens": 272000,
+      "maxOutputTokens": 128000
+    },
+    {
+      "endpointId": "openai",
+      "modelId": "gpt-5-mini-2025-08-07",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:39231d4b441d7cc0",
+        "maxInputTokens": "official:public:39231d4b441d7cc0",
+        "maxOutputTokens": "official:public:39231d4b441d7cc0"
+      },
+      "contextWindowTokens": 400000,
+      "maxInputTokens": 272000,
+      "maxOutputTokens": 128000
+    },
+    {
+      "endpointId": "openai",
+      "modelId": "gpt-5-nano",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:b517bb0722deb01b",
+        "maxInputTokens": "official:public:b517bb0722deb01b",
+        "maxOutputTokens": "official:public:b517bb0722deb01b"
+      },
+      "contextWindowTokens": 400000,
+      "maxInputTokens": 272000,
+      "maxOutputTokens": 128000
+    },
+    {
+      "endpointId": "openai",
+      "modelId": "gpt-5-nano-2025-08-07",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:b517bb0722deb01b",
+        "maxInputTokens": "official:public:b517bb0722deb01b",
+        "maxOutputTokens": "official:public:b517bb0722deb01b"
+      },
+      "contextWindowTokens": 400000,
+      "maxInputTokens": 272000,
+      "maxOutputTokens": 128000
+    },
+    {
+      "endpointId": "openai",
+      "modelId": "gpt-5-pro",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:b1ffeff26ce077fd",
+        "maxOutputTokens": "official:public:b1ffeff26ce077fd"
+      },
+      "contextWindowTokens": 400000,
+      "maxOutputTokens": 272000
+    },
+    {
+      "endpointId": "openai",
+      "modelId": "gpt-5-pro-2025-10-06",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:b1ffeff26ce077fd",
+        "maxOutputTokens": "official:public:b1ffeff26ce077fd"
+      },
+      "contextWindowTokens": 400000,
+      "maxOutputTokens": 272000
+    },
+    {
+      "endpointId": "openai",
+      "modelId": "gpt-5.1",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:775c5a80fa61e5a5",
+        "maxOutputTokens": "official:public:775c5a80fa61e5a5"
+      },
+      "contextWindowTokens": 400000,
+      "maxOutputTokens": 128000
+    },
+    {
+      "endpointId": "openai",
+      "modelId": "gpt-5.1-2025-11-13",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:775c5a80fa61e5a5",
+        "maxOutputTokens": "official:public:775c5a80fa61e5a5"
+      },
+      "contextWindowTokens": 400000,
+      "maxOutputTokens": 128000
+    },
+    {
+      "endpointId": "openai",
+      "modelId": "gpt-5.2",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:f07c463ebc1108f8",
+        "maxOutputTokens": "official:public:f07c463ebc1108f8"
+      },
+      "contextWindowTokens": 400000,
+      "maxOutputTokens": 128000
+    },
+    {
+      "endpointId": "openai",
+      "modelId": "gpt-5.2-2025-12-11",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:f07c463ebc1108f8",
+        "maxOutputTokens": "official:public:f07c463ebc1108f8"
+      },
+      "contextWindowTokens": 400000,
+      "maxOutputTokens": 128000
+    },
+    {
+      "endpointId": "openai",
+      "modelId": "gpt-5.2-pro",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:3ec60ee70452ff5e",
+        "maxOutputTokens": "official:public:3ec60ee70452ff5e"
+      },
+      "contextWindowTokens": 400000,
+      "maxOutputTokens": 128000
+    },
+    {
+      "endpointId": "openai",
+      "modelId": "gpt-5.2-pro-2025-12-11",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:3ec60ee70452ff5e",
+        "maxOutputTokens": "official:public:3ec60ee70452ff5e"
+      },
+      "contextWindowTokens": 400000,
+      "maxOutputTokens": 128000
+    },
+    {
+      "endpointId": "openai",
+      "modelId": "gpt-5.3-codex",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:18a6039b6e261715",
+        "maxInputTokens": "official:public:18a6039b6e261715",
+        "maxOutputTokens": "official:public:18a6039b6e261715"
+      },
+      "contextWindowTokens": 400000,
+      "maxInputTokens": 272000,
+      "maxOutputTokens": 128000
+    },
+    {
+      "endpointId": "openai",
+      "modelId": "gpt-5.4",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:e9b36be0b1f4b1c3",
+        "maxOutputTokens": "official:public:e9b36be0b1f4b1c3"
+      },
+      "contextWindowTokens": 1050000,
+      "maxOutputTokens": 128000
+    },
+    {
+      "endpointId": "openai",
+      "modelId": "gpt-5.4-2026-03-05",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:e9b36be0b1f4b1c3",
+        "maxOutputTokens": "official:public:e9b36be0b1f4b1c3"
+      },
+      "contextWindowTokens": 1050000,
+      "maxOutputTokens": 128000
+    },
+    {
+      "endpointId": "openai",
+      "modelId": "gpt-5.4-mini",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:f0573705cc885a9d",
+        "maxInputTokens": "official:public:f0573705cc885a9d",
+        "maxOutputTokens": "official:public:f0573705cc885a9d"
+      },
+      "contextWindowTokens": 400000,
+      "maxInputTokens": 272000,
+      "maxOutputTokens": 128000
+    },
+    {
+      "endpointId": "openai",
+      "modelId": "gpt-5.4-mini-2026-03-17",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:f0573705cc885a9d",
+        "maxInputTokens": "official:public:f0573705cc885a9d",
+        "maxOutputTokens": "official:public:f0573705cc885a9d"
+      },
+      "contextWindowTokens": 400000,
+      "maxInputTokens": 272000,
+      "maxOutputTokens": 128000
+    },
+    {
+      "endpointId": "openai",
+      "modelId": "gpt-5.4-nano",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:ca1b92347ef42147",
+        "maxInputTokens": "official:public:ca1b92347ef42147",
+        "maxOutputTokens": "official:public:ca1b92347ef42147"
+      },
+      "contextWindowTokens": 400000,
+      "maxInputTokens": 272000,
+      "maxOutputTokens": 128000
+    },
+    {
+      "endpointId": "openai",
+      "modelId": "gpt-5.4-nano-2026-03-17",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:ca1b92347ef42147",
+        "maxInputTokens": "official:public:ca1b92347ef42147",
+        "maxOutputTokens": "official:public:ca1b92347ef42147"
+      },
+      "contextWindowTokens": 400000,
+      "maxInputTokens": 272000,
+      "maxOutputTokens": 128000
+    },
+    {
+      "endpointId": "openai",
+      "modelId": "gpt-5.4-pro",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:c9dff72fc4859be8",
+        "maxOutputTokens": "official:public:c9dff72fc4859be8"
+      },
+      "contextWindowTokens": 1050000,
+      "maxOutputTokens": 128000
+    },
+    {
+      "endpointId": "openai",
+      "modelId": "gpt-5.4-pro-2026-03-05",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:c9dff72fc4859be8",
+        "maxOutputTokens": "official:public:c9dff72fc4859be8"
+      },
+      "contextWindowTokens": 1050000,
+      "maxOutputTokens": 128000
+    },
+    {
+      "endpointId": "openai",
+      "modelId": "gpt-5.5",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:5c508a781addc036",
+        "maxOutputTokens": "official:public:5c508a781addc036"
+      },
+      "contextWindowTokens": 1050000,
+      "maxOutputTokens": 128000
+    },
+    {
+      "endpointId": "openai",
+      "modelId": "gpt-5.5-2026-04-23",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:5c508a781addc036",
+        "maxOutputTokens": "official:public:5c508a781addc036"
+      },
+      "contextWindowTokens": 1050000,
+      "maxOutputTokens": 128000
+    },
+    {
+      "endpointId": "openai",
+      "modelId": "gpt-5.5-pro",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:12fe3cbacb51cbdd",
+        "maxOutputTokens": "official:public:12fe3cbacb51cbdd"
+      },
+      "contextWindowTokens": 1050000,
+      "maxOutputTokens": 128000
+    },
+    {
+      "endpointId": "openai",
+      "modelId": "gpt-5.5-pro-2026-04-23",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:12fe3cbacb51cbdd",
+        "maxOutputTokens": "official:public:12fe3cbacb51cbdd"
+      },
+      "contextWindowTokens": 1050000,
+      "maxOutputTokens": 128000
+    },
+    {
+      "endpointId": "openai",
+      "modelId": "gpt-5.6-luna",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:8e4c2cc03c86804b",
+        "maxInputTokens": "official:public:8e4c2cc03c86804b",
+        "maxOutputTokens": "official:public:8e4c2cc03c86804b"
+      },
+      "contextWindowTokens": 1050000,
+      "maxInputTokens": 922000,
+      "maxOutputTokens": 128000
+    },
+    {
+      "endpointId": "openai",
+      "modelId": "gpt-5.6-sol",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:811be9b4d82372f7",
+        "maxInputTokens": "official:public:811be9b4d82372f7",
+        "maxOutputTokens": "official:public:811be9b4d82372f7"
+      },
+      "contextWindowTokens": 1050000,
+      "maxInputTokens": 922000,
+      "maxOutputTokens": 128000
+    },
+    {
+      "endpointId": "openai",
+      "modelId": "gpt-5.6-terra",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:67ec2f88f9cd8118",
+        "maxInputTokens": "official:public:67ec2f88f9cd8118",
+        "maxOutputTokens": "official:public:67ec2f88f9cd8118"
+      },
+      "contextWindowTokens": 1050000,
+      "maxInputTokens": 922000,
+      "maxOutputTokens": 128000
+    },
+    {
+      "endpointId": "openai",
+      "modelId": "gpt-6-astra",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:31d55873985379d2",
+        "maxInputTokens": "official:public:31d55873985379d2",
+        "maxOutputTokens": "official:public:31d55873985379d2"
+      },
+      "contextWindowTokens": 1050000,
+      "maxInputTokens": 922000,
+      "maxOutputTokens": 128000
+    },
+    {
+      "endpointId": "openai",
+      "modelId": "gpt-6-luna",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:b8ae32391b54f60c",
+        "maxInputTokens": "official:public:b8ae32391b54f60c",
+        "maxOutputTokens": "official:public:b8ae32391b54f60c"
+      },
+      "contextWindowTokens": 1050000,
+      "maxInputTokens": 922000,
+      "maxOutputTokens": 128000
+    },
+    {
+      "endpointId": "openai",
+      "modelId": "gpt-6.1-sol",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:02dff9ef937bbc97",
+        "maxInputTokens": "official:public:02dff9ef937bbc97",
+        "maxOutputTokens": "official:public:02dff9ef937bbc97"
+      },
+      "contextWindowTokens": 1050000,
+      "maxInputTokens": 922000,
+      "maxOutputTokens": 128000
+    },
+    {
+      "endpointId": "openai",
+      "modelId": "gpt-6.1-terra",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:a45d279e6b3cd785",
+        "maxInputTokens": "official:public:a45d279e6b3cd785",
+        "maxOutputTokens": "official:public:a45d279e6b3cd785"
+      },
+      "contextWindowTokens": 1050000,
+      "maxInputTokens": 922000,
+      "maxOutputTokens": 128000
+    },
+    {
+      "endpointId": "openai",
+      "modelId": "gpt-6.2-astra",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:f0f582c96eabcf9a",
+        "maxInputTokens": "official:public:f0f582c96eabcf9a",
+        "maxOutputTokens": "official:public:f0f582c96eabcf9a"
+      },
+      "contextWindowTokens": 1050000,
+      "maxInputTokens": 922000,
+      "maxOutputTokens": 128000
+    },
+    {
+      "endpointId": "openai",
+      "modelId": "gpt-6.2-sol",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:c23c02dfce646220",
+        "maxInputTokens": "official:public:c23c02dfce646220",
+        "maxOutputTokens": "official:public:c23c02dfce646220"
+      },
+      "contextWindowTokens": 1050000,
+      "maxInputTokens": 922000,
+      "maxOutputTokens": 128000
+    },
+    {
+      "endpointId": "openai",
+      "modelId": "o3",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:f2b10b35cc27286c",
+        "maxOutputTokens": "official:public:f2b10b35cc27286c"
+      },
+      "contextWindowTokens": 200000,
+      "maxOutputTokens": 100000
+    },
+    {
+      "endpointId": "openai",
+      "modelId": "o3-2025-04-16",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:f2b10b35cc27286c",
+        "maxOutputTokens": "official:public:f2b10b35cc27286c"
+      },
+      "contextWindowTokens": 200000,
+      "maxOutputTokens": 100000
+    },
+    {
+      "endpointId": "openai",
+      "modelId": "o3-pro",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:3b41ae9e053c8033",
+        "maxOutputTokens": "official:public:3b41ae9e053c8033"
+      },
+      "contextWindowTokens": 200000,
+      "maxOutputTokens": 100000
+    },
+    {
+      "endpointId": "openai",
+      "modelId": "o3-pro-2025-06-10",
+      "thinking": false,
+      "provenance": {
+        "contextWindowTokens": "official:public:3b41ae9e053c8033",
+        "maxOutputTokens": "official:public:3b41ae9e053c8033"
+      },
+      "contextWindowTokens": 200000,
+      "maxOutputTokens": 100000
+    }
+  ]
+}

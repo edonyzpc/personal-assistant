@@ -2,6 +2,7 @@ import { describe, expect, it, jest } from "@jest/globals";
 import { AIMessageChunk } from "@langchain/core/messages";
 import { RunnableLambda } from "@langchain/core/runnables";
 import { ChatService } from "../src/ai-services/chat-service";
+import { AIUtils } from "../src/ai-services/ai-utils";
 import type { AiServiceHost } from "../src/ai-services/AiServiceHost";
 import { PaAgentRuntime, type PaAgentRuntimeOptions } from "../src/ai-services/pa-agent-runtime";
 import {
@@ -11,7 +12,7 @@ import {
     type PaAgentCommandInvocation,
 } from "../src/ai-services/pa-agent-command";
 import type { CreateImageHostBinding, CreateImageToolInput, GhostHostBinding } from "../src/ai-services/chat-tool-types";
-import type { PaAgentMessage } from "../src/ai-services/chat-types";
+import type { ChatMessage, PaAgentMessage } from "../src/ai-services/chat-types";
 import { ChatHistoryManager } from "../src/chat/chat-history-manager";
 import { MemoryChatHistoryStore } from "../src/chat/chat-history-store";
 import { GhostHostAdmissionError } from "../src/ghost-publishing/types";
@@ -80,7 +81,7 @@ async function runGhostRuntimeTrace(submit: GhostHostBinding["submit"], calls: A
     const model = { bindTools: jest.fn(() => boundModel) };
     const runtime = new PaAgentRuntime(
         host as never,
-        { createChatModel: async () => model } as never,
+        createRuntimeAiUtils(host, model),
         { skillContextProvider: null, ...options.runtimeOptions },
     );
     const invocation: PaAgentCommandInvocation = {
@@ -147,7 +148,7 @@ async function runImageRuntimeTrace(submit: CreateImageHostBinding["submit"], ca
         bindings.push(schemas.map(schema => schema.function.name));
         return boundModel;
     }) };
-    const runtime = new PaAgentRuntime(host as never, { createChatModel: async () => model } as never,
+    const runtime = new PaAgentRuntime(host as never, createRuntimeAiUtils(host, model),
         { skillContextProvider: null, ...(options.reserveFinalAnswer
             ? { maxWallClockMs: 30_000, finalizationReserveMs: 10_000 } : {}) });
     try {
@@ -472,7 +473,7 @@ describe("PA Agent answer-stream system prompt (#5)", () => {
                 return boundModel;
             }),
         };
-        const runtime = new PaAgentRuntime(host as never, { createChatModel: async () => model } as never,
+        const runtime = new PaAgentRuntime(host as never, createRuntimeAiUtils(host, model),
             { skillContextProvider: null });
         try {
             await runtime.streamTurn({ prompt: "load recent notes", userText: "load recent notes", memoryMode: "skip-memory" });
@@ -485,6 +486,389 @@ describe("PA Agent answer-stream system prompt (#5)", () => {
         expect(disclosures[0]).not.toContain("list_recent_notes");
         expect(disclosures.slice(1, -1).some(names => names.includes("list_recent_notes"))).toBe(true);
         expect(disclosures.at(-1)).not.toContain("list_recent_notes");
+    });
+
+    it("publishes bound main-answer usage while preserving Pro and Flash output policy", async () => {
+        const run = async (
+            modelName: "deepseek-v4-pro" | "deepseek-v4.1-flash",
+            windowOverride?: {
+                routeKey: string;
+                contextWindowTokens: number;
+                windowSource: "manual" | "verified";
+                autoContextWindowTokens?: number;
+                maxInputTokens?: number;
+            },
+        ) => {
+            const host = createPromptHost();
+            host.settings.chatModelName = modelName;
+            const contextWindow = windowOverride ?? (modelName === "deepseek-v4-pro"
+                ? {
+                    routeKey: `dashscope:${modelName}`,
+                    contextWindowTokens: 1_000_000,
+                    windowSource: "verified" as const,
+                }
+                : {
+                    routeKey: `dashscope:${modelName}`,
+                    contextWindowTokens: 200_000,
+                    windowSource: "manual" as const,
+                    autoContextWindowTokens: 1_000_000,
+                    maxInputTokens: 1_000_000,
+                });
+            const getChatContextWindow = jest.fn((thinking?: boolean) => ({ ...contextWindow, thinking }));
+            type TestChatModelOptions = { onProviderRequestStart?: () => void; maxTokens?: number };
+            const createChatModelOptions: Array<TestChatModelOptions> = [];
+            const createChatModel = jest.fn(async (_temperature: number, options: TestChatModelOptions) => {
+                createChatModelOptions.push(options);
+                const boundModel = RunnableLambda.from(async function* () {
+                    options.onProviderRequestStart?.();
+                    yield new AIMessageChunk({ content: "Answer." });
+                    yield new AIMessageChunk({
+                        content: "",
+                        response_metadata: {
+                            finish_reason: "stop",
+                            token_usage: { prompt_tokens: 12, total_tokens: 15 },
+                        },
+                    });
+                });
+                return { bindTools: jest.fn(() => boundModel) };
+            });
+            const events: Array<import("../src/ai-services/pa-agent-runtime").PaAgentContextUsageEvent> = [];
+            const aiUtils = createRuntimeAiUtils(host, createChatModel);
+            Object.assign(aiUtils, { getChatContextWindow });
+            const runtime = new PaAgentRuntime(host as never, aiUtils, { skillContextProvider: null });
+            try {
+                await runtime.streamTurn({
+                    prompt: "Answer with the current evidence.",
+                    userText: "Answer with the current evidence.",
+                    memoryMode: "skip-memory",
+                    conversationId: "context-usage-conversation",
+                    onContextUsage: event => events.push(event),
+                });
+            } finally {
+                runtime.dispose();
+            }
+            return { events, createChatModelOptions, getChatContextWindow };
+        };
+
+        const pro = await run("deepseek-v4-pro");
+        expect(pro.events).toHaveLength(2);
+        expect(pro.events[0]).toMatchObject({
+            type: "request_start",
+            conversationId: "context-usage-conversation",
+            routeKey: "dashscope:deepseek-v4-pro",
+            route: {
+                provider: "qwen",
+                model: "deepseek-v4-pro",
+                baseURL: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+            },
+            contextWindow: { contextWindowTokens: 1_000_000, windowSource: "verified" },
+        });
+        expect(pro.events[0].type).toBe("request_start");
+        if (pro.events[0].type !== "request_start") throw new Error("Expected a request_start event");
+        expect(pro.events[0].estimatedPromptTokens).toBeGreaterThan(0);
+        expect(pro.events[1]).toMatchObject({
+            type: "request_success",
+            attemptId: pro.events[0].attemptId,
+            inputTokens: 12,
+            measured: true,
+        });
+        expect(pro.createChatModelOptions[0].maxTokens).toBe(393_216);
+        expect(pro.getChatContextWindow).toHaveBeenCalledWith(false);
+
+        const flash = await run("deepseek-v4.1-flash");
+        expect(flash.events).toHaveLength(2);
+        expect(flash.events[0]).toMatchObject({
+            type: "request_start",
+            routeKey: "dashscope:deepseek-v4.1-flash",
+            contextWindow: { contextWindowTokens: 200_000, windowSource: "manual" },
+        });
+        expect(flash.events[1]).toMatchObject({ type: "request_success", inputTokens: 12, measured: true });
+        expect("maxTokens" in flash.createChatModelOptions[0]).toBe(false);
+
+        const tiny = await run("deepseek-v4.1-flash", {
+            routeKey: "dashscope:deepseek-v4.1-flash:tiny",
+            contextWindowTokens: 600,
+            windowSource: "manual",
+            autoContextWindowTokens: 1_000_000,
+            maxInputTokens: 1_000_000,
+        });
+        expect(tiny.events).toHaveLength(2);
+        expect(tiny.events[1]).toMatchObject({ type: "request_success", inputTokens: 12, measured: true });
+    });
+
+    it("commits main-answer usage only at completion across a stream-to-invoke retry", async () => {
+        const host = createPromptHost();
+        host.settings.chatModelName = "deepseek-v4.1-flash";
+        const getChatContextWindow = jest.fn(() => ({
+            routeKey: "dashscope:deepseek-v4.1-flash",
+            contextWindowTokens: 200_000,
+            windowSource: "manual" as const,
+            autoContextWindowTokens: 1_000_000,
+            maxInputTokens: 1_000_000,
+        }));
+        const events: Array<import("../src/ai-services/pa-agent-runtime").PaAgentContextUsageEvent> = [];
+        let modelCalls = 0;
+        const createChatModel = jest.fn(async (_temperature: number, options: { onProviderRequestStart?: () => void }) => {
+            modelCalls += 1;
+            const response = new AIMessageChunk({
+                content: "Answer.",
+                usage_metadata: { input_tokens: 5, output_tokens: 2, total_tokens: 7 },
+                response_metadata: { finish_reason: "stop" },
+            });
+            const boundModel = RunnableLambda.from(async function* () {
+                options.onProviderRequestStart?.();
+                if (modelCalls === 1) {
+                    yield new AIMessageChunk({
+                        content: "",
+                        usage_metadata: { input_tokens: 3, output_tokens: 0, total_tokens: 3 },
+                    });
+                    throw new Error("stream failed before completion");
+                }
+                yield response;
+            });
+            return { bindTools: jest.fn(() => boundModel) };
+        });
+        const aiUtils = createRuntimeAiUtils(host, createChatModel);
+        Object.assign(aiUtils, { getChatContextWindow });
+        const runtime = new PaAgentRuntime(host as never, aiUtils, { skillContextProvider: null });
+        try {
+            await runtime.streamTurn({
+                prompt: "Answer after the transport retry.",
+                userText: "Answer after the transport retry.",
+                memoryMode: "skip-memory",
+                conversationId: "context-usage-retry-conversation",
+                onContextUsage: event => events.push(event),
+            });
+        } finally {
+            runtime.dispose();
+        }
+        expect(modelCalls).toBe(2);
+        const summarizeUsageEvent = (
+            event: import("../src/ai-services/pa-agent-runtime").PaAgentContextUsageEvent,
+        ): [string, number, "failed" | "cancelled" | undefined, number | undefined] => [
+            event.type,
+            event.attemptId.endsWith(":1") ? 1 : 2,
+            event.type === "request_end" ? event.status : undefined,
+            event.type === "request_success" ? event.inputTokens : undefined,
+        ];
+        expect(events.map(summarizeUsageEvent)).toEqual([
+            ["request_start", 1, undefined, undefined],
+            ["request_end", 1, "failed", undefined],
+            ["request_start", 2, undefined, undefined],
+            ["request_success", 2, undefined, 5],
+        ]);
+        expect(events[3]).toMatchObject({ measured: true });
+    });
+
+    it("projects and reports each later main request with the latest saved connection window", async () => {
+        const host = createPromptHost();
+        let savedWindow: {
+            contextWindowTokens: number;
+            windowSource: "default" | "verified";
+            maxInputTokens?: number;
+            maxOutputTokens?: number;
+        } = { contextWindowTokens: 200_000, windowSource: "default" };
+        host.app.vault.getMarkdownFiles = () => {
+            savedWindow = {
+                contextWindowTokens: 64_000,
+                windowSource: "verified",
+                maxInputTokens: 60_000,
+                maxOutputTokens: 30_000,
+            };
+            return [];
+        };
+        const removableHistoryMarker = "earlier-removable-material";
+        const chatHistory: ChatMessage[] = [
+            { role: "user", content: Array.from({ length: 60 }, (_, index) =>
+                `${removableHistoryMarker} ${index}: ${"public detail ".repeat(8)}`).join("\n") },
+            { role: "assistant", content: "Earlier removable response." },
+            { role: "user", content: "Latest correction remains exact." },
+            { role: "assistant", content: "Acknowledged." },
+        ];
+        const currentInput = `Review the admitted material.\n${"Current retained input. ".repeat(6_200)}`;
+        const events: Array<import("../src/ai-services/pa-agent-runtime").PaAgentContextUsageEvent> = [];
+        const providerInputs: string[] = [];
+        const debugLogs: Array<Record<string, unknown>> = [];
+        const summaryRequests: unknown[] = [];
+        let mainModelCalls = 0;
+        const createChatModel = jest.fn(async (
+            _temperature: number,
+            options: { onProviderRequestStart?: () => void },
+        ) => {
+            const bound = RunnableLambda.from(async function* (input: unknown) {
+                providerInputs.push(String(input));
+                mainModelCalls += 1;
+                options.onProviderRequestStart?.();
+                if (mainModelCalls === 1) {
+                    yield new AIMessageChunk({
+                        content: "",
+                        tool_call_chunks: [{
+                            id: "b200-live-window-call",
+                            index: 0,
+                            name: "list_recent_notes",
+                            args: JSON.stringify({ order: "modified", limit: 5 }),
+                        }],
+                    });
+                    yield new AIMessageChunk({
+                        content: "",
+                        response_metadata: { finish_reason: "tool_calls" },
+                    });
+                } else {
+                    yield new AIMessageChunk({ content: "Answer with the compacted context." });
+                    yield new AIMessageChunk({
+                        content: "",
+                        usage_metadata: { input_tokens: 36_000, output_tokens: 10, total_tokens: 36_010 },
+                        response_metadata: { finish_reason: "stop" },
+                    });
+                }
+            });
+            return {
+                bindTools: jest.fn(() => bound),
+                invoke: async (request: unknown) => {
+                    summaryRequests.push(request);
+                    options.onProviderRequestStart?.();
+                    return new AIMessageChunk({
+                        content: JSON.stringify({
+                            goals: [],
+                            constraints: [],
+                            decisions: [],
+                            completed: [],
+                            open_questions: [],
+                            facts: [{
+                                text: "Earlier removable material was summarized.",
+                                sourceMessages: [1],
+                            }],
+                        }),
+                        response_metadata: { finish_reason: "stop" },
+                    });
+                },
+            };
+        });
+        const aiUtils = createRuntimeAiUtils(host, createChatModel);
+        Object.assign(aiUtils, {
+            getChatContextWindow: jest.fn(() => ({
+                routeKey: "saved:b200-context-model",
+                ...savedWindow,
+            })),
+        });
+        host.settings.debug = true;
+        host.log = (_message, fields) => {
+            debugLogs.push(fields as Record<string, unknown>);
+        };
+        const runtime = new PaAgentRuntime(host as never, aiUtils, { skillContextProvider: null });
+        try {
+            await runtime.streamTurn({
+                prompt: currentInput,
+                userText: currentInput,
+                memoryMode: "skip-memory",
+                conversationId: "b200-live-window-conversation",
+                chatHistory,
+                onContextUsage: event => events.push(event),
+            });
+        } finally {
+            runtime.dispose();
+        }
+
+        expect(providerInputs).toHaveLength(2);
+        expect(summaryRequests.length).toBeGreaterThan(0);
+        expect(summaryRequests.some(request => JSON.stringify(request).includes(removableHistoryMarker))).toBe(true);
+        const pressure = debugLogs.filter(fields => fields.phase === "context_capacity_pressure");
+        expect(pressure).toHaveLength(1);
+        expect(pressure[0]).toMatchObject({
+            maxInputTokens: 33_488,
+            basis: "verified_metadata",
+        });
+        expect(pressure[0].estimatedPromptTokens).toBeGreaterThan(33_488);
+        const secondWire = providerInputs[1];
+        expect(secondWire).not.toContain(removableHistoryMarker);
+        expect(secondWire).toContain("Earlier removable material was summarized.");
+        const starts = events.filter(event => event.type === "request_start");
+        const successes = events.filter(event => event.type === "request_success");
+        expect(starts).toHaveLength(2);
+        expect(successes).toHaveLength(2);
+        expect(starts[0]).toMatchObject({
+            routeKey: "saved:b200-context-model",
+            contextWindow: { contextWindowTokens: 200_000, windowSource: "default" },
+        });
+        expect(starts[1]).toMatchObject({
+            routeKey: "saved:b200-context-model",
+            contextWindow: { contextWindowTokens: 64_000, windowSource: "verified" },
+            estimatedPromptTokens: pressure[0].estimatedPromptTokens,
+        });
+        expect(successes.map(event => event.contextWindow)).toEqual(starts.map(event => event.contextWindow));
+        expect(successes[1]).toMatchObject({
+            routeKey: "saved:b200-context-model",
+            contextWindow: { contextWindowTokens: 64_000, windowSource: "verified" },
+            inputTokens: 36_000,
+            measured: true,
+        });
+    });
+
+    it("rolls back an in-flight Chat read when abort lands between model chunk reads", async () => {
+        const host = createPromptHost();
+        const controller = new AbortController();
+        const events: Array<import("../src/ai-services/pa-agent-runtime").PaAgentContextUsageEvent> = [];
+        let releaseFirstChunk!: () => void;
+        const firstChunkGate = new Promise<void>(resolve => { releaseFirstChunk = resolve; });
+        let signalStreamStarted!: () => void;
+        const streamStarted = new Promise<void>(resolve => { signalStreamStarted = resolve; });
+        let signalFirstChunkDelivered!: () => void;
+        const firstChunkDelivered = new Promise<void>(resolve => { signalFirstChunkDelivered = resolve; });
+        let onProviderRequestStarted: (() => void) | undefined;
+        const providerStream = async function* (_input: unknown, options?: { signal?: AbortSignal }) {
+            onProviderRequestStarted?.();
+            signalStreamStarted();
+            await firstChunkGate;
+            yield new AIMessageChunk({ content: "Partial answer." });
+            await new Promise<void>(resolve => {
+                options?.signal?.addEventListener("abort", () => resolve(), { once: true });
+            });
+            yield new AIMessageChunk({ content: "", response_metadata: { finish_reason: "stop" } });
+        };
+        const boundModel = RunnableLambda.from(providerStream);
+        const model = {
+            bindTools: jest.fn(() => boundModel),
+        };
+        const createChatModel = jest.fn(async (_temperature: number, options: { onProviderRequestStart?: () => void }) => {
+            onProviderRequestStarted = options.onProviderRequestStart;
+            return model;
+        });
+        const runtime = new PaAgentRuntime(
+            host as never,
+            createRuntimeAiUtils(host, createChatModel),
+            { skillContextProvider: null },
+        );
+        const run = runtime.streamTurn({
+            prompt: "Answer before cancellation",
+            userText: "Answer before cancellation",
+            memoryMode: "skip-memory",
+            signal: controller.signal,
+            onContextUsage: event => events.push(event),
+            onLifecycleEvent: event => {
+                if (event.type === "message_update" && event.update.kind === "text_delta") {
+                    signalFirstChunkDelivered();
+                }
+            },
+        });
+        await streamStarted;
+        // Force the loop's post-chunk cooperative checkpoint onto its timer path.
+        await new Promise(resolve => setTimeout(resolve, 10));
+        try {
+            releaseFirstChunk();
+            await firstChunkDelivered;
+            controller.abort();
+            await expect(run).rejects.toThrow();
+        } finally {
+            runtime.dispose();
+        }
+        expect(events).toHaveLength(2);
+        expect(events[0]).toMatchObject({ type: "request_start" });
+        if (events[1].type !== "request_end") throw new Error("Expected the pending request to end");
+        expect(events[1]).toMatchObject({
+            status: "cancelled",
+            attemptId: events[0].attemptId,
+        });
+        expect(events.some(event => event.type === "request_success")).toBe(false);
     });
 
     it("selects domain owner explanations from structured history facts, not source prose", async () => {
@@ -569,6 +953,11 @@ describe("PA Agent answer-stream system prompt (#5)", () => {
         // Encoding is admitted only under real request pressure; one large
         // repetitive history forces the canonical compaction path cheaply.
         const repeated = "重复段落，用于触发无损编码。".repeat(7600);
+        jest.spyOn(AIUtils.prototype, "getChatContextWindow").mockReturnValue({
+            routeKey: "prompt-history-encoding:small-window",
+            contextWindowTokens: 4_000,
+            windowSource: "manual",
+        });
         const history: import("../src/ai-services/chat-types").ChatMessage[] = [
             { role: "user", content: repeated },
             { role: "assistant", content: "先前的回答" },
@@ -745,7 +1134,7 @@ describe("PA Agent answer-stream system prompt (#5)", () => {
         };
         const runtime = new PaAgentRuntime(
             host as never,
-            { createChatModel: async () => model } as never,
+            createRuntimeAiUtils(host, model),
             { skillContextProvider: null },
         );
         const invocation: PaAgentCommandInvocation = {
@@ -1270,7 +1659,7 @@ describe("PA Agent answer-stream system prompt (#5)", () => {
         };
         const runtime = new PaAgentRuntime(
             host as never,
-            { createChatModel: async () => model } as never,
+            createRuntimeAiUtils(host, model),
             { skillContextProvider: null },
         );
         const invocation: PaAgentCommandInvocation = {
@@ -1343,7 +1732,7 @@ describe("PA Agent answer-stream system prompt (#5)", () => {
         };
         const runtime = new PaAgentRuntime(
             host as never,
-            { createChatModel: async () => model } as never,
+            createRuntimeAiUtils(host, model),
             { skillContextProvider: null },
         );
         try {
@@ -1385,19 +1774,20 @@ describe("PA Agent answer-stream system prompt (#5)", () => {
                 yield { content: "The image command is available but no effect is required." };
             },
         };
+        const aiUtils = createRuntimeAiUtils(host, model);
+        Object.assign(aiUtils, {
+            getNativeToolCallingCapability: () => ({
+                supported: true,
+                status: "supported",
+                provider: "qwen",
+                model: "qwen3.6-plus",
+                baseURL: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+                reason: "Provider/model/baseURL is validated for native tool calling.",
+            }),
+        });
         const runtime = new PaAgentRuntime(
             host as never,
-            {
-                createChatModel: async () => model,
-                getNativeToolCallingCapability: () => ({
-                    supported: true,
-                    status: "supported",
-                    provider: "qwen",
-                    model: "qwen3.6-plus",
-                    baseURL: "https://dashscope.aliyuncs.com/compatible-mode/v1",
-                    reason: "Provider/model/baseURL is validated for native tool calling.",
-                }),
-            } as never,
+            aiUtils,
             { nativeToolPlanningInternalGate: false, skillContextProvider: null },
         );
         try {
@@ -1431,7 +1821,7 @@ describe("PA Agent answer-stream system prompt (#5)", () => {
         });
         const runtime = new PaAgentRuntime(
             host as never,
-            { createChatModel } as never,
+            createRuntimeAiUtils(host, createChatModel),
             { skillContextProvider: null },
         );
         try {
@@ -1476,7 +1866,7 @@ describe("PA Agent answer-stream system prompt (#5)", () => {
         };
         const runtime = new PaAgentRuntime(
             host as never,
-            { createChatModel: async () => model } as never,
+            createRuntimeAiUtils(host, model),
             { skillContextProvider: null },
         );
         const ghostInvocation: PaAgentCommandInvocation = {
@@ -1531,7 +1921,7 @@ describe("PA Agent answer-stream system prompt (#5)", () => {
         };
         const runtime = new PaAgentRuntime(
             host as never,
-            { createChatModel: async () => model } as never,
+            createRuntimeAiUtils(host, model),
             { skillContextProvider: null },
         );
         const registry = (runtime as unknown as { toolRegistry: CapabilityRegistry }).toolRegistry;
@@ -1617,7 +2007,7 @@ describe("PA Agent answer-stream system prompt (#5)", () => {
         };
         const runtime = new PaAgentRuntime(
             host as never,
-            { createChatModel: async () => model } as never,
+            createRuntimeAiUtils(host, model),
             { skillContextProvider: null },
         );
         const controller = new AbortController();
@@ -1819,4 +2209,15 @@ function createPromptHost(): AiServiceHost {
         getAPIToken: async () => "b149-synthetic-token", log: () => undefined,
         isOperationsAgentEnabled: false, getMemoryExtractionPromptContext: () => undefined,
     } as unknown as AiServiceHost;
+}
+
+function createRuntimeAiUtils(host: AiServiceHost, modelOrFactory: unknown): AIUtils {
+    const aiUtils = new AIUtils(host);
+    const createChatModel = typeof modelOrFactory === "function"
+        ? modelOrFactory as (...args: Parameters<AIUtils["createChatModel"]>) => unknown | PromiseLike<unknown>
+        : () => modelOrFactory;
+    Object.assign(aiUtils, {
+        createChatModel: async (...args: Parameters<AIUtils["createChatModel"]>) => await createChatModel(...args),
+    });
+    return aiUtils;
 }

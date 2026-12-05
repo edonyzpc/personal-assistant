@@ -108,6 +108,7 @@ export function installChatPluginIntegration(plugin: any): void {
                 onStatusChanged: (listener) => plugin.onMemoryStatusChanged(listener),
             }),
             onSettingsChanged: (listener) => plugin.onSettingsChanged(listener),
+            onChatContextWindowChanged: (listener) => plugin.onChatContextWindowChanged(listener),
             scheduleMemoryExtractionAfterChatTurn: (conversationId, turnCount) =>
                 plugin.scheduleMemoryExtractionAfterChatTurn(conversationId, turnCount),
             openMemorySettings: (claimId) => plugin.openMemorySettings(claimId),

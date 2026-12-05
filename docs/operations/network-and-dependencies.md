@@ -1,6 +1,6 @@
 # Network, dependencies and legal disclosures / 网络、依赖与法律说明
 
-Updated: 2026-10-31
+Updated: 2026-12-05
 
 [English README](../../README.md) · [中文 README](../../README-CN.md)
 
@@ -41,6 +41,8 @@ OpenAI Chat and text assistance use Responses with explicit `store:false`; PA as
 | Share Card remote images | You open Share Card for content containing remote image references | GET requests to the referenced image URLs; the plugin does not add the note body or AI credentials to these requests | The image hosts referenced by the content, including supported image references within SVG | Resource preparation starts when the Share Card opens | User action and the content's image references |
 | Pagelet discovery | You run discovery or enable its automatic preparation | Permitted anchor/source note text and optional web queries | Configured AI provider; configured supported web search | Automatic preparation may run in background | Pagelet settings and Data Boundary exclusions |
 | Ghost preparation/update | You explicitly use `@blog2ghost` | Selected article and required media to Ghost; title, article text and, when choosing tags, existing Ghost tag names to the configured AI provider | Configured Ghost site and AI provider | No | Explicit workflow, desktop-local key, first publication in Ghost, and exact-candidate update confirmation |
+
+On saving a new DashScope connection or changing its chat model, PA can look up missing model specifications at the configured official regional service. The request sends the model ID and authenticates with the connection's key. Successful specifications are stored on the current device for this vault. Chat reads the local catalog and stored specifications. Community catalog downloads are part of release maintenance. [Model window specification](../product/specs/pa-chat-model-context-window-product-spec.md)
 
 See [image chat and storage](../guides/multimodal-chat-user-guide.md) and the [Ghost workflow](../../skills/blog2ghost/SKILL.md) for their data, storage, and publication boundaries.
 

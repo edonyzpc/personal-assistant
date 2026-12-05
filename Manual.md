@@ -32,6 +32,8 @@ In **Settings → Personal Assistant → AI connection**, open **AI connections*
 2. Check **Advanced settings** when you need to change a model or API address, then select **Save and set as default**. New OpenAI connections default to `gpt-6.1-terra`; saved connections are not automatically changed, and your account needs access to the selected model.
 3. Inspect the overview's **Chat**, **Note retrieval (Memory)** and **Images** rows. They can follow the default service where supported. Use **Adjust by function** for a different saved connection; use **Manage saved connections** to edit or remove connections.
 
+PA selects the Chat model's context window automatically. When the window is unknown, PA uses 200,000 tokens to plan the input. If your administrator gives you a window for your deployment, enter it in that connection's advanced settings and save. Clear the field and save to restore automatic sizing.
+
 When upgrading from legacy settings, **Use an already saved Key** lets you identify the service for that Key and review the preserved configuration. This does not send a test request. Do not assume a retained Key belongs to a different provider.
 
 The Chat empty state also offers standard-provider setup and **Advanced setup** opens these settings. Once the required configuration is saved, Chat shows the normal starting prompts.
@@ -46,6 +48,7 @@ Memory keeps separate device-local profiles for retrieval configurations. A prof
 
 - Type a prompt in the composer at the bottom and press `Enter` to send (`Shift+Enter` for newline).
 - A streaming reply appears inline. Use the stop button to interrupt; the partial answer is preserved.
+- Open the composer's more menu to see context usage. In a wide pane, a ring also appears when PA has a model window or a saved manual value. It shows an estimate at dispatch and updates with the provider's input count when the request succeeds.
 - Hover a message on desktop to reveal its actions. On mobile, tap the message's top-right **⋯**, or press and hold its heading or bubble padding to open the action menu. Pressing the message text still selects text.
 
 ### 5. Citations and note context

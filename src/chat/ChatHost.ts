@@ -6,6 +6,7 @@ import type {
     APITokenCacheState,
 } from "../ai-services/ai-utils";
 import type { ChatService } from "../ai-services/chat-service";
+import type { ChatContextWindowChange } from "../ai-services/chat-model-context-window";
 import type { PageletReadingTarget } from "../ai-services/pagelet-handoff";
 import type { MemoryStatusPort } from "../memory/MemoryStatusPort";
 import type { ChatHistoryManager } from "./chat-history-manager";
@@ -110,6 +111,7 @@ export interface ChatHost {
     openOperationsReview?(reviewId: string): void | Promise<void>;
     invalidateOperationsReviewSession?(reviewId: string): void;
     onSettingsChanged(listener: () => void | Promise<void>): () => void;
+    onChatContextWindowChanged?(listener: (change: ChatContextWindowChange) => void): () => void;
     scheduleMemoryExtractionAfterChatTurn(conversationId: string, turnCount: number): void;
     openMemorySettings?(targetId?: string): void | Promise<void>;
     hasPendingMemoryReview?(queueItemId: string): boolean;

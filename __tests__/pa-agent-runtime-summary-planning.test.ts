@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { AIMessageChunk } from '@langchain/core/messages';
 import { RunnableLambda } from '@langchain/core/runnables';
+import { AIUtils } from '../src/ai-services/ai-utils';
 import type { AiServiceHost } from '../src/ai-services/AiServiceHost';
 import { PaAgentRuntime } from '../src/ai-services/pa-agent-runtime';
 import { PaAgentContextManager } from '../src/ai-services/context/PaAgentContextManager';
@@ -65,7 +66,18 @@ async function runSummaryPlanning(mode: 'history' | 'tool' | 'after-recovery' | 
         getAPIToken: async () => 'synthetic-token', log: () => undefined,
         isOperationsAgentEnabled: false, getMemoryExtractionPromptContext: () => undefined,
     } as unknown as AiServiceHost;
-    const runtime = new PaAgentRuntime(host, { createChatModel: async () => ({ bindTools: () => bound }) } as never, {
+    const aiUtils = new AIUtils(host);
+    Object.assign(aiUtils, { createChatModel: async () => ({ bindTools: () => bound }) });
+    if (sustainedPressure) {
+        Object.assign(aiUtils, {
+            getChatContextWindow: () => ({
+                routeKey: 'summary-planning:small-window',
+                contextWindowTokens: 4_000,
+                windowSource: 'manual' as const,
+            }),
+        });
+    }
+    const runtime = new PaAgentRuntime(host, aiUtils, {
         skillContextProvider: skills, maxModelTurns: 8,
         contextSummarizer: { prepareHistory, prepareTool } as unknown as PaAgentContextSummarizer,
     });

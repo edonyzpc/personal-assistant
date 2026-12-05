@@ -14,8 +14,10 @@ import { validatePageletInputEvidence } from '../pagelet/agent/pagelet-agent-qua
 import {
     PaAgentRuntime,
     canFallbackToNonStreaming,
+    type PaAgentContextUsageEvent,
     type PaAgentRuntimeOptions,
 } from './pa-agent-runtime';
+import type { PaAgentChatContextWindow } from './context/PaAgentContextBudget';
 import {
     BuiltinWebSearchProvider,
     BAILIAN_INTL_WEB_SEARCH_MCP_ENDPOINT,
@@ -101,6 +103,8 @@ export interface StreamLLMOptions {
     }) => void;
     /** Content-free run accounting; used by the controlled evaluation recorder. */
     onUsageAccounting?: (snapshot: import('./agent-usage-ledger').PaAgentUsageLedgerSnapshot) => void;
+    /** Main-answer input estimates and successful/cancelled attempts for Chat UI. */
+    onContextUsage?: (event: PaAgentContextUsageEvent) => void;
     /** Host-validated final text, including a pure incomplete result. */
     onCommittedFinalText?: (snapshot: string) => void;
     onEvent?: (event: LegacyAgentEvent) => void;
@@ -340,12 +344,18 @@ export class ChatService {
         this.contextSummarizer.reset();
     }
 
+    getChatContextWindow(): PaAgentChatContextWindow {
+        const qwenRequestOptions = this.getFinalAnswerQwenRequestOptions();
+        return this.aiUtils.getChatContextWindow(qwenRequestOptions?.enableThinking === true);
+    }
+
     private getFinalAnswerQwenRequestOptions(): QwenRequestOptions | undefined {
-        if (this.host.settings.aiProvider !== "qwen") return undefined;
-        if (!isDashScopeCompatibleBaseURL(this.host.settings.baseURL)) return undefined;
+        const settings = this.aiUtils.getEffectiveAISettings('chat');
+        if (settings.aiProvider !== "qwen") return undefined;
+        if (!isDashScopeCompatibleBaseURL(settings.baseURL)) return undefined;
 
         const qwenRequestOptions: QwenRequestOptions = {};
-        if (this.host.settings.qwenThinkingEnabled) {
+        if (settings.qwenThinkingEnabled) {
             qwenRequestOptions.enableThinking = true;
         }
         return qwenRequestOptions.enableThinking
@@ -354,9 +364,10 @@ export class ChatService {
     }
 
     private shouldLoadBuiltinWebSearchProvider(): boolean {
-        return this.host.settings.aiProvider === "qwen"
-            && this.host.settings.webSearchEnabled === true
-            && isDashScopeCompatibleBaseURL(this.host.settings.baseURL);
+        const settings = this.aiUtils.getEffectiveAISettings('chat');
+        return settings.aiProvider === "qwen"
+            && settings.webSearchEnabled === true
+            && isDashScopeCompatibleBaseURL(settings.baseURL);
     }
 
     private async getAdditionalCapabilityProviders(): Promise<CapabilityProvider[]> {
@@ -373,7 +384,7 @@ export class ChatService {
     }
 
     private getBuiltinWebSearchEndpoint(): string {
-        return getBailianWebSearchEndpointForBaseURL(this.host.settings.baseURL);
+        return getBailianWebSearchEndpointForBaseURL(this.aiUtils.getEffectiveAISettings('chat').baseURL);
     }
 
     private createAgentRuntime(options: PaAgentRuntimeOptions): PaAgentRuntime {
@@ -391,9 +402,10 @@ export class ChatService {
         options: StreamLLMOptions = {},
     ): Promise<void> {
         let debugRecorder: AgentDebugRunRecorder | undefined;
+        const effectiveChatSettings = this.aiUtils.getEffectiveAISettings('chat');
         try {
             debugRecorder = this.host.agentDebug?.startRun({ conversationId: options.conversationId,
-                prompt, provider: this.host.settings.aiProvider, model: this.host.settings.chatModelName });
+                prompt, provider: effectiveChatSettings.aiProvider, model: effectiveChatSettings.chatModelName });
         } catch { /* Observability cannot reject a Chat request. */ }
         const capturedRecorder = debugRecorder;
         if (capturedRecorder && options.onDebugReference) {
@@ -427,14 +439,18 @@ export class ChatService {
             { chatRequestId: debugRequestId, runId: null, turnId: null });
         debug('chat_start', { promptChars: prompt.length, historyCount: chatHistory?.length ?? 0 });
         const modelKey = JSON.stringify([
-            this.host.settings.aiProvider,
-            this.host.settings.baseURL,
-            this.host.settings.chatModelName,
+            effectiveChatSettings.aiProvider,
+            effectiveChatSettings.baseURL,
+            effectiveChatSettings.chatModelName,
         ]);
         if (this.contextModelKey !== undefined && this.contextModelKey !== modelKey) this.resetContext();
         this.contextModelKey = modelKey;
         const contextEpoch = this.contextEpoch;
-        const imageModelIdentity = { aiProvider: this.host.settings.aiProvider, baseURL: this.host.settings.baseURL, chatModelName: this.host.settings.chatModelName };
+        const imageModelIdentity = {
+            aiProvider: effectiveChatSettings.aiProvider,
+            baseURL: effectiveChatSettings.baseURL,
+            chatModelName: effectiveChatSettings.chatModelName,
+        };
         const imageModelKey = chatImageModelKey(imageModelIdentity);
         let startupLease: AgentRunLease | undefined;
         let unsubscribeOperations: (() => void) | undefined;
@@ -478,6 +494,11 @@ export class ChatService {
                 ...(debugRequestId ? { debugRequestId } : {}),
                 debugRecorder,
                 onUsageAccounting: options.onUsageAccounting,
+                onContextUsage: event => {
+                    if (contextEpoch !== this.contextEpoch) return;
+                    if (imageModelKey !== chatImageModelKey(this.aiUtils.getEffectiveAISettings('chat'))) return;
+                    options.onContextUsage?.(event);
+                },
                 prompt,
                 userText: options.userText,
                 inputLineage: options.inputLineage,
@@ -498,7 +519,8 @@ export class ChatService {
                 imageStatus: options.imageStatus,
                 ...(options.operationsStatus ? { operationsStatus: options.operationsStatus } : {}),
                 writingOutputProtocol: options.writingOutputProtocol,
-                isCurrent: () => contextEpoch === this.contextEpoch && imageModelKey === chatImageModelKey(this.host.settings),
+                isCurrent: () => contextEpoch === this.contextEpoch
+                    && imageModelKey === chatImageModelKey(this.aiUtils.getEffectiveAISettings('chat')),
                 imageCapability: {
                     get: () => this.imageCapabilities.get(imageModelIdentity),
                     onSuccess: () => this.imageCapabilities.recordSupported(imageModelIdentity),

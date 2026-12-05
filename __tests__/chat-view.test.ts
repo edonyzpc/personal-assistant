@@ -107,6 +107,16 @@ type MockUndoOperationsRequestInput = { runId: string; intentIds: readonly strin
 const mockUndoOperationsRequest = jest.fn<(input: MockUndoOperationsRequestInput) => Promise<UndoResult[]>>();
 const mockDisposeChatService = jest.fn<() => void>();
 const mockResetChatContext = jest.fn<() => void>();
+const mockGetChatContextWindow = jest.fn<() => {
+    routeKey: string;
+    contextWindowTokens: number;
+    windowSource: 'manual' | 'verified' | 'default';
+}>(() => ({
+    routeKey: 'openai:gpt-test',
+    contextWindowTokens: 200_000,
+    windowSource: 'default',
+}));
+type ChatContextWindowListener = Parameters<NonNullable<ChatHost['onChatContextWindowChanged']>>[0];
 const mockValidatePageletHandoff = jest.fn(async () => true);
 const mockUnmountOperationsDiff = jest.fn();
 jest.mock('react-dom/client', () => {
@@ -138,6 +148,7 @@ jest.mock('../src/ai-services/chat-service', () => ({
         registerOperationsContextPersistence: () => {},
         dispose: mockDisposeChatService,
         resetContext: mockResetChatContext,
+        getChatContextWindow: mockGetChatContextWindow,
         validatePageletHandoff: mockValidatePageletHandoff,
     })),
 }));
@@ -941,6 +952,7 @@ function createView(options: {
     const workspaceHandlers = new Map<string, Array<(...args: unknown[]) => void>>();
     const memoryStatusListeners = new Set<() => void | Promise<void>>();
     const settingsChangeListeners = new Set<() => void | Promise<void>>();
+    const chatContextWindowListeners = new Set<ChatContextWindowListener>();
     let setupIssue = options.setupIssue ?? null;
     let tokenState = options.tokenState ?? 'missing';
     const editor = {
@@ -1081,6 +1093,12 @@ function createView(options: {
                 settingsChangeListeners.delete(listener);
             };
         }),
+        onChatContextWindowChanged: jest.fn((listener: ChatContextWindowListener) => {
+            chatContextWindowListeners.add(listener);
+            return () => {
+                chatContextWindowListeners.delete(listener);
+            };
+        }),
         createChatService: jest.fn(() => ({
             streamLLM: mockStreamLLM,
             cancelPendingOperations: mockCancelPendingOperations,
@@ -1091,6 +1109,7 @@ function createView(options: {
             registerOperationsContextPersistence: () => {},
             dispose: mockDisposeChatService,
             resetContext: mockResetChatContext,
+            getChatContextWindow: mockGetChatContextWindow,
             validatePageletHandoff: mockValidatePageletHandoff,
         })),
         openMemorySettings: jest.fn(),
@@ -1113,6 +1132,9 @@ function createView(options: {
     const emitSettingsChanged = async () => {
         await Promise.all(Array.from(settingsChangeListeners, (listener) => listener()));
     };
+    const emitChatContextWindowChanged = async (change: { routeKey: string }) => {
+        await Promise.all(Array.from(chatContextWindowListeners, (listener) => listener(change)));
+    };
     const getMemoryStatusListenerCount = () => memoryStatusListeners.size;
     const getSettingsChangeListenerCount = () => settingsChangeListeners.size;
     const setAISetupIssue = (value: string | null) => {
@@ -1129,6 +1151,7 @@ function createView(options: {
         emitWorkspaceEvent,
         emitMemoryStatusChanged,
         emitSettingsChanged,
+        emitChatContextWindowChanged,
         getMemoryStatusListenerCount,
         getSettingsChangeListenerCount,
         setAISetupIssue,
@@ -1251,6 +1274,11 @@ describe('LLMView turn lifecycle', () => {
         mockUndoOperationsRequest.mockResolvedValue([]);
         mockDisposeChatService.mockReset();
         mockResetChatContext.mockReset();
+        mockGetChatContextWindow.mockReset().mockImplementation(() => ({
+            routeKey: 'openai:gpt-test',
+            contextWindowTokens: 200_000,
+            windowSource: 'default',
+        }));
         mockValidatePageletHandoff.mockReset().mockResolvedValue(true);
         mockShareCardModalConstructor.mockClear();
         mockShareCardModalOpen.mockClear();
@@ -1348,7 +1376,7 @@ describe('LLMView turn lifecycle', () => {
             }),
             removeEventListener: jest.fn((event: string) => { documentListeners.delete(event); }) };
         Object.defineProperty(globalThis, 'document', { configurable: true, value: withMockDomHelpers(documentLike) });
-        const { view, containerEl } = createView();
+        const { view, containerEl, emitSettingsChanged } = createView();
         await view.onOpen();
         const trigger = getButtonByClass(containerEl, 'pa-chat-source-scope-button');
         const menu = getElementByClass(containerEl, 'pa-chat-source-scope-menu');
@@ -4098,7 +4126,7 @@ describe('LLMView turn lifecycle', () => {
     });
 
     it('consumes only its unchanged auto-restored draft when retrying a failed turn', async () => {
-        const { view, containerEl } = createView();
+        const { view, containerEl, emitSettingsChanged } = createView();
         await view.onOpen();
         const editor = getTextArea(containerEl);
         // Native textarea.value assignment does not emit an input event. The
@@ -13276,6 +13304,376 @@ describe('LLMView turn lifecycle', () => {
     });
 
 
+    it('opens the context ring by hover and closes it by Escape, outside pointer, and click', async () => {
+        const documentListeners = new Map<string, Array<(event: { key?: string; target?: MockElement; preventDefault: () => void }) => void>>();
+        const documentLike = {
+            activeElement: null as MockElement | null,
+            addEventListener: jest.fn((event: string, listener: (event: { key?: string; target?: MockElement; preventDefault: () => void }) => void) => {
+                const listeners = documentListeners.get(event) ?? [];
+                listeners.push(listener);
+                documentListeners.set(event, listeners);
+            }),
+            removeEventListener: jest.fn((event: string, listener: (event: { key?: string; target?: MockElement; preventDefault: () => void }) => void) => {
+                const listeners = documentListeners.get(event) ?? [];
+                const index = listeners.indexOf(listener);
+                if (index !== -1) listeners.splice(index, 1);
+            }),
+        };
+        Object.defineProperty(globalThis, 'document', {
+            configurable: true,
+            value: withMockDomHelpers(documentLike),
+        });
+        mockGetChatContextWindow.mockReturnValue({
+            routeKey: 'dashscope:verified-window',
+            contextWindowTokens: 1_000_000,
+            windowSource: 'verified',
+        });
+        const { view, containerEl } = createView();
+        await view.onOpen();
+        const textArea = getTextArea(containerEl);
+        textArea.value = 'Answer from the selected evidence.';
+        getElementByClass(containerEl, 'send-button-visible').click();
+        await waitForStreamCallCount(streamCalls, 1);
+        streamCalls[0].options.onContextUsage!({
+            type: 'request_start',
+            conversationId: 'context-usage-conversation',
+            runId: 'context-usage-run',
+            turnId: 'turn-1',
+            messageId: 'message-1',
+            attemptId: 'attempt-1',
+            routeKey: 'dashscope:verified-window',
+            route: { provider: 'qwen', model: 'test-model', baseURL: 'https://example.test/v1' },
+            contextWindow: { contextWindowTokens: 1_000_000, windowSource: 'verified' },
+            estimatedPromptTokens: 160_000,
+            estimateMethod: 'cjk_text_and_serialized_schema',
+        });
+        const ring = getButtonByClass(containerEl, 'pa-chat-context-usage-ring');
+        const ringSvg = getElementByClass(ring, 'pa-chat-context-usage-ring-svg');
+        expect(ringSvg.tagName).toBe('svg');
+        expect(ringSvg.namespaceURI).toBe('http://www.w3.org/2000/svg');
+        expect(getElementByClass(ringSvg, 'pa-chat-context-usage-ring-progress').tagName).toBe('circle');
+        const contextMenu = getElementByClass(containerEl, 'pa-chat-context-usage-menu');
+
+        textArea.focus();
+        ring.dispatchEvent('pointerenter', {});
+        expect(contextMenu.hidden).toBe(false);
+        const escapeListener = (documentListeners.get('keydown') ?? [])
+            .find(listener => {
+                listener({ key: 'Escape', preventDefault: jest.fn() });
+                return contextMenu.hidden;
+            });
+        expect(escapeListener).toBeDefined();
+        expect(documentLike.activeElement).toBe(textArea);
+
+        ring.dispatchEvent('pointerenter', {});
+        expect(contextMenu.hidden).toBe(false);
+        ring.focus();
+        ring.dispatchEvent('focus', {});
+        expect(contextMenu.hidden).toBe(false);
+        // The first real click activates an implicitly opened popover.
+        ring.click();
+        expect(contextMenu.hidden).toBe(false);
+        escapeListener?.({ key: 'Escape', preventDefault: jest.fn() });
+        expect(contextMenu.hidden).toBe(true);
+        expect(documentLike.activeElement).toBe(ring);
+        ring.click();
+        expect(contextMenu.hidden).toBe(false);
+        ring.click();
+        expect(contextMenu.hidden).toBe(true);
+        ring.dispatchEvent('pointerenter', {});
+        expect(contextMenu.hidden).toBe(false);
+        const outsideListener = (documentListeners.get('pointerdown') ?? [])
+            .find(listener => {
+                listener({ target: textArea, preventDefault: jest.fn() });
+                return contextMenu.hidden;
+            });
+        expect(outsideListener).toBeDefined();
+
+        ring.dispatchEvent('focus', {});
+        expect(contextMenu.hidden).toBe(false);
+        ring.click();
+        expect(contextMenu.hidden).toBe(false);
+        ring.click();
+        expect(contextMenu.hidden).toBe(true);
+    });
+
+    it('keeps the default 200k window in the menu without a fake percentage ring', async () => {
+        const { view, containerEl, emitChatContextWindowChanged } = createView();
+        await view.onOpen();
+        const textArea = getTextArea(containerEl);
+        textArea.value = 'Answer without a trusted denominator.';
+        getElementByClass(containerEl, 'send-button-visible').click();
+        await waitForStreamCallCount(streamCalls, 1);
+        // The live lookup can finish while asynchronous preparation is still
+        // running. The start event must keep the request's older snapshot.
+        mockGetChatContextWindow.mockReturnValue({
+            routeKey: 'openai:gpt-test',
+            contextWindowTokens: 1_000_000,
+            windowSource: 'verified',
+        });
+        streamCalls[0].options.onContextUsage!({
+            type: 'request_start',
+            conversationId: 'context-usage-conversation',
+            runId: 'context-usage-run',
+            turnId: 'turn-1',
+            messageId: 'message-1',
+            attemptId: 'attempt-1',
+            routeKey: 'openai:gpt-test',
+            route: { provider: 'openai', model: 'gpt-test', baseURL: 'https://api.openai.com/v1' },
+            contextWindow: { contextWindowTokens: 200_000, windowSource: 'default' },
+            estimatedPromptTokens: 160_000,
+            estimateMethod: 'cjk_text_and_serialized_schema',
+        });
+        const ring = getButtonByClass(containerEl, 'pa-chat-context-usage-ring');
+        const moreButton = getButtonByClass(containerEl, 'pa-chat-more-button');
+        const composerMenu = getElementByClass(containerEl, 'pa-chat-composer-menu');
+        const contextMenu = getElementByClass(containerEl, 'pa-chat-context-usage-menu');
+        expect(ring.hidden).toBe(true);
+        moreButton.click();
+        getButtonByText(composerMenu, 'Context usage').click();
+        expect(contextMenu.hidden).toBe(false);
+        expect(allText(contextMenu)).toContain('This input is about 160K tokens');
+        expect(allText(contextMenu)).not.toContain('%');
+
+        await emitChatContextWindowChanged({ routeKey: 'openai:gpt-test' });
+        expect(ring.hidden).toBe(false);
+        expect(ring.getAttribute('aria-label')).toContain('This input is about 16% of the window');
+        expect(allText(contextMenu)).toContain('About 160K / 1M tokens');
+
+        await emitChatContextWindowChanged({ routeKey: 'another-route' });
+        expect(ring.hidden).toBe(false);
+        expect(allText(contextMenu)).toContain('About 160K / 1M tokens');
+    });
+
+    it('shows a manual 200k denominator as an 80% ring', async () => {
+        mockGetChatContextWindow.mockReturnValue({
+            routeKey: 'dashscope:manual-200k',
+            contextWindowTokens: 200_000,
+            windowSource: 'manual',
+        });
+        const { view, containerEl, emitSettingsChanged } = createView();
+        await view.onOpen();
+        const textArea = getTextArea(containerEl);
+        textArea.value = 'Use the selected evidence.';
+        getElementByClass(containerEl, 'send-button-visible').click();
+        await waitForStreamCallCount(streamCalls, 1);
+        streamCalls[0].options.onContextUsage!({
+            type: 'request_start',
+            conversationId: 'context-usage-conversation',
+            runId: 'context-usage-run',
+            turnId: 'turn-1',
+            messageId: 'message-1',
+            attemptId: 'attempt-1',
+            routeKey: 'dashscope:manual-200k',
+            route: { provider: 'qwen', model: 'test-model', baseURL: 'https://example.test/v1' },
+            contextWindow: { contextWindowTokens: 200_000, windowSource: 'manual' },
+            estimatedPromptTokens: 160_000,
+            estimateMethod: 'cjk_text_and_serialized_schema',
+        });
+        const usage = streamCalls[0].options.onContextUsage!;
+        const ring = getButtonByClass(containerEl, 'pa-chat-context-usage-ring');
+        expect(ring.hidden).toBe(false);
+        expect(ring.getAttribute('aria-label')).toContain('This input is about 80% of the window');
+        const moreButton = getButtonByClass(containerEl, 'pa-chat-more-button');
+        const composerMenu = getElementByClass(containerEl, 'pa-chat-composer-menu');
+        moreButton.click();
+        getButtonByText(composerMenu, 'Context usage').click();
+        const contextMenu = getElementByClass(containerEl, 'pa-chat-context-usage-menu');
+        expect(allText(contextMenu)).toContain('This input is about 80% of the window');
+        expect(allText(contextMenu)).toContain('About 160K / 200K tokens');
+
+        usage({
+            type: 'request_success',
+            conversationId: 'context-usage-conversation',
+            runId: 'context-usage-run',
+            turnId: 'turn-1',
+            messageId: 'message-1',
+            attemptId: 'attempt-1',
+            routeKey: 'dashscope:manual-200k',
+            route: { provider: 'qwen', model: 'test-model', baseURL: 'https://example.test/v1' },
+            contextWindow: { contextWindowTokens: 200_000, windowSource: 'manual' },
+            inputTokens: 250_000,
+            measured: true,
+        });
+        expect(ring.hidden).toBe(true);
+        expect(allText(contextMenu)).toContain('Last input about 250K tokens');
+        expect(allText(contextMenu)).not.toContain('%');
+        expect(allText(contextMenu)).not.toContain(' / ');
+
+        mockGetChatContextWindow.mockReturnValue({
+            routeKey: 'dashscope:manual-200k',
+            contextWindowTokens: 400_000,
+            windowSource: 'manual',
+        });
+        await emitSettingsChanged();
+        expect(ring.hidden).toBe(false);
+        expect(ring.getAttribute('aria-label')).toContain('Last input about 63% of the window');
+        expect(allText(contextMenu)).toContain('About 250K / 400K tokens');
+        await emitSettingsChanged();
+        expect(ring.hidden).toBe(false);
+
+        mockGetChatContextWindow.mockReturnValue({
+            routeKey: 'dashscope:manual-200k',
+            contextWindowTokens: 200_000,
+            windowSource: 'manual',
+        });
+        await emitSettingsChanged();
+        expect(ring.hidden).toBe(true);
+        expect(allText(contextMenu)).toContain('No usage record yet.');
+    });
+
+    it('hides the trusted ring at the 360px compact boundary', async () => {
+        const css = readFileSync('src/custom.pcss', 'utf8');
+        expect(getCssRuleBlock(css, '.llm-view.is-compact .pa-chat-context-usage-ring-control')).toContain('display: none');
+        const { view, containerEl } = createView({ panelWidth: 360 });
+        await view.onOpen();
+        const textArea = getTextArea(containerEl);
+        textArea.value = 'Answer in the compact pane.';
+        getElementByClass(containerEl, 'send-button-visible').click();
+        await waitForStreamCallCount(streamCalls, 1);
+        streamCalls[0].options.onContextUsage!({
+            type: 'request_start',
+            conversationId: 'context-usage-conversation',
+            runId: 'context-usage-run',
+            turnId: 'turn-1',
+            messageId: 'message-1',
+            attemptId: 'attempt-1',
+            routeKey: 'dashscope:verified-window',
+            route: { provider: 'qwen', model: 'test-model', baseURL: 'https://example.test/v1' },
+            contextWindow: { contextWindowTokens: 1_000_000, windowSource: 'verified' },
+            estimatedPromptTokens: 160_000,
+            estimateMethod: 'cjk_text_and_serialized_schema',
+        });
+        const ring = getButtonByClass(containerEl, 'pa-chat-context-usage-ring');
+        expect(containerEl.classList.contains('is-compact')).toBe(true);
+        expect(ring.hidden).toBe(false);
+        const moreButton = getButtonByClass(containerEl, 'pa-chat-more-button');
+        const composerMenu = getElementByClass(containerEl, 'pa-chat-composer-menu');
+        moreButton.click();
+        getButtonByText(composerMenu, 'Context usage').click();
+        expect(getElementByClass(containerEl, 'pa-chat-context-usage-menu').hidden).toBe(false);
+        expect(allText(getElementByClass(containerEl, 'pa-chat-context-usage-menu'))).toContain('This input is about 16% of the window');
+    });
+
+    it('tracks two suspended main requests and restores the prior successful reading', async () => {
+        mockGetChatContextWindow.mockReturnValue({
+            routeKey: 'dashscope:verified-window',
+            contextWindowTokens: 1_000_000,
+            windowSource: 'verified',
+        });
+        const { view, containerEl, emitSettingsChanged } = createView();
+        await view.onOpen();
+        const textArea = getTextArea(containerEl);
+        textArea.value = 'Use the available evidence.';
+        getElementByClass(containerEl, 'send-button-visible').click();
+        await waitForStreamCallCount(streamCalls, 1);
+        const usage = streamCalls[0].options.onContextUsage!;
+        const route = { provider: 'qwen', model: 'test-model', baseURL: 'https://example.test/v1' };
+        const contextWindow = { contextWindowTokens: 1_000_000, windowSource: 'verified' as const };
+        const identity = {
+            conversationId: 'context-usage-conversation',
+            runId: 'context-usage-run',
+            routeKey: 'dashscope:verified-window',
+            route,
+            contextWindow,
+        };
+        const ring = getButtonByClass(containerEl, 'pa-chat-context-usage-ring');
+        const moreButton = getButtonByClass(containerEl, 'pa-chat-more-button');
+        const composerMenu = getElementByClass(containerEl, 'pa-chat-composer-menu');
+        const contextMenu = getElementByClass(containerEl, 'pa-chat-context-usage-menu');
+        const contextButton = getButtonByText(composerMenu, 'Context usage');
+
+        usage({
+            type: 'request_start',
+            ...identity,
+            turnId: 'turn-1',
+            messageId: 'message-1',
+            attemptId: 'attempt-1',
+            estimatedPromptTokens: 99,
+            estimateMethod: 'cjk_text_and_serialized_schema',
+        });
+        expect(ring.hidden).toBe(false);
+        expect(ring.getAttribute('aria-label')).toContain('This input is about 99 tokens');
+        moreButton.click();
+        contextButton.click();
+        expect(contextMenu.hidden).toBe(false);
+        expect(allText(contextMenu)).toContain('This input is about 99 tokens');
+        expect(allText(contextMenu)).toContain('About 99 / 1M tokens');
+
+        usage({
+            type: 'request_success',
+            ...identity,
+            turnId: 'turn-1',
+            messageId: 'message-1',
+            attemptId: 'attempt-1',
+            inputTokens: 12,
+            measured: true,
+        });
+        expect(ring.hidden).toBe(false);
+        expect(allText(contextMenu)).toContain('Last input 12 tokens');
+        usage({
+            type: 'request_success',
+            ...identity,
+            turnId: 'turn-1',
+            messageId: 'message-1',
+            attemptId: 'attempt-1',
+            inputTokens: 13,
+            measured: true,
+        });
+        expect(allText(contextMenu)).toContain('Last input 13 tokens');
+
+        usage({
+            type: 'request_start',
+            ...identity,
+            turnId: 'turn-2',
+            messageId: 'message-2',
+            attemptId: 'attempt-2',
+            estimatedPromptTokens: 150,
+            estimateMethod: 'cjk_text_and_serialized_schema',
+        });
+        expect(ring.getAttribute('aria-label')).toContain('This input is about 150 tokens');
+
+        usage({
+            type: 'request_end',
+            ...identity,
+            turnId: 'turn-1',
+            messageId: 'message-1',
+            attemptId: 'attempt-1',
+            status: 'cancelled',
+        });
+        expect(ring.getAttribute('aria-label')).toContain('This input is about 150 tokens');
+
+        usage({
+            type: 'request_end',
+            ...identity,
+            turnId: 'turn-2',
+            messageId: 'message-2',
+            attemptId: 'attempt-2',
+            status: 'cancelled',
+        });
+        expect(ring.hidden).toBe(false);
+        expect(allText(contextMenu)).toContain('Last input 13 tokens');
+
+        mockGetChatContextWindow.mockReturnValue({
+            routeKey: 'dashscope:changed-model',
+            contextWindowTokens: 1_000_000,
+            windowSource: 'verified',
+        });
+        await emitSettingsChanged();
+        expect(ring.hidden).toBe(true);
+        expect(allText(contextMenu)).toContain('No usage record yet.');
+        usage({
+            type: 'request_success',
+            ...identity,
+            turnId: 'turn-2',
+            messageId: 'message-2',
+            attemptId: 'attempt-2',
+            inputTokens: 150,
+            measured: true,
+        });
+        expect(allText(contextMenu)).toContain('No usage record yet.');
+    });
+
     it('uses panel-width density classes instead of viewport media queries', async () => {
         const { view, containerEl } = createView({ panelWidth: 340 });
         await view.onOpen();
@@ -13376,7 +13774,11 @@ describe('LLMView turn lifecycle', () => {
             getButtonByClass(containerEl, 'pa-chat-add-images'),
             getElementsByClass(imageActions, 'pa-chat-popover-control')[0],
         ]);
-        expect(transportActions.children).toEqual([askButton, cancelButton]);
+        expect(transportActions.children).toEqual([
+            getElementByClass(containerEl, 'pa-chat-context-usage-ring-control'),
+            askButton,
+            cancelButton,
+        ]);
         expect(actions.children.indexOf(getButtonByClass(containerEl, 'pa-chat-debug-button')))
             .toBe(actions.children.indexOf(transportActions) + 1);
         expect(actions.children.indexOf(memoryControl))

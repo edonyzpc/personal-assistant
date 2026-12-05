@@ -1,5 +1,6 @@
 import type { ChatMessage, PaAgentMessage } from '../src/ai-services/chat-types';
 import { PaAgentContextManager, type PaAgentContextManagerInput } from '../src/ai-services/context/PaAgentContextManager';
+import { createPaAgentChatModelBudgetFacts } from '../src/ai-services/context/PaAgentContextBudget';
 import { PaAgentContextSummarizer } from '../src/ai-services/context/PaAgentContextSummarizer';
 import { getPaAgentToolSummaryCandidates } from '../src/ai-services/context/PaAgentContextCompactor';
 import { planHistoryContext } from '../src/ai-services/context/PaAgentHistoryContextPlan';
@@ -28,6 +29,135 @@ function cycles(text: string, count = 1): PaAgentMessage[] {
 }
 
 describe('soft context capacity', () => {
+    it('derives the exact Flash soft threshold from the manual window while preserving the request policy', () => {
+        const flashRequest = {
+            contextWindowTokens: 1_000_000,
+            outputReserveTokens: 393_216,
+            contextWindowSource: 'verified_metadata' as const,
+            outputReserveSource: 'verified_metadata' as const,
+        };
+        const manual = (windowTokens: number) => createPaAgentChatModelBudgetFacts({
+            routeKey: 'dashscope:deepseek-v4.1-flash',
+            contextWindowTokens: windowTokens,
+            windowSource: 'manual',
+            autoContextWindowTokens: 1_000_000,
+            maxInputTokens: 1_000_000,
+        }, flashRequest);
+        expect(manual(200_000)).toMatchObject({
+            contextWindowTokens: 200_000,
+            outputReserveTokens: 78_644,
+            maxInputTokens: 120_844,
+            softTokenBudget: true,
+        });
+        expect('maxTokens' in manual(200_000)).toBe(false);
+        expect(manual(400_000).maxInputTokens).toBe(242_201);
+        expect(manual(1_000_000).maxInputTokens).toBe(606_272);
+        expect(createPaAgentChatModelBudgetFacts({
+            routeKey: 'dashscope:bounded-input',
+            contextWindowTokens: 100_000,
+            windowSource: 'manual',
+            maxInputTokens: 50_000,
+        })).toMatchObject({ outputReserveTokens: 10_000, maxInputTokens: 49_488 });
+        expect(createPaAgentChatModelBudgetFacts({
+            routeKey: 'custom:unknown-automatic-window',
+            contextWindowTokens: 200_000,
+            windowSource: 'manual',
+        })).toMatchObject({ outputReserveTokens: 20_000, maxInputTokens: 179_488 });
+        expect(createPaAgentChatModelBudgetFacts({
+            routeKey: 'dashscope:glm-5.1',
+            contextWindowTokens: 202_745,
+            windowSource: 'verified',
+            maxInputTokens: 202_745,
+            maxOutputTokens: 131_072,
+        })).toMatchObject({ outputReserveTokens: 131_072, maxInputTokens: 71_161 });
+        expect(createPaAgentChatModelBudgetFacts({
+            routeKey: 'dashscope:glm-5.1',
+            contextWindowTokens: 100_000,
+            windowSource: 'manual',
+            autoContextWindowTokens: 202_745,
+            maxInputTokens: 202_745,
+            maxOutputTokens: 131_072,
+        })).toMatchObject({ outputReserveTokens: 64_649, maxInputTokens: 34_839 });
+        const pro = createPaAgentChatModelBudgetFacts({
+            routeKey: 'dashscope:deepseek-v4-pro',
+            contextWindowTokens: 1_000_000,
+            windowSource: 'verified',
+        }, {
+            contextWindowTokens: 1_000_000,
+            outputReserveTokens: 393_216,
+            maxTokens: 393_216,
+            contextWindowSource: 'verified_metadata',
+            outputReserveSource: 'verified_metadata',
+        });
+        expect(pro).toMatchObject({ maxTokens: 393_216, maxInputTokens: 606_272 });
+        const pressureFor = (facts: ReturnType<typeof createPaAgentChatModelBudgetFacts>) => project({
+            prompt: 'Same essential request.',
+            modelBudgetFacts: facts,
+            measurePromptEnvelope: () => ({
+                promptChars: 640_000,
+                estimatedPromptTokens: 160_000,
+                estimateMethod: 'cjk_text_and_serialized_schema',
+            }),
+        });
+        expect(pressureFor(manual(200_000)).outcome).toMatchObject({ budgetLimited: true, needsCompaction: true });
+        expect(pressureFor(manual(400_000)).outcome).toMatchObject({ budgetLimited: false, needsCompaction: false });
+        expect(pressureFor(createPaAgentChatModelBudgetFacts({
+            routeKey: 'dashscope:deepseek-v4.1-flash',
+            contextWindowTokens: 1_000_000,
+            windowSource: 'verified',
+        }, flashRequest)).outcome).toMatchObject({ budgetLimited: false, needsCompaction: false });
+    });
+
+    it('uses the 200k default token threshold instead of the old Chat character shortcut', () => {
+        const result = project({
+            prompt: 'Essential current request.',
+            modelBudgetFacts: createPaAgentChatModelBudgetFacts({
+                routeKey: 'custom:unknown-model',
+                contextWindowTokens: 200_000,
+                windowSource: 'default',
+            }),
+            measurePromptEnvelope: () => ({
+                promptChars: 640_000,
+                estimatedPromptTokens: 160_000,
+                estimateMethod: 'cjk_text_and_serialized_schema',
+            }),
+        });
+        expect(result.budget.promptChars).toBeGreaterThan(120_000);
+        expect(result.budget).toMatchObject({
+            maxInputTokens: 179_488,
+            admissionBasis: 'estimated_tokens',
+            configurationOverflow: false,
+        });
+        expect(result.outcome).toMatchObject({ admission: 'fit', budgetLimited: false, needsCompaction: false });
+    });
+
+    it('keeps a tiny manual Chat window soft and sends the essential current input', () => {
+        const facts = createPaAgentChatModelBudgetFacts({
+            routeKey: 'dashscope:deepseek-v4.1-flash',
+            contextWindowTokens: 600,
+            windowSource: 'manual',
+            autoContextWindowTokens: 1_000_000,
+            maxInputTokens: 1_000_000,
+        }, {
+            contextWindowTokens: 1_000_000,
+            outputReserveTokens: 393_216,
+            contextWindowSource: 'verified_metadata',
+            outputReserveSource: 'verified_metadata',
+        });
+        const result = project({
+            prompt: 'Essential current request.',
+            modelBudgetFacts: facts,
+            measurePromptEnvelope: () => ({
+                promptChars: 80,
+                estimatedPromptTokens: 20,
+                estimateMethod: 'cjk_text_and_serialized_schema',
+            }),
+        });
+        expect(result.budget).toMatchObject({ maxInputTokens: 0, configurationOverflow: false });
+        expect(result.outcome).toMatchObject({ admission: 'fit', budgetLimited: true, needsCompaction: true });
+        expect(result.currentInput).toBe('User input:\nEssential current request.');
+    });
+
     it('sends complete history and observations above both lane targets when the measured model envelope fits', () => {
         const body = unique(2300);
         const history: ChatMessage[] = [{ role: 'user', content: 'Earlier request' }, { role: 'assistant', content: body }];

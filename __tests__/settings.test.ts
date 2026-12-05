@@ -238,6 +238,7 @@ jest.mock('obsidian', () => ({
                 autocapitalize: '',
                 spellcheck: true,
                 setAttribute: jest.fn(),
+                removeAttribute: jest.fn(),
             } as unknown as HTMLInputElement & { addClass: (cls: string) => unknown };
             text.inputEl = inputEl;
             const textComponent = {
@@ -485,6 +486,10 @@ import { MOCK_LICENSE_TIER } from '../src/ai-services/capability-types';
 import { buildMemoryControlCenterSnapshot } from '../src/pa/memory-control-center';
 import { createConnectionDefaults } from '../src/ai-services/provider-definitions';
 import { resolveAIConnection } from '../src/ai-services/ai-connection-resolver';
+import {
+    manualChatContextWindowTokens,
+    resolveChatContextWindow,
+} from '../src/ai-services/chat-model-context-window';
 import { createSelectionPreview } from '../src/ai-services/ai-connection-selection';
 import type { AIConnection, AIConnectionsSettings } from '../src/ai-services/ai-connection-types';
 import type {
@@ -2547,6 +2552,18 @@ describe('Phase 3 IA reorder + provider UX', () => {
             getAIConnections: () => connections,
             resolveAIConnection: (purpose: 'chat' | 'embedding' | 'image') => resolveAIConnection(connections, purpose),
             getAIConnectionTokenState: () => 'unknown',
+            previewAIConnectionChatContextWindow: (connection: AIConnection, thinking?: boolean) => {
+                const route = {
+                    connectionId: connection.id ?? '',
+                    endpoint: connection.endpoints?.chat ?? '',
+                    model: connection.models?.chat?.trim() ?? '',
+                    thinking: thinking ?? connection.options?.chat?.enableThinking === true,
+                };
+                return resolveChatContextWindow({
+                    route,
+                    manualTokens: manualChatContextWindowTokens(connection.contextWindowOverrides, route),
+                });
+            },
         }) as never;
         const tab = new SettingTab(makeMockApp() as never, plugin as never);
         const container = new MockContainerEl('div');
