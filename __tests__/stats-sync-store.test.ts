@@ -10,10 +10,14 @@ describe("StatsSyncStore", () => {
     it("appends only changed own-device records and tracks checkpoint state", async () => {
         const adapter = new SyncMemoryAdapter();
         const store = new StatsSyncStore(createVault(adapter), "vault-id", "device-a");
-        const record = createRecord();
+        const local = createRecord();
+        const remote = createRecord({
+            deviceId: "device-b",
+            activity: { ...local.activity, words: 12 },
+        });
 
-        const first = await store.checkpoint([record], null);
-        const second = await store.checkpoint([record], first.state);
+        const first = await store.checkpoint([remote, local], null);
+        const second = await store.checkpoint([remote, local], first.state);
 
         expect(first.exportedRecordCount).toBe(1);
         expect(second.exportedRecordCount).toBe(0);
@@ -27,6 +31,7 @@ describe("StatsSyncStore", () => {
             date: "2026-05-19",
             deviceId: "device-a",
             revision: 1,
+            activity: expect.objectContaining({ words: 1 }),
         }));
     });
 

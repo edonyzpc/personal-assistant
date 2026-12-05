@@ -2060,6 +2060,33 @@ describe("PageletOrchestrator pet task visuals", () => {
         orchestrator.destroy();
     });
 
+    it("keeps a Canvas file out of automatic discovery and leaves the Pet unmounted", () => {
+        const file = makeTFile("boards/ideas.canvas");
+        const runDeepDiscover = jest.fn<NonNullable<PageletHost["runDeepDiscover"]>>(
+            async () => ({ status: "quiet", reason: "no-insight" }),
+        );
+        const host = makeHost({ runDeepDiscover });
+        Object.assign(host.app.workspace, {
+            getActiveFile: () => file,
+            activeLeaf: { view: { getViewType: () => "canvas", file, contentEl: {} } },
+        });
+        const orchestrator = new PageletOrchestrator(host);
+        const pet = { mount: jest.fn(), unmount: jest.fn(), destroy: jest.fn() };
+        const internals = orchestrator as unknown as {
+            petView: typeof pet;
+            currentMarkdownAnchorPath: string | null;
+            handleFileOpen(): void;
+        };
+        internals.petView = pet;
+        internals.handleFileOpen();
+
+        expect(pet.unmount).toHaveBeenCalledTimes(1);
+        expect(pet.mount).not.toHaveBeenCalled();
+        expect(internals.currentMarkdownAnchorPath).toBeNull();
+        expect(runDeepDiscover).not.toHaveBeenCalled();
+        orchestrator.destroy();
+    });
+
     it("prefers the focused markdown leaf when the most-recent leaf is stale Pagelet detail", () => {
         const contentEl = {} as HTMLElement;
         const focusedLeaf = {

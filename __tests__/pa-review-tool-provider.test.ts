@@ -46,7 +46,6 @@ import type {
     AgentCapabilityContext,
 } from "../src/ai-services/capability-types";
 import {
-    createSelfWriteRegistry,
     type ActionExecutor,
     type DebugObserver,
     type PreviewRenderer,
@@ -320,7 +319,7 @@ describe("PaReviewToolProvider — Gate 2 buildPreview", () => {
         });
     }
 
-    it("returns displayPath identical to getTargetPath() (framework invariant)", async () => {
+    it("previews the validated path, translated actions, UTF-8 size and local write impact", async () => {
         const provider = buildProvider();
         const input = defaultInput();
         const expectedPath = provider.capability.getTargetPath(input);
@@ -332,34 +331,17 @@ describe("PaReviewToolProvider — Gate 2 buildPreview", () => {
         expect(spec.capabilityId).toBe(PAGELET_WRITE_REVIEW_OUTPUT_NAME);
         expect(spec.operationType).toBe("create-file");
         expect(spec.actionFamily).toBe("create-file");
-    });
-
-    it("populates confirmCopy from the translator", async () => {
-        const provider = buildProvider();
-        const spec = await provider.capability.buildPreview(defaultInput(), makeContext());
         expect(spec.confirmCopy.confirmLabel).toBe("Save review note");
         expect(spec.confirmCopy.cancelLabel).toBe("Cancel");
-    });
-
-    it("computes byteSize from the actual markdown body", async () => {
-        const provider = buildProvider();
-        const spec = await provider.capability.buildPreview(defaultInput(), makeContext());
-        // byteSize is exposed in the preview modal's "writes N bytes"
-        // indicator; we re-measure here to guard against an off-by-one
-        // (e.g. counting characters not bytes).
         expect(spec.contentPreview.byteSize).toBe(Buffer.byteLength(spec.contentPreview.body, "utf8"));
         expect(spec.contentPreview.byteSize).toBeGreaterThan(0);
+        expect(spec.impact).toMatchObject({
+            usesAiProvider: false,
+            usesAiCredits: false,
+            affectsExternalState: false,
+        });
     });
 
-    it("marks impact as offline (no AI / external mutation at write time)", async () => {
-        const provider = buildProvider();
-        const spec = await provider.capability.buildPreview(defaultInput(), makeContext());
-        // The LLM call already happened upstream in PageletReviewModel; the
-        // write itself touches only the local vault.
-        expect(spec.impact.usesAiProvider).toBe(false);
-        expect(spec.impact.usesAiCredits).toBe(false);
-        expect(spec.impact.affectsExternalState).toBe(false);
-    });
 });
 
 // ---------------------------------------------------------------------------
@@ -402,23 +384,6 @@ describe("PaReviewToolProvider — execute() guard (SDD §3.2)", () => {
 // ---------------------------------------------------------------------------
 
 describe("PaReviewToolProvider — executeWrite", () => {
-    it("writes through the supplied vault adapter", async () => {
-        const { adapter, recorder } = recordingVault();
-        const provider = createPaReviewToolProvider({
-            getSettings: () => ({ reviewsFolder: ".pagelet" }),
-            vault: { adapter },
-        });
-        const result = await provider.capability.executeWrite(
-            defaultInput(),
-            makeContext(),
-            makeExecuteHooks(),
-        );
-        expect(result.status).toBe("ok");
-        const writeCalls = recorder.log.filter((entry) => entry.method === "write");
-        expect(writeCalls).toHaveLength(1);
-        expect(writeCalls[0]?.path).toMatch(/^\.pagelet\/draft-pagelet-review-2026-06-03\.md$/);
-    });
-
     it("calls hooks.markSelfWrite BEFORE adapter.write (framework R3)", async () => {
         const { adapter, recorder } = recordingVault();
         const hooks = makeExecuteHooks();
@@ -430,17 +395,16 @@ describe("PaReviewToolProvider — executeWrite", () => {
             getSettings: () => ({ reviewsFolder: ".pagelet" }),
             vault: { adapter },
         });
-        await provider.capability.executeWrite(
+        const result = await provider.capability.executeWrite(
             defaultInput(),
             makeContext(),
             hooks,
         );
-        const writeCall = recorder.log.find((entry) => entry.method === "write");
-        expect(writeCall).toBeDefined();
-        // The hook must have observed the path before the actual write
-        // landed, so the framework's modify listener can suppress its own
-        // ripple.
-        expect(hooks.callLog).toEqual([writeCall!.path]);
+        const writeCalls = recorder.log.filter((entry) => entry.method === "write");
+        expect(result.status).toBe("ok");
+        expect(writeCalls).toHaveLength(1);
+        expect(writeCalls[0]?.path).toBe(".pagelet/draft-pagelet-review-2026-06-03.md");
+        expect(hooks.callLog).toEqual([writeCalls[0]!.path]);
     });
 
     it("chains externalMarkSelfWrite when configured", async () => {
@@ -507,7 +471,7 @@ describe("createPaReviewRuntime", () => {
         return { emit: jest.fn() };
     }
 
-    it("isRecentSelfWrite reflects provider executeWrite-driven marks", async () => {
+    it("tracks a provider write until runtime disposal", async () => {
         const fake = makeAppLike();
         const runtime = createPaReviewRuntime({
             app: makeFakeApp(fake.adapter),
@@ -531,24 +495,6 @@ describe("createPaReviewRuntime", () => {
         expect(snap).toHaveLength(1);
         expect(runtime.isRecentSelfWrite(snap[0]!)).toBe(true);
         runtime.dispose();
-    });
-
-    it("dispose() clears the external registry's TTL state", async () => {
-        const fake = makeAppLike();
-        const runtime = createPaReviewRuntime({
-            app: makeFakeApp(fake.adapter),
-            getPageletSettings: defaultSettings,
-            previewRenderer: silentRenderer(),
-            fsProbe: null,
-            debugObserver: silentObserver(),
-        });
-        await runtime.toolProvider.capability.executeWrite(
-            defaultInput(),
-            makeContext(),
-            makeExecuteHooks(),
-        );
-        expect(runtime.selfWriteSnapshot()).toHaveLength(1);
-        runtime.dispose();
         expect(runtime.selfWriteSnapshot()).toEqual([]);
     });
 
@@ -571,42 +517,8 @@ describe("createPaReviewRuntime", () => {
         expect(bundle.additionalCapabilityProviders).toHaveLength(1);
         expect(bundle.additionalCapabilityProviders[0]).toBe(runtime.toolProvider);
         expect(bundle.writeAction.previewRenderer).toBeDefined();
-        runtime.dispose();
-    });
-
-    it("ActionExecutor is exposed and bound to the same registry", async () => {
-        // Sanity check: the runtime exposes a single ActionExecutor; tests
-        // that exercise the 4 gates via this executor would observe marks
-        // on the same external registry the plugin consults. We assert the
-        // shape only; the framework's own test suite covers the gate logic.
-        const fake = makeAppLike();
-        const runtime = createPaReviewRuntime({
-            app: makeFakeApp(fake.adapter),
-            getPageletSettings: defaultSettings,
-            previewRenderer: silentRenderer(),
-            fsProbe: null,
-            debugObserver: silentObserver(),
-        });
         const executor: ActionExecutor = runtime.actionExecutor;
         expect(typeof executor.execute).toBe("function");
         runtime.dispose();
-    });
-});
-
-// ---------------------------------------------------------------------------
-// Cross-check: SelfWriteRegistry contract still holds
-// ---------------------------------------------------------------------------
-
-describe("createSelfWriteRegistry (framework helper sanity)", () => {
-    it("isRecentSelfWrite flips true after markSelfWrite", () => {
-        // The runtime relies on this contract; we re-assert it here so a
-        // future framework change that broke it would surface in the
-        // Pagelet suite as well (defense in depth).
-        const reg = createSelfWriteRegistry();
-        expect(reg.isRecentSelfWrite("a.md")).toBe(false);
-        reg.markSelfWrite("a.md");
-        expect(reg.isRecentSelfWrite("a.md")).toBe(true);
-        reg.dispose();
-        expect(reg.isRecentSelfWrite("a.md")).toBe(false);
     });
 });

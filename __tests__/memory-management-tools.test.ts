@@ -19,7 +19,6 @@ const MEMORY_MANAGEMENT_TOOL_NAMES = [
     "query_memories",
     "get_memory_usage",
 ] as const;
-const MANAGE_MEMORY_TOOL_NAME = "manage_memory" as const;
 
 function createHost(): AiServiceHost {
     return {
@@ -111,29 +110,6 @@ describe("B-140 T-08 Memory management Chat tools", () => {
             for (const name of MEMORY_MANAGEMENT_TOOL_NAMES) {
                 expect(exportedNames.has(name)).toBe(true);
             }
-        }
-    });
-
-    it("exports and admits the fixed Memory action tool through its host port", () => {
-        const host = createHost();
-        (host as { memoryActions?: { execute: unknown } }).memoryActions = {
-            execute: jest.fn(),
-        };
-
-        const registry = createRuntimeRegistry(host);
-
-        expect(registry.getDefinition(MANAGE_MEMORY_TOOL_NAME)).toMatchObject({
-            name: MANAGE_MEMORY_TOOL_NAME,
-            permission: "memory-management",
-            sourceBoundary: "memory",
-        });
-        expect(registry.canExecute(MANAGE_MEMORY_TOOL_NAME)).toMatchObject({ allowed: true });
-
-        const exported = registry.exportProviderSchemasSafe();
-        expect(exported.ok).toBe(true);
-        if (exported.ok) {
-            expect(exported.schemas.map((schema) => schema.function.name))
-                .toContain(MANAGE_MEMORY_TOOL_NAME);
         }
     });
 

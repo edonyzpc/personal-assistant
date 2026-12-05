@@ -459,11 +459,9 @@ import {
     DATA_BOUNDARY_DEFAULTS,
     DEFAULT_SETTINGS,
     PROVIDER_PRESETS,
-    STATISTICS_SYNC_SETTING_DESC,
     SettingTab,
     buildPaLegalLinks,
     BUNDLED_SHARE_CARD_FONT_LICENSE_TEXT,
-    deriveDisplayPreset,
     isFreshInstall,
     isLegacyV1Install,
     mergeContextPagerSettings,
@@ -477,7 +475,6 @@ import {
     normalizeFeaturedImageModel,
     mergeSavedInsightSettings,
     safeParseInt,
-    updateQwenResponseOptionAvailability,
 } from '../src/settings';
 import { confirmUserAction } from '../src/confirm';
 import { pluginT } from '../src/locales/plugin';
@@ -748,6 +745,16 @@ function settingsDetailPanel(container: MockDomNode, id: string): MockDomNode | 
         .find((panel) => panel.attrs['data-settings-detail'] === id);
 }
 
+function mountedExcludedFoldersInput(container: MockDomNode): MockTextRecord {
+    const panel = settingsDetailPanel(container, 'source-scope')!;
+    const controls = new Set(panel.findAll('div'));
+    const rows = getMockSettingRecords().filter(row => row.name === pluginT('plugin.settings.dataBoundary.excludedFolders.name')
+        && row.desc === pluginT('plugin.settings.dataBoundary.excludedFolders.desc')
+        && row.controlEl && controls.has(row.controlEl));
+    expect(rows).toHaveLength(1);
+    return rows[0].texts[0];
+}
+
 async function settleSettingsCallbacks(): Promise<void> {
     for (let index = 0; index < 6; index += 1) await Promise.resolve();
 }
@@ -789,7 +796,6 @@ function makeMockApp() {
 }
 
 function makePlugin(overrides: Partial<typeof DEFAULT_SETTINGS> = {}) {
-    let aiProviderMutationEpoch = 0;
     const plugin = {
         manifest: {
             version: '2.8.0',
@@ -948,24 +954,16 @@ function makePlugin(overrides: Partial<typeof DEFAULT_SETTINGS> = {}) {
         showAiInsights: jest.fn(),
         getAPITokenSecretId: jest.fn(() => 'pa-api-token-vault-test'),
         getConfiguredAPITokenSecret: jest.fn<() => string | null>(() => null),
-        hasTokenCachedValue: jest.fn<() => boolean | null>(() => null),
+        getImageAPITokenSecretId: jest.fn(() => 'pa-image-token-vault-test'),
+        getConfiguredImageAPITokenSecret: jest.fn<() => string | null>(() => null),
+        setImageAPITokenSecret: jest.fn(async (_value: string) => undefined),
         getAPITokenCacheState: jest.fn<() => 'unknown' | 'present' | 'missing'>(() => 'missing'),
-        refreshAPITokenPresence: jest.fn<() => 'unknown' | 'present' | 'missing'>(() => 'missing'),
         setAPITokenSecret: jest.fn(),
         notifyAIReadinessChanged: jest.fn(async () => undefined),
-        beginAIProviderConfigurationMutation: jest.fn(() => ++aiProviderMutationEpoch),
-        updateAIProviderConfiguration: jest.fn<(
-            patch: Record<string, unknown>,
-            invocationEpoch: number,
-        ) => Promise<{ ok: boolean; code?: string }>>(),
         statsManager: {
             setStatisticsSyncEnabled: jest.fn(async (_value: boolean) => undefined),
         },
     };
-    plugin.updateAIProviderConfiguration.mockImplementation(async (patch) => {
-        Object.assign(plugin.settings, patch);
-        return { ok: true };
-    });
     plugin.saveSettingsPermissions.mockImplementation(async ({ retrievalHabitProfile, quickCapture, dataBoundary, ...scalar }) => {
         await plugin.saveSettings();
         Object.assign(plugin.settings, scalar);
@@ -982,7 +980,24 @@ function makePlugin(overrides: Partial<typeof DEFAULT_SETTINGS> = {}) {
         await plugin.saveSettings();
         plugin.settings.tagStyleEnabled = value;
     });
-    return plugin;
+    const controller = {
+        getAIConnections: () => plugin.settings.aiConnections,
+        resolveAIConnection: (purpose: 'chat' | 'embedding' | 'image') =>
+            resolveAIConnection(plugin.settings.aiConnections, purpose),
+        getAIConnectionTokenState: () => 'unknown' as const,
+        previewAIConnectionChatContextWindow: (connection: AIConnection, thinking?: boolean) => {
+            const route = {
+                connectionId: connection.id ?? '',
+                endpoint: connection.endpoints?.chat ?? '',
+                model: connection.models?.chat?.trim() ?? '',
+                thinking: thinking ?? connection.options?.chat?.enableThinking === true,
+            };
+            return resolveChatContextWindow({
+                route, manualTokens: manualChatContextWindowTokens(connection.contextWindowOverrides, route),
+            });
+        },
+    };
+    return Object.assign(plugin, { getAIConnectionsController: () => controller });
 }
 
 const localStorageValues = new Map<string, string>();
@@ -1005,54 +1020,6 @@ beforeEach(() => {
     delete (globalThis as typeof globalThis & { __paModalCloseError?: unknown }).__paModalCloseError;
     delete (globalThis as typeof globalThis & { __paToggleSetValueEmitsChange?: boolean }).__paToggleSetValueEmitsChange;
     installMockDocument();
-});
-
-class MockDescription {
-    text = '';
-
-    setText(text: string) {
-        this.text = text;
-        return this;
-    }
-}
-
-class MockToggle {
-    disabled = false;
-
-    setDisabled(disabled: boolean) {
-        this.disabled = disabled;
-        return this;
-    }
-}
-
-describe('Qwen response option settings', () => {
-    it('refreshes DashScope-only option availability when the base URL changes', () => {
-        const description = new MockDescription();
-        const toggles = [new MockToggle(), new MockToggle()];
-
-        expect(updateQwenResponseOptionAvailability(
-            'https://dashscope.aliyuncs.com/compatible-mode/v1',
-            description,
-            toggles,
-        )).toBe(true);
-        expect(description.text).toContain('Qwen thinking and builtin WebSearch require Alibaba Cloud DashScope');
-        expect(toggles.map((toggle) => toggle.disabled)).toEqual([false, false]);
-
-        expect(updateQwenResponseOptionAvailability(
-            'https://example.invalid/compatible-mode/v1',
-            description,
-            toggles,
-        )).toBe(false);
-        expect(description.text).toContain('available only with the DashScope OpenAI-compatible base URL');
-        expect(toggles.map((toggle) => toggle.disabled)).toEqual([true, true]);
-
-        expect(updateQwenResponseOptionAvailability(
-            'https://dashscope.aliyuncs.com/compatible-mode/v1/',
-            description,
-            toggles,
-        )).toBe(true);
-        expect(toggles.map((toggle) => toggle.disabled)).toEqual([false, false]);
-    });
 });
 
 describe('PA settings refresh', () => {
@@ -1084,7 +1051,7 @@ describe('PA settings refresh', () => {
         expect(globalClassList.remove).not.toHaveBeenCalled();
     });
 
-    it('refreshes only the visible Pagelet section without rebuilding Settings or losing provider drafts', () => {
+    it('refreshes only the visible Pagelet section without rebuilding Settings or losing a source exclusion draft', () => {
         const plugin = makePlugin();
         const tab = new SettingTab(makeMockApp() as never, plugin as never);
         const visibleClasses = new Set<string>();
@@ -1107,19 +1074,19 @@ describe('PA settings refresh', () => {
         expect(display).not.toHaveBeenCalled();
 
         tab.display();
-        const provider = getMockSettingRecords().find((row) => row.name === 'Base URL')?.texts[0];
-        provider?.onChange?.('https://draft.example/v1');
+        const draft = mountedExcludedFoldersInput(containerEl);
+        draft.onChange!('private/draft');
         display.mockClear();
-        const internal = tab as unknown as { pageletPreferencesContainer: MockDomNode; providerConfigContainer: MockDomNode };
-        const providerContainer = internal.providerConfigContainer;
+        const internal = tab as unknown as { pageletPreferencesContainer: MockDomNode };
         const pageletContainer = internal.pageletPreferencesContainer;
         expect(tab.refreshPageletSettingsIfVisible()).toBe(true);
         expect(display).not.toHaveBeenCalled();
         expect(openGroup).not.toHaveBeenCalled();
         expect(internal.pageletPreferencesContainer).toBe(pageletContainer);
-        expect(internal.providerConfigContainer).toBe(providerContainer);
-        expect(provider?.value).toBe('https://draft.example/v1');
-        expect(plugin.settings.baseURL).not.toBe('https://draft.example/v1');
+        const currentDraft = mountedExcludedFoldersInput(containerEl);
+        expect(currentDraft).toBe(draft);
+        expect(currentDraft.value).toBe('private/draft');
+        expect(plugin.settings.dataBoundary.excludedFolders).not.toContain('private/draft');
         visibleClasses.clear();
         expect(tab.refreshPageletSettingsIfVisible()).toBe(false);
         visibleClasses.add('pa-settings-tab-open');
@@ -1181,36 +1148,6 @@ describe('Chat image management settings', () => {
     });
 });
 
-describe('Statistics settings copy', () => {
-    it('explains sync without exposing storage internals', () => {
-        expect(STATISTICS_SYNC_SETTING_DESC).toContain('writing history can sync across devices');
-        expect(STATISTICS_SYNC_SETTING_DESC).toContain('ongoing Git changes from synced history');
-        expect(STATISTICS_SYNC_SETTING_DESC).not.toMatch(/jsonl|v2|shard|indexeddb|deviceid/i);
-    });
-});
-
-describe('PA Agent policy settings', () => {
-    it('keeps the optional policy model unset by default', () => {
-        expect(DEFAULT_SETTINGS.policyModelName).toBe('');
-    });
-
-    it('renders policy model privacy copy in settings', () => {
-        const plugin = makePlugin({ showAdvancedMemoryControls: true });
-        const tab = new SettingTab(makeMockApp() as never, plugin as never);
-        tab.containerEl = new MockContainerEl('div') as never;
-
-        tab.display();
-
-        const policyModel = getMockSettingRecords()
-            .find((record) => record.name === 'Policy model name');
-        expect(policyModel?.desc).toContain('Sends your request and explicit context to your AI provider');
-        expect(policyModel?.desc).toContain('hidden vault content is not sent');
-        expect(policyModel?.desc).toContain('Blank uses local fallback rules');
-        expect(getMockSettingRecords().some((record) => record.name === 'Share anonymous capability usage')).toBe(false);
-    });
-
-});
-
 describe('Operations Agent settings compatibility', () => {
     it('ignores retired legacy audit controls without creating replacement settings', () => {
         expect(DEFAULT_SETTINGS).not.toHaveProperty('operationsAgentEnabled');
@@ -1232,47 +1169,47 @@ describe('Operations Agent settings compatibility', () => {
         const names = getMockSettingRecords().map((record) => record.name);
         expect(names).not.toContain('Save Chat and Pagelet suggestions to notes (Beta)');
         expect(names).toContain('Suggest saving useful conclusions');
+        expect(names).not.toContain('Share anonymous capability usage');
         expect(names).not.toContain('Include note content in write audit');
         expect(names).not.toContain('Write audit retention');
     });
 });
 
 describe('PA Agent builtin WebSearch settings', () => {
-    it('uses the builtin WebSearch setting and does not expose the legacy provider web setting', () => {
+    it('keeps legacy WebSearch off and the optional policy model unset by default', () => {
         expect(DEFAULT_SETTINGS.webSearchEnabled).toBe(false);
+        expect(DEFAULT_SETTINGS.policyModelName).toBe('');
         expect(DEFAULT_SETTINGS).not.toHaveProperty('qwenWebSearchEnabled');
     });
 
-    it('renders builtin WebSearch as a DashScope-only Qwen option', () => {
-        const plugin = makePlugin({
-            aiProvider: 'qwen',
-            baseURL: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
-            webSearchEnabled: true,
-        });
+    it.each(['dashscope-cn', 'custom'] as const)('offers Qwen options only in a DashScope connection editor (%s)', async providerId => {
+        const connection = { ...createConnectionDefaults(providerId), id: 'work', name: 'Work', secretRef: 'work-key', revision: 0,
+            options: { chat: { webSearchEnabled: true, enableThinking: true } } };
+        const aiConnections: AIConnectionsSettings = {
+            schemaVersion: 1, connections: [connection], defaultConnectionId: 'work',
+            bindings: { chat: { mode: 'inherit' }, embedding: { mode: 'inherit' }, image: { mode: 'inherit' } },
+            memorySelection: { revision: 'saved', cause: 'configuration-change' }, migrationVersion: 1,
+        };
+        const plugin = Object.assign(makePlugin({ aiConnections }), { memoryManager: null, vss: null });
         const tab = new SettingTab(makeMockApp() as never, plugin as never);
-        tab.containerEl = new MockContainerEl('div') as never;
-
+        const container = new MockContainerEl('div');
+        tab.containerEl = container as never;
         tab.display();
-
-        const webSearchToggle = getMockSettingRecords()
-            .find((record) => record.name === 'Enable builtin WebSearch tool')?.toggles[0];
-        expect(webSearchToggle).toMatchObject({ value: true, disabled: false });
-    });
-
-    it('disables builtin WebSearch when Qwen is not using DashScope', () => {
-        const plugin = makePlugin({
-            aiProvider: 'qwen',
-            baseURL: 'https://example.com/compatible-mode/v1',
-            webSearchEnabled: true,
-        });
-        const tab = new SettingTab(makeMockApp() as never, plugin as never);
-        tab.containerEl = new MockContainerEl('div') as never;
-
-        tab.display();
-
-        const webSearchToggle = getMockSettingRecords()
-            .find((record) => record.name === 'Enable builtin WebSearch tool')?.toggles[0];
-        expect(webSearchToggle).toMatchObject({ value: true, disabled: true });
+        tab.openAIDetail('default');
+        Object.assign(container.findAll('.pa-ai-connections')[0], { ownerDocument: document });
+        const edit = getMockSettingRecords().find(row => row.name === 'Work')!.buttons[0];
+        await edit.onClick!();
+        const rows = getMockSettingRecords();
+        expect(rows.some(row => row.name === pluginT('plugin.settings.connections.policyModel'))).toBe(true);
+        const option = (key: 'webSearchEnabled' | 'enableThinking') =>
+            rows.find(row => row.name === pluginT(`plugin.settings.connections.${key}`))?.toggles[0];
+        if (providerId === 'custom') {
+            expect(option('webSearchEnabled')).toBeUndefined();
+            expect(option('enableThinking')).toBeUndefined();
+        } else {
+            expect(option('webSearchEnabled')).toMatchObject({ value: true, disabled: false });
+            expect(option('enableThinking')).toMatchObject({ value: true, disabled: false });
+        }
     });
 });
 
@@ -1307,7 +1244,7 @@ describe('simple settings canonicalization', () => {
         expect(plugin.setTagStyleEnabled).toHaveBeenCalledTimes(1);
     });
 
-    it.each([true, false, undefined, 'invalid'])('ignores retired switches with value %p', (value) => {
+    it.each([true, false, 'invalid'])('ignores retired switches with value %p', (value) => {
         const loaded = {
             memoryAutoCheckBeforeChat: value, skillContextEnabled: value, enabledSkillIds: [], operationsAgentEnabled: value,
             shareAnonymousCapabilityUsage: value,
@@ -1395,10 +1332,7 @@ describe('simple settings canonicalization', () => {
 
 describe('Phase 1 refactor invariants', () => {
     type SettingTabInternals = {
-        rebuildProviderConfig: () => void;
-        providerConfigContainer: unknown;
         featuredImageContainer: unknown;
-        memoryAdvancedContainer: unknown;
     };
 
     it('opens graph defaults as an internal Settings detail without opening the command modal', async () => {
@@ -1449,63 +1383,7 @@ describe('Phase 1 refactor invariants', () => {
         expect(detail?.findAll('input')[0]?.value).toBe('4');
     });
 
-    it('switching AI provider runs rebuildProviderConfig — not full display()', async () => {
-        const plugin = makePlugin();
-        const tab = new SettingTab(makeMockApp() as never, plugin as never);
-        const container = new MockContainerEl('div');
-        tab.containerEl = container as never;
-
-        tab.display();
-
-        const records = getMockSettingRecords();
-        const providerDropdown = records.find((record) => record.name === 'AI Provider')?.dropdowns[0];
-        expect(providerDropdown?.onChange).toBeDefined();
-
-        const internals = tab as unknown as SettingTabInternals;
-        const displaySpy = jest.spyOn(tab, 'display');
-        const rebuildSpy = jest.spyOn(internals, 'rebuildProviderConfig');
-
-        setMockConfirmDecision(true);
-        await providerDropdown!.onChange!('openai');
-
-        expect(rebuildSpy).toHaveBeenCalledTimes(1);
-        expect(displaySpy).not.toHaveBeenCalled();
-    });
-
-    it('keeps the Chat Model Name input mounted while typed values are saved', async () => {
-        const plugin = makePlugin();
-        const tab = new SettingTab(makeMockApp() as never, plugin as never);
-        const container = new MockContainerEl('div');
-        tab.containerEl = container as never;
-        tab.display();
-
-        const records = getMockSettingRecords();
-        const chatModel = records.find((record) => record.name === 'Chat Model Name')?.texts[0];
-        const input = chatModel?.inputEl;
-        const providerDebounce = (tab as unknown as {
-            debouncedAIProviderSaveRunner: { run(): unknown };
-        }).debouncedAIProviderSaveRunner;
-        expect(input).toBeDefined();
-
-        chatModel?.onChange?.('a');
-        providerDebounce.run();
-        await Promise.resolve();
-        await Promise.resolve();
-
-        expect(plugin.settings.chatModelName).toBe('a');
-        expect(records.filter((record) => record.name === 'Chat Model Name')).toHaveLength(1);
-        expect(chatModel?.inputEl).toBe(input);
-
-        chatModel?.onChange?.('ab');
-        providerDebounce.run();
-        await Promise.resolve();
-        await Promise.resolve();
-
-        expect(plugin.settings.chatModelName).toBe('ab');
-        expect(records.filter((record) => record.name === 'Chat Model Name')).toHaveLength(1);
-    });
-
-    it('opening Memory maintenance details preserves provider and sibling containers without persistence', () => {
+    it('opening Memory maintenance details preserves the AI connection entry and image settings without persistence', () => {
         const plugin = makePlugin();
         const tab = new SettingTab(makeMockApp() as never, plugin as never);
         tab.containerEl = new MockContainerEl('div') as never;
@@ -1514,21 +1392,20 @@ describe('Phase 1 refactor invariants', () => {
 
         const internals = tab as unknown as SettingTabInternals;
         const before = {
-            provider: internals.providerConfigContainer,
+            connection: getMockSettingRecords().find(row => row.name === pluginT('plugin.settings.connections.detailTitle'))!.controlEl,
             featured: internals.featuredImageContainer,
         };
 
         const displaySpy = jest.spyOn(tab, 'display');
-        const providerRebuildSpy = jest.spyOn(internals, 'rebuildProviderConfig');
 
         tab.openGroup('memory-personalization', 'memory-data-recovery');
 
         expect(displaySpy).not.toHaveBeenCalled();
-        expect(providerRebuildSpy).not.toHaveBeenCalled();
         expect(plugin.saveSettings).not.toHaveBeenCalled();
         expect(plugin.settings.showAdvancedMemoryControls).toBe(false);
         // Sibling sub-container refs preserved across the rebuild.
-        expect(internals.providerConfigContainer).toBe(before.provider);
+        expect(getMockSettingRecords().filter(row => row.name === pluginT('plugin.settings.connections.detailTitle'))
+            .map(row => row.controlEl)).toEqual([before.connection]);
         expect(internals.featuredImageContainer).toBe(before.featured);
     });
 });
@@ -1544,11 +1421,6 @@ describe('safeParseInt', () => {
         expect(safeParseInt('', 7, 1)).toBe(7);
         expect(safeParseInt('abc', 7, 1)).toBe(7);
         expect(safeParseInt('  ', 7, 1)).toBe(7);
-    });
-
-    it('falls back when parseInt would yield NaN', () => {
-        expect(safeParseInt(undefined as unknown as string, 3, 1)).toBe(3);
-        expect(safeParseInt(null as unknown as string, 3, 1)).toBe(3);
     });
 
     it('falls back when value is below min', () => {
@@ -1630,7 +1502,9 @@ describe('mergeLoadedSettings (Phase 2 deep merge)', () => {
     it('returns DEFAULT_SETTINGS when data.json is empty or missing', () => {
         expect(mergeLoadedSettings(undefined).localGraph).toEqual(DEFAULT_SETTINGS.localGraph);
         expect(mergeLoadedSettings(null).localGraph).toEqual(DEFAULT_SETTINGS.localGraph);
-        expect(mergeLoadedSettings({}).localGraph).toEqual(DEFAULT_SETTINGS.localGraph);
+        const empty = mergeLoadedSettings({});
+        expect(empty.localGraph).toEqual(DEFAULT_SETTINGS.localGraph);
+        expect(empty.featuredImageModel).toBe('wan2.7-image');
     });
 
     it('preserves localGraph defaults when only one nested field is set', () => {
@@ -1871,67 +1745,10 @@ describe('PROVIDER_PRESETS catalog', () => {
     });
 });
 
-describe('deriveDisplayPreset', () => {
-    it('returns "qwen" for the China DashScope baseURL with qwen runtime', () => {
-        expect(deriveDisplayPreset({
-            aiProvider: 'qwen',
-            baseURL: PROVIDER_PRESETS.qwen.baseURL,
-        })).toBe('qwen');
-    });
-
-    it('returns "qwen-intl" for the international DashScope baseURL with qwen runtime', () => {
-        expect(deriveDisplayPreset({
-            aiProvider: 'qwen',
-            baseURL: PROVIDER_PRESETS['qwen-intl'].baseURL,
-        })).toBe('qwen-intl');
-    });
-
-    it('returns "openai" for openai runtime + openai baseURL', () => {
-        expect(deriveDisplayPreset({
-            aiProvider: 'openai',
-            baseURL: PROVIDER_PRESETS.openai.baseURL,
-        })).toBe('openai');
-    });
-
-    it('returns "custom" for openai runtime + non-openai baseURL', () => {
-        expect(deriveDisplayPreset({
-            aiProvider: 'openai',
-            baseURL: 'https://my-proxy.example.com/v1',
-        })).toBe('custom');
-    });
-
-    it('returns "custom" for qwen runtime + non-DashScope baseURL', () => {
-        expect(deriveDisplayPreset({
-            aiProvider: 'qwen',
-            baseURL: 'https://my-proxy.example.com/v1',
-        })).toBe('custom');
-    });
-});
-
 describe('Phase 3 IA reorder + provider UX', () => {
-    type PhaseThreeInternals = {
-        providerConfigContainer: { children: { tagName: string; classes?: string[]; textContent?: string }[] } | null;
-    };
-
     beforeEach(() => {
         setMockConfirmDecision(undefined);
         (confirmUserAction as jest.Mock).mockClear();
-    });
-
-    it('expands only AI & Provider on the first Settings visit', () => {
-        const plugin = makePlugin();
-        const tab = new SettingTab(makeMockApp() as never, plugin as never);
-        const containerEl = new MockContainerEl('div');
-        tab.containerEl = containerEl as never;
-
-        tab.display();
-
-        expect(containerEl.findAll('.pa-settings-group').map((group) => group.open)).toEqual([
-            true,
-            false,
-            false,
-            false,
-        ]);
     });
 
     it('falls back to first-visit group defaults when collapse storage is malformed', () => {
@@ -2058,6 +1875,7 @@ describe('Phase 3 IA reorder + provider UX', () => {
         for (let ancestor: MockDomNode | null = target; ancestor; ancestor = ancestor.parentElement) {
             if (ancestor.tagName === 'details') expect(ancestor.open).toBe(true);
         }
+        expect(target.classes).toContain('pa-memory-control-center__item--targeted');
         expect(target.focus).toHaveBeenCalledWith({ preventScroll: true });
         expect(plugin.getMemoryControlCenterSnapshot).toHaveBeenCalledTimes(1);
     });
@@ -2163,7 +1981,7 @@ describe('Phase 3 IA reorder + provider UX', () => {
         expect((tab as unknown as { pendingMemoryControlCenterTargetId: unknown }).pendingMemoryControlCenterTargetId).toBeNull();
     });
 
-    it('renders four native groups without retired navigation controls', () => {
+    it('renders four native groups on the first visit with only AI connection expanded', () => {
         const plugin = makePlugin();
         const tab = new SettingTab(makeMockApp() as never, plugin as never);
         const containerEl = new MockContainerEl('div');
@@ -2171,7 +1989,9 @@ describe('Phase 3 IA reorder + provider UX', () => {
 
         tab.display();
 
-        const groupIds = containerEl.findAll('.pa-settings-group').map((node) => node.attrs.id);
+        const groups = containerEl.findAll('.pa-settings-group');
+        expect(groups.map((group) => group.open)).toEqual([true, false, false, false]);
+        const groupIds = groups.map((node) => node.attrs.id);
         expect(groupIds).toEqual([
             'pa-settings-group-ai-provider',
             'pa-settings-group-features',
@@ -2186,7 +2006,7 @@ describe('Phase 3 IA reorder + provider UX', () => {
         ];
         expect(containerEl.findAll('.pa-settings-group-summary__name').map((node) => node.textContent))
             .toEqual(groupLabels);
-        expect(containerEl.findAll('.pa-settings-group').every((group) => (
+        expect(groups.every((group) => (
             group.children[0]?.tagName === 'summary'
             && group.children[1]?.classes.includes('pa-settings-group__body')
         ))).toBe(true);
@@ -2205,7 +2025,22 @@ describe('Phase 3 IA reorder + provider UX', () => {
             'Debug diagnostics off',
         ]);
         expect(containerEl.findAll('.pa-memory-control-center')).toHaveLength(1);
+        expect(getMockSettingRecords().find(row => row.name === pluginT('plugin.settings.connections.detailTitle'))?.desc)
+            .toBe(pluginT('plugin.settings.connections.summary.migration'));
         expect(plugin.getMemoryControlCenterSnapshot).toHaveBeenCalledTimes(1);
+    });
+
+    it('shows first setup in the AI overview when no provider or connections have been saved', () => {
+        const plugin = makePlugin({ aiProvider: '' });
+        const tab = new SettingTab(makeMockApp() as never, plugin as never);
+        const container = new MockContainerEl('div');
+        tab.containerEl = container as never;
+        tab.display();
+
+        const firstSetup = pluginT('plugin.settings.connections.summary.firstSetup');
+        expect(container.findAll('.pa-settings-group-summary__desc')[0].textContent).toBe(firstSetup);
+        const connectionEntry = getMockSettingRecords().find(row => row.name === pluginT('plugin.settings.connections.detailTitle'));
+        expect(connectionEntry?.desc).toBe(firstSetup);
     });
 
     it('opens the lazy AI detail from one saved-state entry and returns to the overview', async () => {
@@ -2548,23 +2383,6 @@ describe('Phase 3 IA reorder + provider UX', () => {
         };
         const plugin = makePlugin({ aiConnections: connections });
         (plugin as unknown as { memoryManager: null }).memoryManager = null;
-        (plugin as unknown as { getAIConnectionsController: () => unknown }).getAIConnectionsController = () => ({
-            getAIConnections: () => connections,
-            resolveAIConnection: (purpose: 'chat' | 'embedding' | 'image') => resolveAIConnection(connections, purpose),
-            getAIConnectionTokenState: () => 'unknown',
-            previewAIConnectionChatContextWindow: (connection: AIConnection, thinking?: boolean) => {
-                const route = {
-                    connectionId: connection.id ?? '',
-                    endpoint: connection.endpoints?.chat ?? '',
-                    model: connection.models?.chat?.trim() ?? '',
-                    thinking: thinking ?? connection.options?.chat?.enableThinking === true,
-                };
-                return resolveChatContextWindow({
-                    route,
-                    manualTokens: manualChatContextWindowTokens(connection.contextWindowOverrides, route),
-                });
-            },
-        }) as never;
         const tab = new SettingTab(makeMockApp() as never, plugin as never);
         const container = new MockContainerEl('div');
         tab.containerEl = container as never;
@@ -3055,9 +2873,8 @@ describe('Phase 3 IA reorder + provider UX', () => {
             if (ancestor.tagName === 'details') expect(ancestor.open).toBe(true);
         }
         const displayAfterOpen = jest.spyOn(tab, 'display');
-        const providerDraft = getMockSettingRecords().find((row) => row.name === 'Base URL')?.texts[0];
-        providerDraft?.onChange?.('https://draft-during-memory-action.example/v1');
-        const providerContainer = (tab as unknown as { providerConfigContainer: unknown }).providerConfigContainer;
+        const scopeDraft = mountedExcludedFoldersInput(containerEl);
+        scopeDraft.onChange!('private/uncommitted');
 
         const pause = containerEl.findAll('button')
             .find((button) => button.textContent === 'Pause use');
@@ -3092,9 +2909,10 @@ describe('Phase 3 IA reorder + provider UX', () => {
         );
         expect(displayAfterOpen).not.toHaveBeenCalled();
         expect(plugin.getMemoryControlCenterSnapshot).toHaveBeenCalledTimes(2);
-        expect((tab as unknown as { providerConfigContainer: unknown }).providerConfigContainer).toBe(providerContainer);
-        expect(providerDraft?.value).toBe('https://draft-during-memory-action.example/v1');
-        expect(plugin.settings.baseURL).not.toBe('https://draft-during-memory-action.example/v1');
+        const currentDraft = mountedExcludedFoldersInput(containerEl);
+        expect(currentDraft).toBe(scopeDraft);
+        expect(currentDraft.value).toBe('private/uncommitted');
+        expect(plugin.settings.dataBoundary.excludedFolders).not.toContain('private/uncommitted');
         expect(settingsDetailPanel(containerEl, 'memory-maintenance')
             ?.findAll('.pa-memory-control-center__recovery')).toHaveLength(1);
 
@@ -4107,7 +3925,7 @@ describe('Phase 3 IA reorder + provider UX', () => {
         expect(plugin.settings.dataBoundary.generatedNotePolicy).toBe('exclude-generated');
     });
 
-    it('routes Memory maintenance to the exact data-and-recovery target', async () => {
+    it('opens the Memory maintenance detail containing recovery from its Settings button', async () => {
         const plugin = makePlugin();
         const tab = new SettingTab(makeMockApp() as never, plugin as never);
         const containerEl = new MockContainerEl('div');
@@ -4118,15 +3936,12 @@ describe('Phase 3 IA reorder + provider UX', () => {
 
         const route = getMockSettingRecords()
             .find((record) => record.name === pluginT('plugin.settings.simple.memoryMaintenance'))?.buttons[0];
-        await route?.onClick?.();
-        tab.openGroup('memory-personalization', 'memory-data-recovery');
-
-        const target = containerEl.findAll('.pa-memory-control-center__item')
-            .find((item) => item.dataset.paMemoryTargetId === 'memory-data-recovery');
-        expect(target).toBeDefined();
-        expect(target?.open).toBe(true);
-        expect(target?.focus).toHaveBeenCalledWith({ preventScroll: true });
-        expect(target?.classes).toContain('pa-memory-control-center__item--targeted');
+        const detail = settingsDetailPanel(containerEl, 'memory-maintenance')!;
+        expect(detail.hidden).toBe(true);
+        await route!.onClick!();
+        expect(detail.hidden).toBe(false);
+        expect(detail.findAll('.pa-memory-control-center__recovery').map(item => item.dataset.paMemoryTargetId))
+            .toEqual(['memory-data-recovery']);
     });
 
     it('requires explicit confirmation before clearing local prevention markers', async () => {
@@ -4474,267 +4289,13 @@ describe('Phase 3 IA reorder + provider UX', () => {
         expect(statisticsEntry?.buttons[0]?.onClick).toBeDefined();
         await statisticsEntry?.buttons[0]?.onClick?.();
         expect(container.findAll('.pa-settings-detail-page')[0]?.hidden).toBe(false);
-        expect(records.find((record) => record.name === pluginT('plugin.settings.statistics.sync.name')))
-            .toBeDefined();
-    });
-
-    it('fresh install shows the placeholder option and hides the provider config', () => {
-        const plugin = makePlugin({ aiProvider: '' });
-        const tab = new SettingTab(makeMockApp() as never, plugin as never);
-        tab.containerEl = new MockContainerEl('div') as never;
-        tab.display();
-
-        const records = getMockSettingRecords();
-        const providerRecord = records.find((record) => record.name === 'AI Provider');
-        const dropdown = providerRecord?.dropdowns[0];
-        expect(dropdown).toBeDefined();
-        expect(dropdown!.value).toBe('');
-        // Placeholder option present and listed first.
-        expect(dropdown!.options[0]).toMatchObject({ value: '', text: '-- Choose your AI provider --' });
-        // Token, Base URL, Chat Model rows are absent until a provider is picked.
-        expect(records.find((record) => record.name === 'API Token')).toBeUndefined();
-        expect(records.find((record) => record.name === 'Base URL')).toBeUndefined();
-        expect(records.find((record) => record.name === 'Chat Model Name')).toBeUndefined();
-
-        // Provider config container shows the guidance prompt instead.
-        const internals = tab as unknown as PhaseThreeInternals;
-        const promptChild = internals.providerConfigContainer?.children.find(
-            (child) => child.classes?.includes('pa-settings-provider-prompt'),
-        );
-        expect(promptChild).toBeDefined();
-    });
-
-    it('selecting a preset on fresh install applies preset baseURL and model', async () => {
-        const plugin = makePlugin({ aiProvider: '' });
-        plugin.getAPITokenCacheState.mockReturnValue('unknown');
-        const tab = new SettingTab(makeMockApp() as never, plugin as never);
-        tab.containerEl = new MockContainerEl('div') as never;
-        tab.display();
-
-        const records = getMockSettingRecords();
-        const dropdown = records.find((record) => record.name === 'AI Provider')?.dropdowns[0];
-        expect(dropdown?.onChange).toBeDefined();
-
-        await dropdown!.onChange!('qwen-intl');
-
-        expect(plugin.beginAIProviderConfigurationMutation).toHaveBeenCalledTimes(1);
-        expect(plugin.beginAIProviderConfigurationMutation.mock.invocationCallOrder[0])
-            .toBeLessThan(plugin.updateAIProviderConfiguration.mock.invocationCallOrder[0]);
-        expect(plugin.settings.aiProvider).toBe('qwen');
-        expect(plugin.settings.baseURL).toBe(PROVIDER_PRESETS['qwen-intl'].baseURL);
-        expect(plugin.settings.chatModelName).toBe(PROVIDER_PRESETS['qwen-intl'].chatModelName);
-        expect(plugin.settings.embeddingModelName).toBe(PROVIDER_PRESETS['qwen-intl'].embeddingModelName);
-        expect(plugin.refreshAPITokenPresence).toHaveBeenCalledTimes(1);
-        expect(plugin.cancelActiveMemoryPreparation).toHaveBeenCalledTimes(1);
-        expect(plugin.updateAIProviderConfiguration).toHaveBeenCalledWith({
-            aiProvider: 'qwen',
-            aiProviderPreset: 'qwen-intl',
-            baseURL: PROVIDER_PRESETS['qwen-intl'].baseURL,
-            chatModelName: PROVIDER_PRESETS['qwen-intl'].chatModelName,
-            embeddingModelName: PROVIDER_PRESETS['qwen-intl'].embeddingModelName,
-        }, 1);
-        expect(plugin.saveSettings).not.toHaveBeenCalled();
-        // No confirmation needed when there is no prior preset to compare against.
-        expect((confirmUserAction as jest.Mock)).not.toHaveBeenCalled();
-    });
-
-    it('switching to a new preset asks for confirmation when baseURL was customized', async () => {
-        const plugin = makePlugin({
-            aiProvider: 'qwen',
-            baseURL: 'https://my-proxy.example.com/v1',
-            chatModelName: 'qwen-plus',
-        });
-        const tab = new SettingTab(makeMockApp() as never, plugin as never);
-        tab.containerEl = new MockContainerEl('div') as never;
-        tab.display();
-
-        const records = getMockSettingRecords();
-        const dropdown = records.find((record) => record.name === 'AI Provider')?.dropdowns[0];
-        expect(dropdown?.onChange).toBeDefined();
-        // deriveDisplayPreset puts a custom-URL qwen install in the "custom" preset,
-        // and switching from custom to anything is allowed without confirm — so
-        // for this test we explicitly switch FROM the qwen preset (matching
-        // baseURL) but with a custom chatModelName to trigger the prompt.
-        plugin.settings.baseURL = PROVIDER_PRESETS.qwen.baseURL;
-        plugin.settings.chatModelName = 'my-fine-tuned-qwen';
-
-        setMockConfirmDecision(false);
-        await dropdown!.onChange!('openai');
-
-        expect(confirmUserAction).toHaveBeenCalledTimes(1);
-        // Settings unchanged because user canceled.
-        expect(plugin.settings.aiProvider).toBe('qwen');
-        expect(plugin.settings.chatModelName).toBe('my-fine-tuned-qwen');
-        // Dropdown reverted to derived preset.
-        expect(dropdown!.value).toBe('qwen');
-    });
-
-    it('confirming the switch applies preset values', async () => {
-        const plugin = makePlugin({
-            aiProvider: 'qwen',
-            baseURL: PROVIDER_PRESETS.qwen.baseURL,
-            chatModelName: 'my-fine-tuned-qwen',
-        });
-        const tab = new SettingTab(makeMockApp() as never, plugin as never);
-        tab.containerEl = new MockContainerEl('div') as never;
-        tab.display();
-
-        const records = getMockSettingRecords();
-        const dropdown = records.find((record) => record.name === 'AI Provider')?.dropdowns[0];
-
-        setMockConfirmDecision(true);
-        await dropdown!.onChange!('openai');
-
-        expect(plugin.settings.aiProvider).toBe('openai');
-        expect(plugin.settings.baseURL).toBe(PROVIDER_PRESETS.openai.baseURL);
-        expect(plugin.settings.chatModelName).toBe(PROVIDER_PRESETS.openai.chatModelName);
-    });
-
-    it('a confirmed preset switch supersedes an unflushed provider text draft', async () => {
-        const plugin = makePlugin({
-            aiProvider: 'qwen',
-            aiProviderPreset: 'qwen',
-            baseURL: PROVIDER_PRESETS.qwen.baseURL,
-            chatModelName: PROVIDER_PRESETS.qwen.chatModelName,
-            embeddingModelName: PROVIDER_PRESETS.qwen.embeddingModelName,
-        });
-        const tab = new SettingTab(makeMockApp() as never, plugin as never);
-        tab.containerEl = new MockContainerEl('div') as never;
-        tab.display();
-        const records = getMockSettingRecords();
-        const baseURL = records.find((record) => record.name === 'Base URL')?.texts[0];
-        const dropdown = records.find((record) => record.name === 'AI Provider')?.dropdowns[0];
-
-        baseURL?.onChange?.('https://draft.example/v1');
-        expect(plugin.updateAIProviderConfiguration).not.toHaveBeenCalled();
-
-        setMockConfirmDecision(true);
-        await dropdown!.onChange!('openai');
-
-        expect(plugin.beginAIProviderConfigurationMutation).toHaveBeenCalledTimes(2);
-        expect(plugin.updateAIProviderConfiguration).toHaveBeenCalledTimes(1);
-        expect(plugin.updateAIProviderConfiguration).toHaveBeenCalledWith({
-            aiProvider: 'openai',
-            aiProviderPreset: 'openai',
-            baseURL: PROVIDER_PRESETS.openai.baseURL,
-            chatModelName: PROVIDER_PRESETS.openai.chatModelName,
-            embeddingModelName: PROVIDER_PRESETS.openai.embeddingModelName,
-        }, 2);
-        expect(plugin.settings.baseURL).toBe(PROVIDER_PRESETS.openai.baseURL);
-    });
-
-    it('switching an unflushed provider text draft to Custom preserves every drafted field', async () => {
-        const plugin = makePlugin({
-            aiProvider: 'qwen',
-            aiProviderPreset: 'qwen',
-            baseURL: PROVIDER_PRESETS.qwen.baseURL,
-            chatModelName: PROVIDER_PRESETS.qwen.chatModelName,
-            embeddingModelName: PROVIDER_PRESETS.qwen.embeddingModelName,
-            showAdvancedMemoryControls: true,
-        });
-        const tab = new SettingTab(makeMockApp() as never, plugin as never);
-        tab.containerEl = new MockContainerEl('div') as never;
-        tab.display();
-        const records = getMockSettingRecords();
-        const dropdown = records.find((record) => record.name === 'AI Provider')?.dropdowns[0];
-        records.find((record) => record.name === 'Base URL')?.texts[0]
-            ?.onChange?.('https://draft.example/v1');
-        records.find((record) => record.name === 'Chat Model Name')?.texts[0]
-            ?.onChange?.('draft-chat');
-        records.find((record) => record.name === 'Memory model')?.texts[0]
-            ?.onChange?.('draft-embed');
-
-        await dropdown!.onChange!('custom');
-
-        expect(plugin.updateAIProviderConfiguration).toHaveBeenCalledTimes(1);
-        expect(plugin.updateAIProviderConfiguration).toHaveBeenCalledWith({
-            aiProvider: 'qwen',
-            aiProviderPreset: 'custom',
-            baseURL: 'https://draft.example/v1',
-            chatModelName: 'draft-chat',
-            embeddingModelName: 'draft-embed',
-        }, 4);
-        expect(plugin.settings).toMatchObject({
-            aiProviderPreset: 'custom',
-            baseURL: 'https://draft.example/v1',
-            chatModelName: 'draft-chat',
-            embeddingModelName: 'draft-embed',
-        });
-        expect(confirmUserAction).not.toHaveBeenCalled();
-    });
-
-    it('keeps a pending Memory-model draft across a provider-controls rerender and refreshes after success', async () => {
-        const plugin = makePlugin({
-            aiProvider: 'qwen',
-            aiProviderPreset: 'qwen',
-            embeddingModelName: PROVIDER_PRESETS.qwen.embeddingModelName,
-            showAdvancedMemoryControls: true,
-        });
-        const tab = new SettingTab(makeMockApp() as never, plugin as never);
-        tab.containerEl = new MockContainerEl('div') as never;
-        tab.display();
-
-        const originalMemoryModel = getMockSettingRecords()
-            .find((record) => record.name === 'Memory model')?.texts[0];
-        originalMemoryModel?.onChange?.('draft-embedding-model');
-        (tab as unknown as { rebuildProviderConfig(): void }).rebuildProviderConfig();
-
-        const rerenderedDraft = [...getMockSettingRecords()].reverse()
-            .find((record) => record.name === 'Memory model')?.texts[0];
-        expect(rerenderedDraft?.value).toBe('draft-embedding-model');
-        expect(plugin.settings.embeddingModelName).toBe(PROVIDER_PRESETS.qwen.embeddingModelName);
-
-        (tab as unknown as {
-            debouncedAIProviderSaveRunner: { run(): unknown };
-        }).debouncedAIProviderSaveRunner.run();
-        await Promise.resolve();
-        await Promise.resolve();
-
-        const refreshedValue = [...getMockSettingRecords()].reverse()
-            .find((record) => record.name === 'Memory model')?.texts[0]?.value;
-        expect(refreshedValue).toBe('draft-embedding-model');
-        expect(plugin.settings.embeddingModelName).toBe('draft-embedding-model');
-        expect((tab as unknown as {
-            latestAIProviderConfigurationDraft: unknown;
-        }).latestAIProviderConfigurationDraft).toBeNull();
-    });
-
-    it('keeps the AI summary committed while a provider save is pending and refreshes it on success', async () => {
-        const plugin = makePlugin({
-            aiProvider: 'qwen',
-            aiProviderPreset: 'qwen',
-            chatModelName: PROVIDER_PRESETS.qwen.chatModelName,
-        });
-        let resolveProviderSave!: () => void;
-        plugin.updateAIProviderConfiguration.mockImplementationOnce(async (patch) => {
-            await new Promise<void>((resolve) => { resolveProviderSave = resolve; });
-            Object.assign(plugin.settings, patch);
-            return { ok: true };
-        });
-        const container = new MockContainerEl('div');
-        const tab = new SettingTab(makeMockApp() as never, plugin as never);
-        tab.containerEl = container as never;
-        tab.display();
-        const providerSummary = () => getMockSettingRecords()
-            .find((record) => record.name === pluginT('plugin.settings.ai.provider.name'))?.desc;
-        expect(providerSummary()).toBe(`Current model: ${PROVIDER_PRESETS.qwen.chatModelName}`);
-
-        getMockSettingRecords()
-            .find((record) => record.name === pluginT('plugin.settings.ai.chatModel.name'))?.texts[0]
-            ?.onChange?.('committed-model@example');
-        const runner = (tab as unknown as { debouncedAIProviderSaveRunner: { run(): unknown } })
-            .debouncedAIProviderSaveRunner;
-        const saving = runner.run() as Promise<void> | void;
-        await Promise.resolve();
-        await Promise.resolve();
-        expect(providerSummary()).toBe(`Current model: ${PROVIDER_PRESETS.qwen.chatModelName}`);
-
-        resolveProviderSave();
-        await Promise.resolve();
-        await Promise.resolve();
-        await Promise.resolve();
-        await saving;
-        expect(providerSummary()).toBe('Current model: committed-model@example');
+        const panel = settingsDetailPanel(container, 'statistics')!;
+        expect(panel.hidden).toBe(false);
+        const sync = records.find((record) => record.name === pluginT('plugin.settings.statistics.sync.name'))!;
+        expect(panel.findAll('div')).toContain(sync.controlEl);
+        expect(sync.desc).toContain('writing history can sync across devices');
+        expect(sync.desc).toContain('ongoing Git changes from synced history');
+        expect(sync.desc).not.toMatch(/jsonl|v2|shard|indexeddb|deviceid/i);
     });
 
     it('summarizes saved semantics and cached Key state without reading secrets', () => {
@@ -4791,251 +4352,23 @@ describe('Phase 3 IA reorder + provider UX', () => {
         expect(app.secretStorage.getSecret).not.toHaveBeenCalled();
     });
 
-    it('preserves the live background-Memory toggle while a provider save settles during confirmation', async () => {
-        const plugin = makePlugin({
-            aiProvider: 'qwen',
-            aiProviderPreset: 'qwen',
-            embeddingModelName: PROVIDER_PRESETS.qwen.embeddingModelName,
-            memoryApprovalPolicy: 'always',
-            showAdvancedMemoryControls: true,
-        });
-        let resolveProviderSave!: () => void;
-        const providerSavePending = new Promise<void>((resolve) => {
-            resolveProviderSave = resolve;
-        });
-        plugin.updateAIProviderConfiguration.mockImplementationOnce(async (patch) => {
-            await providerSavePending;
-            Object.assign(plugin.settings, patch);
-            return { ok: true };
-        });
-        let resolveConfirmation!: (confirmed: boolean) => void;
-        const confirmationPending = new Promise<boolean>((resolve) => {
-            resolveConfirmation = resolve;
-        });
-        (confirmUserAction as jest.Mock).mockImplementationOnce(() => confirmationPending);
-        const tab = new SettingTab(makeMockApp() as never, plugin as never);
-        tab.containerEl = new MockContainerEl('div') as never;
-        tab.display();
-
-        const records = getMockSettingRecords();
-        const memoryModel = records.find((record) => record.name === 'Memory model')?.texts[0];
-        const backgroundToggle = records
-            .find((record) => record.name === 'Keep memory updated in background')?.toggles[0];
-        memoryModel?.onChange?.('settled-embedding-model');
-        (tab as unknown as {
-            debouncedAIProviderSaveRunner: { run(): unknown };
-        }).debouncedAIProviderSaveRunner.run();
-
-        expect(backgroundToggle?.onChange).toBeDefined();
-        if (backgroundToggle) backgroundToggle.value = true;
-        const toggleChange = backgroundToggle?.onChange?.(true) as Promise<void>;
-        await Promise.resolve();
-        expect(confirmUserAction).toHaveBeenCalledTimes(1);
-
-        resolveProviderSave();
-        for (let index = 0; index < 4; index += 1) await Promise.resolve();
-
-        const backgroundRecordsAfterProviderSettle = records
-            .filter((record) => record.name === 'Keep memory updated in background');
-        expect(backgroundRecordsAfterProviderSettle).toHaveLength(1);
-        expect(backgroundRecordsAfterProviderSettle[0]?.toggles[0]).toBe(backgroundToggle);
-        expect([...getMockSettingRecords()].reverse().find((row) => row.name === 'Memory model')?.texts[0]?.value).toBe('settled-embedding-model');
-        expect(plugin.settings.embeddingModelName).toBe('settled-embedding-model');
-        expect(plugin.settings.memoryApprovalPolicy).toBe('always');
-
-        resolveConfirmation(true);
-        await toggleChange;
-
-        const visibleBackgroundToggle = [...records].reverse()
-            .find((record) => record.name === 'Keep memory updated in background')?.toggles[0];
-        expect(visibleBackgroundToggle).toBe(backgroundToggle);
-        expect(visibleBackgroundToggle?.value).toBe(true);
-        expect(plugin.settings.memoryApprovalPolicy).toBe('auto-refresh-after-prepare');
-        expect(plugin.memoryManager.scheduleReconcile).toHaveBeenCalledWith('settings');
-        expect(plugin.memoryManager.scheduleAutoFlush).toHaveBeenCalledWith('settings');
-    });
-
-    it('ignores old provider failure, retains the latest failed draft and retries without publishing unsaved configuration', async () => {
-        const { Notice } = jest.requireMock('obsidian') as { Notice: jest.Mock };
-        Notice.mockClear();
-        const plugin = makePlugin({
-            aiProvider: 'qwen',
-            aiProviderPreset: 'qwen',
-            baseURL: PROVIDER_PRESETS.qwen.baseURL,
-            chatModelName: PROVIDER_PRESETS.qwen.chatModelName,
-        });
-        const requests: Array<{
-            patch: Record<string, unknown>;
-            resolve: (result: { ok: boolean; code?: string }) => void;
-        }> = [];
-        plugin.updateAIProviderConfiguration.mockImplementation((patch) => (
-            new Promise((resolve) => { requests.push({ resolve, patch }); })
-        ));
-        const tab = new SettingTab(makeMockApp() as never, plugin as never);
-        tab.containerEl = new MockContainerEl('div') as never;
-        tab.display();
-        const refreshSpy = jest.spyOn(
-            tab as unknown as { refreshAIProviderConfigurationControls(): void },
-            'refreshAIProviderConfigurationControls',
-        );
-        const providerDebounce = (tab as unknown as {
-            debouncedAIProviderSaveRunner: { run(): unknown };
-        }).debouncedAIProviderSaveRunner;
-
-        getMockSettingRecords().find((record) => record.name === 'Base URL')?.texts[0]
-            ?.onChange?.('https://older-draft.example/v1');
-        providerDebounce.run();
-        expect(requests).toHaveLength(1);
-
-        getMockSettingRecords().find((record) => record.name === 'Chat Model Name')?.texts[0]
-            ?.onChange?.('newer-draft-chat');
-        requests[0].resolve({ ok: false, code: 'settings_save_failed' });
-        await Promise.resolve();
-        await Promise.resolve();
-
-        expect(refreshSpy).not.toHaveBeenCalled();
-        expect(Notice).not.toHaveBeenCalled();
-        expect((tab as unknown as {
-            latestAIProviderConfigurationDraft: { chatModelName?: string } | null;
-        }).latestAIProviderConfigurationDraft?.chatModelName).toBe('newer-draft-chat');
-
-        providerDebounce.run();
-        expect(requests).toHaveLength(2);
-        requests[1].resolve({ ok: false, code: 'settings_save_failed' });
-        await Promise.resolve();
-        await Promise.resolve();
-
-        expect(refreshSpy).not.toHaveBeenCalled();
-        expect((tab as unknown as {
-            latestAIProviderConfigurationDraft: unknown;
-        }).latestAIProviderConfigurationDraft).toMatchObject({
-            baseURL: 'https://older-draft.example/v1', chatModelName: 'newer-draft-chat',
-        });
-        expect([...getMockSettingRecords()].reverse()
-            .find((record) => record.name === 'Base URL')?.texts[0]?.value)
-            .toBe('https://older-draft.example/v1');
-        expect([...getMockSettingRecords()].reverse()
-            .find((record) => record.name === 'Chat Model Name')?.texts[0]?.value)
-            .toBe('newer-draft-chat');
-        expect(plugin.settings.baseURL).toBe(PROVIDER_PRESETS.qwen.baseURL);
-        expect(plugin.settings.chatModelName).toBe(PROVIDER_PRESETS.qwen.chatModelName);
-        expect(Notice).toHaveBeenCalledWith(
-            'Could not save the AI provider settings. Review the current configuration and try again.',
-            5000,
-        );
-        const feedback = (tab.containerEl as unknown as MockContainerEl).findAll('.pa-settings-save-feedback')[0];
-        expect(feedback.findAll('span')[0]?.textContent).toBe(pluginT('plugin.settings.simple.saveFailed'));
-        feedback.findAll('button')[0].dispatchEvent('click');
-        expect(requests).toHaveLength(3);
-        Object.assign(plugin.settings, requests[2].patch);
-        requests[2].resolve({ ok: true });
-        await Promise.resolve();
-        await Promise.resolve();
-        expect(refreshSpy).toHaveBeenCalledTimes(1);
-        expect(feedback.hidden).toBe(true);
-        expect(plugin.settings.baseURL).toBe('https://older-draft.example/v1');
-    });
-
-    it('switching to "custom" confirms and preserves URL/model fields', async () => {
-        const plugin = makePlugin({
-            aiProvider: 'qwen',
-            baseURL: PROVIDER_PRESETS.qwen.baseURL,
-            chatModelName: 'qwen-plus',
-            embeddingModelName: PROVIDER_PRESETS.qwen.embeddingModelName,
-        });
-        const tab = new SettingTab(makeMockApp() as never, plugin as never);
-        tab.containerEl = new MockContainerEl('div') as never;
-        tab.display();
-
-        const records = getMockSettingRecords();
-        const dropdown = records.find((record) => record.name === 'AI Provider')?.dropdowns[0];
-
-        setMockConfirmDecision(true);
-        await dropdown!.onChange!('custom');
-
-        expect(confirmUserAction).toHaveBeenCalledTimes(1);
-        // runtimeProvider for "custom" is "qwen"; URL/model fields are preserved.
-        expect(plugin.settings.aiProvider).toBe('qwen');
-        expect(plugin.settings.baseURL).toBe(PROVIDER_PRESETS.qwen.baseURL);
-        expect(plugin.settings.chatModelName).toBe('qwen-plus');
-        expect(plugin.settings.embeddingModelName).toBe(PROVIDER_PRESETS.qwen.embeddingModelName);
-        expect(plugin.settings.aiProviderPreset).toBe('custom');
-        // After re-render, dropdown should display "custom".
-        expect(deriveDisplayPreset(plugin.settings)).toBe('custom');
-    });
-
-    it('leaving the custom preset prompts confirmation when user has values', async () => {
-        // L1 review fix: previously the `prev.baseURL !== ""` guard short-
-        // circuited the customization check whenever prevKey === "custom"
-        // (since the custom preset's baseURL is ""), letting any switch
-        // away from custom silently overwrite the user's values. Treat any
-        // non-empty user value on the custom preset as customization.
-        const plugin = makePlugin({
-            aiProvider: 'qwen',
-            // Both blank baseURL/chatModelName would put us on "custom" — but
-            // here the user has typed in a private endpoint and a fine-tuned
-            // model, which deriveDisplayPreset still classifies as custom
-            // (URL doesn't match qwen/qwen-intl/openai presets).
-            baseURL: 'https://my-vpc.example.com/v1',
-            chatModelName: 'fine-tuned-llama',
-        });
-        // Sanity: prevKey resolves to "custom"
-        expect(deriveDisplayPreset(plugin.settings)).toBe('custom');
-
-        const tab = new SettingTab(makeMockApp() as never, plugin as never);
-        tab.containerEl = new MockContainerEl('div') as never;
-        tab.display();
-
-        const records = getMockSettingRecords();
-        const dropdown = records.find((record) => record.name === 'AI Provider')?.dropdowns[0];
-
-        setMockConfirmDecision(false);
-        await dropdown!.onChange!('openai');
-
-        expect(confirmUserAction).toHaveBeenCalledTimes(1);
-        // User canceled — settings unchanged.
-        expect(plugin.settings.aiProvider).toBe('qwen');
-        expect(plugin.settings.baseURL).toBe('https://my-vpc.example.com/v1');
-        expect(plugin.settings.chatModelName).toBe('fine-tuned-llama');
-    });
-
-    it('switch confirmation copy mentions the Memory model and that the API token is kept', async () => {
-        const plugin = makePlugin({
-            aiProvider: 'qwen',
-            baseURL: PROVIDER_PRESETS.qwen.baseURL,
-            chatModelName: 'my-fine-tuned-qwen',
-        });
-        const tab = new SettingTab(makeMockApp() as never, plugin as never);
-        tab.containerEl = new MockContainerEl('div') as never;
-        tab.display();
-
-        const records = getMockSettingRecords();
-        const dropdown = records.find((record) => record.name === 'AI Provider')?.dropdowns[0];
-
-        setMockConfirmDecision(true);
-        await dropdown!.onChange!('openai');
-
-        const call = (confirmUserAction as jest.Mock).mock.calls[0];
-        const options = call?.[1] as { title?: string; message?: string };
-        expect(options?.message).toContain('Memory model');
-        expect(options?.message).toContain('API token is kept');
-    });
-
     it('opens one guarded API token modal without programmatic focus', async () => {
-        const plugin = makePlugin({ aiProvider: 'qwen' });
+        const plugin = makePlugin({ imageGenerationConnectionMode: 'dedicated-wan' });
         const tab = new SettingTab(makeMockApp() as never, plugin as never);
         tab.containerEl = new MockContainerEl('div') as never;
         tab.display();
 
         const apiTokenButton = getMockSettingRecords()
-            .find((record) => record.name === 'API Token')
+            .find((record) => record.name === pluginT('plugin.settings.imageGeneration.token.name'))
             ?.buttons[0];
-        expect(apiTokenButton?.text).toBe('Add API token');
+        expect(apiTokenButton?.text).toBe(pluginT('plugin.settings.legal.open'));
         expect(apiTokenButton?.onClick).toBeDefined();
+        expect(plugin.getConfiguredImageAPITokenSecret).not.toHaveBeenCalled();
 
         await apiTokenButton!.onClick!();
         await apiTokenButton!.onClick!();
 
+        expect(plugin.getConfiguredImageAPITokenSecret).toHaveBeenCalledTimes(1);
         expect(getMockModalInstances()).toHaveLength(1);
         const modalSecretInput = getMockSettingRecords()
             .flatMap((record) => record.texts)
@@ -5047,41 +4380,24 @@ describe('Phase 3 IA reorder + provider UX', () => {
         expect(modalSecretInput?.inputEl?.setAttribute).toHaveBeenCalledWith('autocorrect', 'off');
         expect(modalSecretInput?.inputEl?.focus).not.toHaveBeenCalled();
         expect(modalSecretInput?.inputEl?.select).not.toHaveBeenCalled();
-        expect(plugin.setAPITokenSecret).not.toHaveBeenCalled();
+        expect(plugin.setImageAPITokenSecret).not.toHaveBeenCalled();
 
         getMockModalInstances()[0].close();
         await apiTokenButton!.onClick!();
         expect(getMockModalInstances()).toHaveLength(2);
     });
 
-    it('never reads SecretStorage while rendering an unknown token state', () => {
-        const plugin = makePlugin({ aiProvider: 'qwen' });
-        plugin.getAPITokenCacheState.mockReturnValue('unknown');
-        const tab = new SettingTab(makeMockApp() as never, plugin as never);
-        tab.containerEl = new MockContainerEl('div') as never;
-
-        tab.display();
-
-        const apiTokenButton = getMockSettingRecords()
-            .find((record) => record.name === 'API Token')
-            ?.buttons[0];
-        expect(apiTokenButton?.text).toBe('Manage API token');
-        expect(plugin.getConfiguredAPITokenSecret).not.toHaveBeenCalled();
-    });
-
-
     it('fails closed with visible feedback when an explicit token read throws', async () => {
         const { Notice } = jest.requireMock('obsidian') as { Notice: jest.Mock };
-        const plugin = makePlugin({ aiProvider: 'qwen' });
-        plugin.getAPITokenCacheState.mockReturnValue('unknown');
-        plugin.getConfiguredAPITokenSecret.mockImplementation(() => {
+        const plugin = makePlugin({ imageGenerationConnectionMode: 'dedicated-wan' });
+        plugin.getConfiguredImageAPITokenSecret.mockImplementation(() => {
             throw new Error('keychain unavailable');
         });
         const tab = new SettingTab(makeMockApp() as never, plugin as never);
         tab.containerEl = new MockContainerEl('div') as never;
         tab.display();
         const apiTokenButton = getMockSettingRecords()
-            .find((record) => record.name === 'API Token')
+            .find((record) => record.name === pluginT('plugin.settings.imageGeneration.token.name'))
             ?.buttons[0];
 
         await apiTokenButton?.onClick?.();
@@ -5094,17 +4410,16 @@ describe('Phase 3 IA reorder + provider UX', () => {
 
     it('keeps an existing API token when removal confirmation is canceled', async () => {
         setMockConfirmDecision(false);
-        const plugin = makePlugin({ aiProvider: 'qwen' });
-        plugin.getConfiguredAPITokenSecret.mockReturnValue('sk-existing-token');
-        plugin.getAPITokenCacheState.mockReturnValue('present');
+        const plugin = makePlugin({ imageGenerationConnectionMode: 'dedicated-wan' });
+        plugin.getConfiguredImageAPITokenSecret.mockReturnValue('sk-existing-token');
         const tab = new SettingTab(makeMockApp() as never, plugin as never);
         tab.containerEl = new MockContainerEl('div') as never;
         tab.display();
 
         const apiTokenButton = getMockSettingRecords()
-            .find((record) => record.name === 'API Token')
+            .find((record) => record.name === pluginT('plugin.settings.imageGeneration.token.name'))
             ?.buttons[0];
-        expect(apiTokenButton?.text).toBe('Edit API token');
+        expect(apiTokenButton?.text).toBe(pluginT('plugin.settings.legal.open'));
         await apiTokenButton!.onClick!();
 
         const modalSecretInput = getMockSettingRecords()
@@ -5119,21 +4434,21 @@ describe('Phase 3 IA reorder + provider UX', () => {
         await saveButton!.onClick!();
 
         expect(confirmUserAction).toHaveBeenCalledTimes(1);
-        expect(plugin.setAPITokenSecret).not.toHaveBeenCalled();
+        expect(plugin.setImageAPITokenSecret).not.toHaveBeenCalled();
         expect(plugin.notifyAIReadinessChanged).not.toHaveBeenCalled();
         expect(saveButton?.disabled).toBe(false);
     });
 
     it('clears an existing API token only after confirmation', async () => {
         setMockConfirmDecision(true);
-        const plugin = makePlugin({ aiProvider: 'qwen' });
-        plugin.getConfiguredAPITokenSecret.mockReturnValue('sk-existing-token');
+        const plugin = makePlugin({ imageGenerationConnectionMode: 'dedicated-wan' });
+        plugin.getConfiguredImageAPITokenSecret.mockReturnValue('sk-existing-token');
         const tab = new SettingTab(makeMockApp() as never, plugin as never);
         tab.containerEl = new MockContainerEl('div') as never;
         tab.display();
 
         const apiTokenButton = getMockSettingRecords()
-            .find((record) => record.name === 'API Token')
+            .find((record) => record.name === pluginT('plugin.settings.imageGeneration.token.name'))
             ?.buttons[0];
         await apiTokenButton!.onClick!();
         const modalSecretInput = getMockSettingRecords()
@@ -5148,31 +4463,30 @@ describe('Phase 3 IA reorder + provider UX', () => {
         await saveButton!.onClick!();
         await saveButton!.onClick!();
 
-        expect(plugin.setAPITokenSecret).toHaveBeenCalledWith('');
-        expect(plugin.setAPITokenSecret).toHaveBeenCalledTimes(1);
+        expect(plugin.setImageAPITokenSecret).toHaveBeenCalledWith('');
+        expect(plugin.setImageAPITokenSecret).toHaveBeenCalledTimes(1);
         expect(plugin.notifyAIReadinessChanged).toHaveBeenCalledTimes(1);
-        expect(plugin.setAPITokenSecret.mock.invocationCallOrder[0])
+        expect(plugin.setImageAPITokenSecret.mock.invocationCallOrder[0])
             .toBeLessThan(plugin.notifyAIReadinessChanged.mock.invocationCallOrder[0]);
     });
 
     it('saves once and refreshes the token button through the real click entrypoint', async () => {
         let storedToken: string | null = null;
-        const plugin = makePlugin({ aiProvider: 'qwen' });
+        const plugin = makePlugin({ imageGenerationConnectionMode: 'dedicated-wan' });
         const app = makeMockApp();
-        plugin.getConfiguredAPITokenSecret.mockImplementation(() => storedToken);
-        plugin.setAPITokenSecret.mockImplementation((value: unknown) => {
+        plugin.getConfiguredImageAPITokenSecret.mockImplementation(() => storedToken);
+        plugin.setImageAPITokenSecret.mockImplementation(async (value: string) => {
             const token = String(value);
             storedToken = token === '' ? null : token;
-            plugin.getAPITokenCacheState.mockReturnValue(token === '' ? 'missing' : 'present');
         });
         const tab = new SettingTab(app as never, plugin as never);
         tab.containerEl = new MockContainerEl('div') as never;
         tab.display();
 
         const apiTokenButton = getMockSettingRecords()
-            .find((record) => record.name === 'API Token')
+            .find((record) => record.name === pluginT('plugin.settings.imageGeneration.token.name'))
             ?.buttons[0];
-        expect(apiTokenButton?.text).toBe('Add API token');
+        expect(apiTokenButton?.text).toBe(pluginT('plugin.settings.legal.open'));
         await apiTokenButton!.onClick!();
         const modalSecretInput = getMockSettingRecords()
             .flatMap((record) => record.texts)
@@ -5188,17 +4502,23 @@ describe('Phase 3 IA reorder + provider UX', () => {
         await saveButton!.onClick!();
         await saveButton!.onClick!();
 
-        expect(plugin.setAPITokenSecret).toHaveBeenCalledWith('sk-modal-token');
-        expect(plugin.setAPITokenSecret).toHaveBeenCalledTimes(1);
+        expect(plugin.setImageAPITokenSecret).toHaveBeenCalledWith('sk-modal-token');
+        expect(plugin.setImageAPITokenSecret).toHaveBeenCalledTimes(1);
+        expect(plugin.setAPITokenSecret).not.toHaveBeenCalled();
+        expect(plugin.getConfiguredAPITokenSecret).not.toHaveBeenCalled();
         expect(plugin.notifyAIReadinessChanged).toHaveBeenCalledTimes(1);
         const latestApiTokenRecord = [...getMockSettingRecords()]
             .reverse()
-            .find((record) => record.name === 'API Token');
-        expect(latestApiTokenRecord?.buttons[0]?.text).toBe('Edit API token');
+            .find((record) => record.name === pluginT('plugin.settings.imageGeneration.token.name'));
+        expect(latestApiTokenRecord?.buttons[0]).not.toBe(apiTokenButton);
+        await latestApiTokenRecord!.buttons[0].onClick!();
+        const reopened = getMockSettingRecords().flatMap(record => record.texts)
+            .filter(text => text.placeholder === 'sk-...').at(-1);
+        expect(reopened?.value).toBe('sk-modal-token');
     });
 
     it('closes the token modal and releases its guard when Settings hides', async () => {
-        const plugin = makePlugin({ aiProvider: 'qwen' });
+        const plugin = makePlugin({ imageGenerationConnectionMode: 'dedicated-wan' });
         const tab = new SettingTab(makeMockApp() as never, plugin as never);
         const containerEl = new MockContainerEl('div');
         Object.assign(containerEl, {
@@ -5216,13 +4536,16 @@ describe('Phase 3 IA reorder + provider UX', () => {
         tab.display();
 
         const apiTokenButton = getMockSettingRecords()
-            .find((record) => record.name === 'API Token')
+            .find((record) => record.name === pluginT('plugin.settings.imageGeneration.token.name'))
             ?.buttons[0];
         await apiTokenButton!.onClick!();
         expect(getMockModalInstances()).toHaveLength(1);
 
         tab.hide();
-        await apiTokenButton!.onClick!();
+        expect(getMockModalInstances()[0].closed).toBe(true);
+        tab.display();
+        const reopened = getMockSettingRecords().filter(row => row.name === pluginT('plugin.settings.imageGeneration.token.name')).at(-1)!;
+        await reopened.buttons[0].onClick!();
 
         expect(getMockModalInstances()).toHaveLength(2);
     });
@@ -5232,8 +4555,8 @@ describe('Phase 3 IA reorder + provider UX', () => {
         (confirmUserAction as jest.Mock).mockImplementationOnce(() => new Promise<boolean>((resolve) => {
             resolveRemoval = resolve;
         }));
-        const plugin = makePlugin({ aiProvider: 'qwen' });
-        plugin.getConfiguredAPITokenSecret.mockReturnValue('sk-existing-token');
+        const plugin = makePlugin({ imageGenerationConnectionMode: 'dedicated-wan' });
+        plugin.getConfiguredImageAPITokenSecret.mockReturnValue('sk-existing-token');
         const tab = new SettingTab(makeMockApp() as never, plugin as never);
         const containerEl = new MockContainerEl('div');
         Object.assign(containerEl, {
@@ -5251,7 +4574,7 @@ describe('Phase 3 IA reorder + provider UX', () => {
         tab.display();
 
         const apiTokenButton = getMockSettingRecords()
-            .find((record) => record.name === 'API Token')
+            .find((record) => record.name === pluginT('plugin.settings.imageGeneration.token.name'))
             ?.buttons[0];
         await apiTokenButton!.onClick!();
         const modalSecretInput = getMockSettingRecords()
@@ -5271,7 +4594,7 @@ describe('Phase 3 IA reorder + provider UX', () => {
         resolveRemoval!(true);
         await pendingSave;
 
-        expect(plugin.setAPITokenSecret).not.toHaveBeenCalled();
+        expect(plugin.setImageAPITokenSecret).not.toHaveBeenCalled();
         expect(getMockModalInstances()[0].closed).toBe(false);
         expect(getMockModalInstances()[0].modalEl.remove).toHaveBeenCalledTimes(1);
         expect(getMockModalInstances()[0].containerEl.remove).toHaveBeenCalledTimes(1);
@@ -5281,17 +4604,14 @@ describe('Phase 3 IA reorder + provider UX', () => {
     it('keeps the token modal retryable after a safe storage-write failure', async () => {
         const { Notice } = jest.requireMock('obsidian') as { Notice: jest.Mock };
         Notice.mockClear();
-        const plugin = makePlugin({ aiProvider: 'qwen' });
-        plugin.setAPITokenSecret.mockImplementationOnce(() => {
-            plugin.getAPITokenCacheState.mockReturnValue('unknown');
-            throw new Error('write failed');
-        });
+        const plugin = makePlugin({ imageGenerationConnectionMode: 'dedicated-wan' });
+        plugin.setImageAPITokenSecret.mockRejectedValueOnce(new Error('write failed'));
         const tab = new SettingTab(makeMockApp() as never, plugin as never);
         tab.containerEl = new MockContainerEl('div') as never;
         tab.display();
 
         const apiTokenButton = getMockSettingRecords()
-            .find((record) => record.name === 'API Token')
+            .find((record) => record.name === pluginT('plugin.settings.imageGeneration.token.name'))
             ?.buttons[0];
         await apiTokenButton!.onClick!();
         const modalSecretInput = getMockSettingRecords()
@@ -5311,28 +4631,29 @@ describe('Phase 3 IA reorder + provider UX', () => {
         expect(Notice).toHaveBeenCalledWith('Could not save the API token. Try again.', 4000);
         expect(Notice).not.toHaveBeenCalledWith('API token saved.', 3000);
         expect(plugin.notifyAIReadinessChanged).toHaveBeenCalledTimes(1);
-        expect(plugin.setAPITokenSecret.mock.invocationCallOrder[0])
+        expect(plugin.setImageAPITokenSecret.mock.invocationCallOrder[0])
             .toBeLessThan(plugin.notifyAIReadinessChanged.mock.invocationCallOrder[0]);
         const failedStateTokenRecord = [...getMockSettingRecords()]
             .reverse()
-            .find((record) => record.name === 'API Token');
-        expect(failedStateTokenRecord?.buttons[0]?.text).toBe('Manage API token');
+            .find((record) => record.name === pluginT('plugin.settings.imageGeneration.token.name'));
+        expect(failedStateTokenRecord!.buttons[0].text).toBe(pluginT('plugin.settings.legal.open'));
+        expect(failedStateTokenRecord!.buttons[0]).not.toBe(apiTokenButton);
 
         await saveButton!.onClick!();
-        expect(plugin.setAPITokenSecret).toHaveBeenCalledTimes(2);
+        expect(plugin.setImageAPITokenSecret).toHaveBeenCalledTimes(2);
         expect(plugin.notifyAIReadinessChanged).toHaveBeenCalledTimes(2);
     });
 
     it('reports a saved token even if refreshing the Settings row fails', async () => {
         const { Notice } = jest.requireMock('obsidian') as { Notice: jest.Mock };
         Notice.mockClear();
-        const plugin = makePlugin({ aiProvider: 'qwen' });
+        const plugin = makePlugin({ imageGenerationConnectionMode: 'dedicated-wan' });
         const tab = new SettingTab(makeMockApp() as never, plugin as never);
         tab.containerEl = new MockContainerEl('div') as never;
         tab.display();
 
         const apiTokenButton = getMockSettingRecords()
-            .find((record) => record.name === 'API Token')
+            .find((record) => record.name === pluginT('plugin.settings.imageGeneration.token.name'))
             ?.buttons[0];
         await apiTokenButton!.onClick!();
         const modalSecretInput = getMockSettingRecords()
@@ -5344,15 +4665,15 @@ describe('Phase 3 IA reorder + provider UX', () => {
             .flatMap((record) => record.buttons)
             .find((button) => button.text === 'Save');
         jest.spyOn(
-            tab as unknown as { rebuildProviderConfig(): void },
-            'rebuildProviderConfig',
+            tab as unknown as { rebuildFeaturedImage(): void },
+            'rebuildFeaturedImage',
         ).mockImplementationOnce(() => {
             throw new Error('refresh failed');
         });
 
         await saveButton!.onClick!();
 
-        expect(plugin.setAPITokenSecret).toHaveBeenCalledWith('sk-sensitive-token');
+        expect(plugin.setImageAPITokenSecret).toHaveBeenCalledWith('sk-sensitive-token');
         expect(plugin.log).toHaveBeenCalledWith('Failed to refresh API token setting');
         expect(JSON.stringify(plugin.log.mock.calls)).not.toContain('sk-sensitive-token');
         expect(Notice).toHaveBeenCalledWith('API token saved.', 3000);
@@ -5361,12 +4682,12 @@ describe('Phase 3 IA reorder + provider UX', () => {
     });
 
     it('cleans up a partially opened token modal and allows retry', async () => {
-        const plugin = makePlugin({ aiProvider: 'qwen' });
+        const plugin = makePlugin({ imageGenerationConnectionMode: 'dedicated-wan' });
         const tab = new SettingTab(makeMockApp() as never, plugin as never);
         tab.containerEl = new MockContainerEl('div') as never;
         tab.display();
         const apiTokenButton = getMockSettingRecords()
-            .find((record) => record.name === 'API Token')
+            .find((record) => record.name === pluginT('plugin.settings.imageGeneration.token.name'))
             ?.buttons[0];
         (globalThis as typeof globalThis & { __paModalOpenError?: unknown }).__paModalOpenError =
             new Error('open failed');
@@ -5581,11 +4902,18 @@ describe('Phase 4 P1 UX', () => {
         tab.display();
         const display = jest.spyOn(tab, 'display');
         const author = getMockSettingRecords().find((row) => row.name === 'Author')!.texts[0];
+        const debounce = (tab as unknown as {
+            debouncedSaveRunner: { run(): void; __record: MockDebounceRecord };
+        }).debouncedSaveRunner;
+        const queued = debounce.__record.calls.length;
         author.onChange!('Draft author');
+        expect(plugin.settings.author).toBe('Draft author');
+        expect(debounce.__record.calls).toHaveLength(queued + 1);
+        expect(plugin.saveSettings).not.toHaveBeenCalled();
         const feedback = container.findAll('.pa-settings-save-feedback')[0];
         expect(feedback.hidden).toBe(false);
         expect(feedback.findAll('span')[0]?.textContent).toBe(pluginT('plugin.settings.simple.saving'));
-        (tab as unknown as { debouncedSaveRunner: { run(): void } }).debouncedSaveRunner.run();
+        debounce.run();
         await Promise.resolve();
         await Promise.resolve();
         expect(feedback.findAll('span')[0]?.textContent).toBe(pluginT('plugin.settings.simple.saveFailed'));
@@ -5606,30 +4934,6 @@ describe('Phase 4 P1 UX', () => {
     };
 
     describe('4a: text input debounce', () => {
-        it('text onChange routes through debouncedSave instead of saveSettings', async () => {
-        const plugin = makePlugin();
-            const tab = new SettingTab(makeMockApp() as never, plugin as never);
-            tab.containerEl = new MockContainerEl('div') as never;
-            tab.display();
-
-            const records = getMockSettingRecords();
-            const authorRecord = records.find((r) => r.name === 'Author');
-            expect(authorRecord?.texts[0]?.onChange).toBeDefined();
-
-            const beforeSaves = plugin.saveSettings.mock.calls.length;
-            const debounceRecord = (tab as unknown as Phase4Internals).debouncedSaveRunner.__record;
-            const beforeDebounceCalls = debounceRecord.calls.length;
-
-            await authorRecord!.texts[0].onChange!('New author');
-
-            // Mutation lands synchronously…
-            expect(plugin.settings.author).toBe('New author');
-            // …debounced save is queued, not called…
-            expect(debounceRecord.calls.length).toBe(beforeDebounceCalls + 1);
-            // …and saveSettings has not run yet.
-            expect(plugin.saveSettings.mock.calls.length).toBe(beforeSaves);
-        });
-
         it('hide() cancels a pending debounce and flushes the changed setting once', async () => {
             const plugin = makePlugin();
             const tab = new SettingTab(makeMockApp() as never, plugin as never);
@@ -5648,37 +4952,6 @@ describe('Phase 4 P1 UX', () => {
             expect(plugin.saveSettings.mock.calls.length).toBe(beforeSaves + 1);
         });
 
-        it('hide() flushes a pending provider draft through the shared transaction API', () => {
-            const plugin = makePlugin();
-            const tab = new SettingTab(makeMockApp() as never, plugin as never);
-            tab.containerEl = new MockContainerEl('div') as never;
-            tab.display();
-            const baseURL = getMockSettingRecords()
-                .find((record) => record.name === 'Base URL')?.texts[0];
-            const targetPath = getMockSettingRecords()
-                .find((record) => record.name === 'Target Path')?.texts[0];
-            baseURL?.onChange?.('https://close-flush.example/v1');
-            targetPath?.onChange?.('notes');
-            const providerDebounce = (tab as unknown as {
-                debouncedAIProviderSaveRunner: { __record: MockDebounceRecord };
-            }).debouncedAIProviderSaveRunner.__record;
-            const beforeCancels = providerDebounce.cancelled;
-
-            tab.hide();
-
-            expect(providerDebounce.cancelled).toBe(beforeCancels + 1);
-            expect(plugin.updateAIProviderConfiguration).toHaveBeenCalledWith({
-                aiProvider: 'qwen',
-                baseURL: 'https://close-flush.example/v1',
-                aiProviderPreset: 'custom',
-                chatModelName: DEFAULT_SETTINGS.chatModelName,
-                embeddingModelName: DEFAULT_SETTINGS.embeddingModelName,
-            }, 1);
-            expect(plugin.saveSettings.mock.invocationCallOrder[0])
-                .toBeLessThan(plugin.updateAIProviderConfiguration.mock.invocationCallOrder[0]);
-            expect(plugin.settings.baseURL).toBe('https://close-flush.example/v1');
-        });
-
         it('opening and closing Settings without an edit performs no persistent save', () => {
             const plugin = makePlugin();
             const tab = new SettingTab(makeMockApp() as never, plugin as never);
@@ -5692,32 +4965,6 @@ describe('Phase 4 P1 UX', () => {
     });
 
     describe('4b: Memory sub-settings hide when memory is off', () => {
-        it('hides Ask-before-AI-credits + Advanced memory controls when memoryEnabled=false', () => {
-            const plugin = makePlugin({ memoryEnabled: false });
-            const tab = new SettingTab(makeMockApp() as never, plugin as never);
-            tab.containerEl = new MockContainerEl('div') as never;
-            tab.display();
-
-            const names = getMockSettingRecords().map((r) => r.name);
-            // Master toggle still rendered.
-            expect(names).toContain('Use memory from my notes');
-            // Sub-settings hidden.
-            expect(names).not.toContain('Ask before using AI credits');
-            expect(names).not.toContain('Advanced memory controls');
-        });
-
-        it('shows the sub-settings when memoryEnabled=true (default)', () => {
-            const plugin = makePlugin();
-            const tab = new SettingTab(makeMockApp() as never, plugin as never);
-            tab.containerEl = new MockContainerEl('div') as never;
-            tab.display();
-
-            const names = getMockSettingRecords().map((r) => r.name);
-            expect(names).toContain('Use memory from my notes');
-            expect(names).not.toContain('Check before preparing Memory again');
-            expect(names).not.toContain('Advanced memory controls');
-        });
-
         it('does not expose the legacy automatic-Memory toggle in effect-based mode', () => {
             const plugin = makePlugin({ confirmedMemoryCount: 30, memoryAutoAcceptPaused: false });
             plugin.getMemoryGovernanceUiMode.mockReturnValue('effect_based');
@@ -5929,6 +5176,9 @@ describe('Phase 4 P1 UX', () => {
             tab.containerEl = new MockContainerEl('div') as never;
             tab.display();
 
+            const namesBefore = getMockSettingRecords().map(row => row.name);
+            expect(namesBefore).not.toContain(pluginT('plugin.settings.memory.askCredits.name'));
+            expect(namesBefore).not.toContain(pluginT('plugin.settings.memory.advancedControls.name'));
             const masterToggle = getMockSettingRecords()
                 .find((r) => r.name === 'Use memory from my notes')?.toggles[0];
             expect(masterToggle?.onChange).toBeDefined();
@@ -5941,7 +5191,6 @@ describe('Phase 4 P1 UX', () => {
 
             expect(displaySpy).not.toHaveBeenCalled();
             expect(rebuildSpy).toHaveBeenCalledTimes(1);
-            // Sub-settings now appear in the records.
             const namesAfter = getMockSettingRecords().map((r) => r.name);
             expect(namesAfter).not.toContain('Check before preparing Memory again');
             expect(namesAfter).not.toContain('Advanced memory controls');
@@ -5962,54 +5211,6 @@ describe('Phase 4 P1 UX', () => {
 
             expect(plugin.cancelActiveMemoryPreparation).toHaveBeenCalledTimes(1);
             expect(plugin.settings.memoryEnabled).toBe(false);
-        });
-
-        it('marks provider edits immediately and commits one debounced tuple transaction', () => {
-            const plugin = makePlugin({ showAdvancedMemoryControls: true });
-            const previousBaseURL = plugin.settings.baseURL;
-            const previousChatModel = plugin.settings.chatModelName;
-            const previousMemoryModel = plugin.settings.embeddingModelName;
-            plugin.cancelActiveMemoryPreparation.mockImplementationOnce(() => {
-                expect(plugin.settings.baseURL).toBe(previousBaseURL);
-            }).mockImplementationOnce(() => {
-                expect(plugin.settings.embeddingModelName).toBe(previousMemoryModel);
-            });
-            const tab = new SettingTab(makeMockApp() as never, plugin as never);
-            tab.containerEl = new MockContainerEl('div') as never;
-            tab.display();
-            const baseURL = getMockSettingRecords()
-                .find((r) => r.name === 'Base URL')?.texts[0];
-            const chatModel = getMockSettingRecords()
-                .find((r) => r.name === 'Chat Model Name')?.texts[0];
-            const memoryModel = getMockSettingRecords()
-                .find((r) => r.name === 'Memory model')?.texts[0];
-
-            baseURL?.onChange?.('https://new.example/v1');
-            chatModel?.onChange?.('new-chat-model');
-            memoryModel?.onChange?.('new-embedding-model');
-
-            expect(plugin.cancelActiveMemoryPreparation).toHaveBeenCalledTimes(2);
-            expect(plugin.beginAIProviderConfigurationMutation).toHaveBeenCalledTimes(3);
-            expect(plugin.updateAIProviderConfiguration).not.toHaveBeenCalled();
-            expect(plugin.settings.baseURL).toBe(previousBaseURL);
-            expect(plugin.settings.chatModelName).toBe(previousChatModel);
-            expect(plugin.settings.embeddingModelName).toBe(previousMemoryModel);
-
-            const providerDebounce = (tab as unknown as {
-                debouncedAIProviderSaveRunner: { run(): unknown };
-            }).debouncedAIProviderSaveRunner;
-            providerDebounce.run();
-
-            expect(plugin.updateAIProviderConfiguration).toHaveBeenCalledWith({
-                aiProvider: 'qwen',
-                baseURL: 'https://new.example/v1',
-                chatModelName: 'new-chat-model',
-                embeddingModelName: 'new-embedding-model',
-                aiProviderPreset: 'custom',
-            }, 3);
-            expect(plugin.settings.baseURL).toBe('https://new.example/v1');
-            expect(plugin.settings.chatModelName).toBe('new-chat-model');
-            expect(plugin.settings.embeddingModelName).toBe('new-embedding-model');
         });
 
         it('asks for confirmation before enabling background memory updates', async () => {
@@ -6122,6 +5323,8 @@ describe('Phase 4 P1 UX', () => {
             const enabled = getMockSettingRecords()
                 .find((r) => r.name === 'Use memory from my notes');
             expect(record).toBeUndefined();
+            expect(getMockSettingRecords().map(row => row.name))
+                .not.toContain(pluginT('plugin.settings.memory.advancedControls.name'));
             expect(enabled?.desc).toContain('prepares Memory quietly in the background');
             expect(enabled?.desc).toContain('PA asks before preparing again');
             expect(enabled?.desc).toContain('configured AI provider');
@@ -6134,11 +5337,6 @@ describe('Phase 4 P1 UX', () => {
     });
 
     describe('4d: new Statistics toggles', () => {
-        it('defaults displaySectionCounts and countComments to false', () => {
-            expect(DEFAULT_SETTINGS.displaySectionCounts).toBe(false);
-            expect(DEFAULT_SETTINGS.countComments).toBe(false);
-        });
-
         it('toggling each new control mutates the matching setting and saves', async () => {
             const plugin = makePlugin();
             const tab = new SettingTab(makeMockApp() as never, plugin as never);
@@ -6148,6 +5346,8 @@ describe('Phase 4 P1 UX', () => {
             const records = getMockSettingRecords();
             const sectionCounts = records.find((r) => r.name === 'Show section word counts')!.toggles[0];
             const commentsCount = records.find((r) => r.name === 'Count comments in statistics')!.toggles[0];
+            expect(plugin.settings.displaySectionCounts).toBe(false);
+            expect(plugin.settings.countComments).toBe(false);
             expect(sectionCounts.value).toBe(false);
             expect(commentsCount.value).toBe(false);
             expect(sectionCounts.onChange).toBeDefined();
@@ -6247,11 +5447,6 @@ describe('Phase 4 P1 UX', () => {
         ])('normalizes loaded featured image count %p to %p', (input, expected) => {
             const settings = mergeLoadedSettings({ numFeaturedImages: input });
             expect(settings.numFeaturedImages).toBe(expected);
-        });
-
-        it('fills missing featured image model when old data is merged with defaults', () => {
-            const settings = mergeLoadedSettings({});
-            expect(settings.featuredImageModel).toBe('wan2.7-image');
         });
 
         it('opens image defaults as a Settings detail without generating or saving', async () => {

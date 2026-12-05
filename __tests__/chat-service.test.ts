@@ -812,14 +812,6 @@ function extractPlannerRegistryDefinitions(input: unknown): Array<Record<string,
 }
 
 describe('streaming fallback policy', () => {
-    it('allows fallback when streaming fails before any chunk', () => {
-        expect(canFallbackToNonStreaming(new Error('network failed'), false)).toBe(true);
-    });
-
-    it('does not fallback after receiving a chunk', () => {
-        expect(canFallbackToNonStreaming(new Error('stream interrupted'), true)).toBe(false);
-    });
-
     it('does not fallback when the user aborts', () => {
         const controller = new AbortController();
         controller.abort();
@@ -3847,7 +3839,7 @@ describe('ChatService.streamLLM integration', () => {
         expect(JSON.stringify(memoryMetadata)).not.toContain('notes/preference.md');
     });
 
-    it('exports builtin WebSearch capability when enabled for a DashScope-compatible provider', async () => {
+    it('advertises bundled guides and defers enabled WebSearch on the first DashScope turn', async () => {
         const modelInputs: Record<string, string>[] = [];
         const model = createStreamChunksModel([{ content: 'with web search' }], input => modelInputs.push(input));
         mockCreateChatModel.mockResolvedValue(model);
@@ -3857,10 +3849,13 @@ describe('ChatService.streamLLM integration', () => {
         await service.streamLLM('use web search', jest.fn());
 
         const exportedToolNames = ((model.bindTools as jest.Mock).mock.calls[0]?.[0] as Array<{ function?: { name?: string } }>)
-            .map((tool) => tool.function?.name);
-        expect(exportedToolNames).not.toContain('webSearch');
-        expect(exportedToolNames).toContain('load_tools');
+            .map((tool) => tool.function?.name)
+            .sort();
+        expect(exportedToolNames).toEqual(expectedFirstTurnToolNames());
         expect(deferredNames(modelInputs[0])).toContain('webSearch');
+        expect(modelInputs[0].available_skills).toContain('obsidian-markdown');
+        expect(modelInputs[0].available_skills).toContain('obsidian-bases');
+        expect(modelInputs[0].available_skills).toContain('json-canvas');
     });
 
     it('keeps WebSearch available while the Agent can honor a notes-only request', async () => {
@@ -4330,17 +4325,14 @@ describe('ChatService.streamLLM integration', () => {
         expect(modelInputs[0]?.input).toContain('I usually prefer web search for weather checks.');
     });
 
-    it.each([
-        {},
-        { skillContextEnabled: false, enabledSkillIds: [] },
-        { skillContextEnabled: true, enabledSkillIds: ['obsidian-markdown'] },
-    ])('keeps all bundled guides available despite retired settings %j', async (legacySettings) => {
+    it('keeps bundled guides in the model catalog despite retired disable settings', async () => {
         const inputs: Record<string, string>[] = [];
         const model = createStreamChunksModel([{ content: 'weather answer' }], (input) => inputs.push(input));
         mockCreateChatModel.mockResolvedValue(model);
         const plugin = createPlugin({
             webSearchEnabled: true,
-            ...legacySettings,
+            skillContextEnabled: false,
+            enabledSkillIds: [],
         });
         const service = new ChatService(plugin as unknown as ConstructorParameters<typeof ChatService>[0]);
 

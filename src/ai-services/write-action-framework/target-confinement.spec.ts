@@ -533,6 +533,9 @@ describe("validateAllowedRoots (framework SDD §2.2 / issue #358 AC #1)", () => 
             expect(e.reason).toBe("forbidden_dotfolder");
             expect(e.offendingRoot).toBe(".obsidian/plugins/x/");
             expect(e.offendingSegment).toBe(".obsidian");
+            expect(e.message).toContain(".obsidian/plugins/x/");
+            expect(e.message).toContain(".obsidian");
+            expect(e.message).toContain("forbidden_dotfolder");
         }
     });
 
@@ -580,17 +583,6 @@ describe("validateAllowedRoots (framework SDD §2.2 / issue #358 AC #1)", () => 
         expect(() => validateAllowedRoots([".pagelet/", ".obsidian/x/", "notes/"])).toThrow(
             ConfinementConfigError,
         );
-    });
-
-    it("error message names both root and segment for triage", () => {
-        try {
-            validateAllowedRoots([".obsidian/plugins/x/"]);
-            throw new Error("should have thrown");
-        } catch (err) {
-            expect((err as Error).message).toContain(".obsidian/plugins/x/");
-            expect((err as Error).message).toContain(".obsidian");
-            expect((err as Error).message).toContain("forbidden_dotfolder");
-        }
     });
 
     // Issue #360 round-1 review collateral: register-side now mirrors the

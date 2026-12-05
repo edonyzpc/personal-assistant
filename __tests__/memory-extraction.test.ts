@@ -1299,17 +1299,7 @@ describe("MemoryExtractionScheduler lifecycle", () => {
         scheduler.dispose();
     });
 
-    it("dispose() can be called safely without prior start()", () => {
-        const scheduler = new MemoryExtractionScheduler({
-            app: { vault: { getMarkdownFiles: () => [] }, metadataCache: {} } as any,
-            chatHistoryManager: { findConversation: jest.fn(), getTurns: jest.fn() } as any,
-            userProfileStore: new MemoryUserProfileStore(),
-            now: () => new Date("2026-06-16T08:00:00.000Z"),
-        });
-        expect(() => scheduler.dispose()).not.toThrow();
-    });
-
-    it("getPromptContext() returns empty after dispose without prior extraction", () => {
+    it("disposing a never-started scheduler leaves the prompt context empty", () => {
         const scheduler = new MemoryExtractionScheduler({
             app: { vault: { getMarkdownFiles: () => [] }, metadataCache: {} } as any,
             chatHistoryManager: { findConversation: jest.fn(), getTurns: jest.fn() } as any,

@@ -10,15 +10,19 @@ node "${CHECKER}" "${FIXTURES}/safe" >/dev/null
 
 expect_failure() {
     local fixture="$1"
-    if node "${CHECKER}" "${FIXTURES}/${fixture}" >/dev/null 2>&1; then
-        echo "ERROR: platform guard accepted unsafe fixture: ${fixture}" >&2
+    local rule="$2"
+    local output status=0
+    output=$(node "${CHECKER}" "${FIXTURES}/${fixture}" 2>&1) || status=$?
+    if [[ "$status" -ne 1 || "$output" != *"[$rule]"* ]]; then
+        printf 'ERROR: expected %s to fail with [%s] and exit 1, got exit %s\n%s\n' \
+            "$fixture" "$rule" "$status" "$output" >&2
         exit 1
     fi
 }
 
-expect_failure "unsafe-desktop"
-expect_failure "unsafe-conjunctive-exit"
-expect_failure "unsafe-partial-exit"
-expect_failure "unsafe-secret"
+expect_failure "unsafe-desktop" "desktop-window"
+expect_failure "unsafe-conjunctive-exit" "desktop-window"
+expect_failure "unsafe-partial-exit" "desktop-window"
+expect_failure "unsafe-secret" "settings-secret-render"
 
 echo "Platform guard self-test passed: safe fixture accepted; desktop, conjunctive/partial-exit, and same-line secret violations rejected."

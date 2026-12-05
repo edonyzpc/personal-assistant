@@ -209,36 +209,42 @@ describe("Pagelet cancel / abort paths (Track C · C2)", () => {
         runtime.dispose();
     });
 
-    it("AbortSignal fired before show() resolves → no write, observer sees aborted outcome", async () => {
-        // This is the "user closed the chat tab while the preview was open"
-        // path. We model it by giving the renderer an AbortController that
-        // fires immediately, and using a renderer that respects the signal
-        // (matching the ObsidianPreviewRenderer contract).
+    it.each(["before preview", "during preview"] as const)("aborting %s reports the abort without writing", async timing => {
         const observer = recordingObserver();
-        let observedSignalAborted = false;
-        const renderer: PreviewRenderer = {
-            show: jest.fn(async (_spec: PreviewSpec, options?: PreviewShowOptions): Promise<PreviewShowResult> => {
-                if (options?.signal?.aborted) {
-                    observedSignalAborted = true;
-                    return { outcome: "aborted" } as PreviewShowResult;
-                }
-                return { outcome: "confirmed" } as PreviewShowResult;
-            }) as unknown as PreviewRenderer["show"],
-        };
-        const { runtime, adapter } = buildRuntime(renderer, observer);
         const controller = new AbortController();
-        controller.abort();
+        if (timing === "before preview") controller.abort();
 
-        const result = await runtime.actionExecutor.execute(
+        let openPreview!: () => void;
+        const opened = new Promise<void>(resolve => { openPreview = resolve; });
+        let finishPreview!: () => void;
+        const decision = new Promise<void>(resolve => { finishPreview = resolve; });
+        let abortedOnOpen: boolean | undefined;
+        const show = async (_spec: PreviewSpec, options?: PreviewShowOptions): Promise<PreviewShowResult> => {
+            const signal = options?.signal;
+            abortedOnOpen = signal?.aborted;
+            openPreview();
+            await decision;
+            return { outcome: signal?.aborted ? "aborted" : "cancelled" };
+        };
+        const { runtime, adapter } = buildRuntime({ show }, observer);
+        const execution = runtime.actionExecutor.execute(
             runtime.toolProvider.capability,
             makeInput(),
             makeContext({ signal: controller.signal }),
         );
 
-        expect(observedSignalAborted).toBe(true);
+        await Promise.race([opened, execution]);
+        if (timing === "during preview") controller.abort();
+        finishPreview();
+        const result = await execution;
+
+        expect(abortedOnOpen).toBe(timing === "before preview");
         expect(result.status).toBe("failed");
+        expect(result.userSafeMessage).toBe("Action was aborted.");
         expect(adapter.write).not.toHaveBeenCalled();
-        const types = observer.events.map((e) => e.type);
+        const confirmation = observer.events.find(event => event.type === "gate.confirmation.received");
+        expect(confirmation?.extra?.outcome).toBe("aborted");
+        const types = observer.events.map(event => event.type);
         expect(types).not.toContain("execute.ok");
         expect(types).not.toContain("execute.fail");
         runtime.dispose();

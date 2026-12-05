@@ -213,10 +213,7 @@ describe("portable exact Obsidian FTS runtime evidence", () => {
         });
     });
 
-    it("requires Node 22 for the repository reference runtime", () => {
-        const node22 = platformReceipts();
-        expect(verify(node22).status).toBe(0);
-
+    it("blocks unsupported Node majors for the repository reference runtime", () => {
         for (const version of ["20.18.1", "24.18.0"]) {
             const receipts = platformReceipts();
             for (const receipt of receipts) {

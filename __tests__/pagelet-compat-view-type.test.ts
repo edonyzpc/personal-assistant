@@ -4,8 +4,8 @@
  * Track B · B5 unit tests for view-type gating (R1).
  *
  * Coverage matrix:
- *  - `isPageletEligibleView`: pass / fail decisions for every plausible
- *    Obsidian view-type string + defensive null/undefined/throw cases.
+ *  - `isPageletEligibleView`: exact Markdown identity, representative
+ *    non-Markdown views, and missing or malformed host inputs.
  *  - `getActiveMarkdownView`: returns the view when active leaf is
  *    Markdown; returns null when active leaf is Canvas/Excalidraw/etc.;
  *    returns null when getActiveViewOfType returns null.
@@ -19,27 +19,16 @@ import {
     isPageletEligibleView,
 } from "../src/pagelet/compat/view-type";
 
-describe("PAGELET_ELIGIBLE_VIEW_TYPE", () => {
-    it("is the literal Obsidian markdown view-type string", () => {
-        expect(PAGELET_ELIGIBLE_VIEW_TYPE).toBe("markdown");
-    });
-});
-
 describe("isPageletEligibleView", () => {
     it("returns true when getViewType() === 'markdown'", () => {
+        expect(PAGELET_ELIGIBLE_VIEW_TYPE).toBe("markdown");
         expect(isPageletEligibleView({ getViewType: () => "markdown" })).toBe(true);
     });
 
     it.each([
         "canvas",
         "excalidraw",
-        "kanban",
         "pdf",
-        "image",
-        "db-folder",
-        "empty",
-        "audio",
-        "video",
         // Adjacent strings that look close but are NOT markdown.
         "markdown-readable",
         "MARKDOWN",

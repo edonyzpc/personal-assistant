@@ -348,9 +348,10 @@ describe("serializeFrontmatter", () => {
         });
     }
 
-    it("wraps output in `---` fences", () => {
+    it("wraps the default metadata in YAML fences with a bare pagelet boolean", () => {
         const out = serializeFrontmatter(envelopeFor());
         expect(out.startsWith("---\n")).toBe(true);
+        expect(out.split("\n")).toContain("pagelet: true");
         expect(out.endsWith("\n---")).toBe(true);
     });
 
@@ -373,13 +374,6 @@ describe("serializeFrontmatter", () => {
             "pagelet_provider",
             "pagelet_model",
         ]);
-    });
-
-    it("emits pagelet: true as a bare boolean", () => {
-        // External consumers detect via `pagelet: true`. If we ever quoted it
-        // the consumer regex would skip our notes.
-        const out = serializeFrontmatter(envelopeFor());
-        expect(out).toContain("pagelet: true");
     });
 
     it("JSON-quotes strings that contain spaces or colons", () => {
@@ -461,11 +455,13 @@ describe("renderReviewBody", () => {
         expect(body).toContain("_本次审阅未发现需要改进的点。_");
     });
 
-    it("renders each suggestion with kind, source_id, rationale, action", () => {
+    it("renders suggestion details followed by the overall remark", () => {
         const body = renderReviewBody(validResult());
         expect(body).toContain("### 1. clarify — `seg-1`");
         expect(body).toContain("**Rationale**: Needs a clearer scope statement near the opening line.");
         expect(body).toContain("**Proposed action**: Add a one-sentence scope note after the title.");
+        expect(body).toContain("## Overall remark");
+        expect(body).toContain("Solid draft; one scope clarification away from a publish.");
     });
 
     it("renders related_notes as wikilinks", () => {
@@ -488,11 +484,6 @@ describe("renderReviewBody", () => {
         expect(body).toContain("- [[Method-Y]]");
     });
 
-    it("appends overall_remark when present", () => {
-        const body = renderReviewBody(validResult());
-        expect(body).toContain("## Overall remark");
-        expect(body).toContain("Solid draft; one scope clarification away from a publish.");
-    });
 });
 
 describe("assembleReviewNote", () => {

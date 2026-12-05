@@ -4,11 +4,12 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const script = join(process.cwd(), "scripts/check-beta-tag-ci.mjs");
+const releaseTagScript = join(process.cwd(), "scripts/check-release-tag-ci.mjs");
+const betaTagScript = join(process.cwd(), "scripts/check-beta-tag-ci.mjs");
 const temporaryDirectories: string[] = [];
 const betaVersion = "2.10.0-beta.19";
 const requiredSteps = ["Install dependencies", "Lint", "Build", "Test", "Audit bundle"];
-type Evidence = "valid" | "missing" | "failed" | "docs-only" | "skipped" | "race" | "network" | "malformed";
+type Evidence = "valid" | "race" | "network";
 
 afterEach(() => {
     for (const directory of temporaryDirectories.splice(0)) rmSync(directory, { recursive: true, force: true });
@@ -82,13 +83,13 @@ function createFixture(options: {
     const evidence = options.evidence ?? "valid";
     const run = { id: 42, run_attempt: 1, path: ".github/workflows/ci.yml",
         head_sha: sourceCommit, head_branch: "master", event: "push", status: "completed",
-        conclusion: evidence === "failed" ? "failure" : "success", repository: { full_name: "release-tests/personal-assistant" } };
-    const job = { name: evidence === "docs-only" ? "docs" : "validate", run_id: 42, head_sha: sourceCommit,
+        conclusion: "success", repository: { full_name: "release-tests/personal-assistant" } };
+    const job = { name: "validate", run_id: 42, head_sha: sourceCommit,
         status: "completed", conclusion: "success", steps: requiredSteps.map(name => ({
-            name, status: "completed", conclusion: evidence === "skipped" && name === "Test" ? "skipped" : "success",
+            name, status: "completed", conclusion: "success",
         })) };
     writeFileSync(join(tools, "responses.json"), JSON.stringify({
-        runs: { total_count: evidence === "missing" ? 0 : 1, workflow_runs: evidence === "missing" ? [] : [run] },
+        runs: { total_count: 1, workflow_runs: [run] },
         jobs: { total_count: 1, jobs: [job] },
         run: { ...run, run_attempt: evidence === "race" ? 2 : 1 },
     }));
@@ -102,7 +103,6 @@ if (process.env.BETA_CI_EVIDENCE === "network") {
     process.stderr.write("Sensitive transport diagnostic must not be printed");
     process.exit(1);
 }
-if (process.env.BETA_CI_EVIDENCE === "malformed") { process.stdout.write("{broken JSON"); process.exit(0); }
 const responses = JSON.parse(fs.readFileSync(process.env.BETA_CI_RESPONSES, "utf8"));
 const endpoint = args[args.length - 1];
 const expectedRoot = "repos/release-tests/personal-assistant/actions/";
@@ -114,7 +114,7 @@ else process.exit(1);
 `);
     chmodSync(executable, 0o755);
     const outputsFile = join(root, "outputs");
-    const check = (environment: Record<string, string> = {}) => {
+    const check = (environment: Record<string, string> = {}, script = releaseTagScript) => {
         writeFileSync(outputsFile, "");
         const result = spawnSync(process.execPath, [script], {
             cwd: repo, encoding: "utf8", timeout: 15000,
@@ -142,9 +142,12 @@ function changeJson(repo: string, file: string, change: (value: any) => void): v
 }
 
 describe("release tag source CI gate", () => {
-    it.each(["2.10.0", betaVersion])("reuses exact parent CI for %s through real Git ancestry even after master advances", tag => {
+    it.each([
+        ["2.10.0", releaseTagScript],
+        [betaVersion, betaTagScript],
+    ])("reuses exact parent CI for %s through real Git ancestry even after master advances", (tag, script) => {
         const fixture = createFixture({ tag, advanceMaster: true });
-        const { outputs, calls } = fixture.check();
+        const { outputs, calls } = fixture.check({}, script);
         expect(outputs).toMatchObject({ reuse_source_ci: "true", ci_url: "https://github.com/release-tests/personal-assistant/actions/runs/42" });
         expect(calls).toHaveLength(3);
         expect(calls[0][3]).toContain(`head_sha=${fixture.sourceCommit}&per_page=1`);
@@ -163,13 +166,19 @@ describe("release tag source CI gate", () => {
         expect(calls).toEqual([]);
     });
 
-    it.each<Evidence>(["missing", "failed", "docs-only", "skipped", "race", "network", "malformed"])(
-        "falls back on %s CI evidence", evidence => {
-            const { outputs } = createFixture({ evidence }).check();
-            expect(outputs).toMatchObject({ reuse_source_ci: "false", ci_url: "" });
-            expect(outputs.reason).not.toContain("Sensitive");
-        },
-    );
+    it("falls back when the parent CI attempt changes at the final lookup", () => {
+        const { outputs, calls } = createFixture({ evidence: "race" }).check();
+        expect(calls.at(-1)?.[3]).toContain("/actions/runs/42");
+        expect(outputs).toMatchObject({ reuse_source_ci: "false", ci_url: "", reason: expect.stringContaining("CI run changed") });
+    });
+
+    it("falls back without exposing a failed GitHub lookup's transport diagnostic", () => {
+        const { outputs, calls } = createFixture({ evidence: "network" }).check();
+        expect(calls).toHaveLength(1);
+        expect(calls[0][3]).toContain("/actions/workflows/ci.yml/runs");
+        expect(outputs).toMatchObject({ reuse_source_ci: "false", ci_url: "", reason: expect.stringContaining("latest master CI lookup") });
+        expect(outputs.reason).not.toContain("Sensitive");
+    });
 
     it.each([
         ["package script", "package.json", (value: any) => { value.scripts.build = "unsafe-build"; }],

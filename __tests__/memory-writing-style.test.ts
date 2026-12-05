@@ -149,13 +149,13 @@ describe('complete sample projection and shared budgets', () => {
         expect(selected.context.match(/<\/writing_style_context>/g)).toHaveLength(1);
         expect(buildGovernedMemoryViewSnapshot(state, 'vault').records[0].writingStyle?.exactText).toContain('发送');
     });
-    it.each(['purpose', 'domain', 'audience', 'writingTask'] as const)('requires exact %s, never global scope', async (key) => {
+    it.each(['purpose', 'domain', 'audience', 'writingTask'] as const)('requires an exact scene %s', async (key) => {
         const h = await harness(); await h.add(); const input = projectionInput(await h.repo.initialize());
         expect(selectGovernedWritingStyles({ ...input, scene: { ...scene, [key]: 'different' } }).context).toBe('');
-        expect(selectGovernedWritingStyles({ ...input, scene: undefined }).context).toBe('');
     });
     it('respects boundary, source, explicit conflict, suppression and pending gates independently', async () => {
         const h = await harness(); const added = await h.add(); const state = await h.repo.initialize(); const input = projectionInput(state);
+        expect(selectGovernedWritingStyles({ ...input, scene: undefined }).context).toBe('');
         for (const override of [{ sourceAllowed: () => false }, { dataBoundaryAllowed: () => false }, { currentInstructionConflicts: true },
             { claimSuppressionFingerprints: {} }, { pendingOperations: [{ claimId: added.claimId, kind: 'forget' } as any] }]) {
             expect(selectGovernedWritingStyles({ ...input, ...override }).context).toBe('');

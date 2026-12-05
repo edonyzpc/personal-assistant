@@ -28,10 +28,22 @@ describe("createAgentControlSnapshot", () => {
 });
 
 describe("createInitialAgentControlSnapshot", () => {
-    it("intersects explicit tools with actual availability", () => {
+    it("intersects an explicit allowlist with available tools and omits an unspecified blocklist", () => {
+        const snapshot = createInitialAgentControlSnapshot({
+            constraints: { allowedToolNames: new Set(["query_notes", "webSearch", "missing_tool"]) },
+            availableSemanticToolNames: new Set(["query_notes", "webSearch", "read_note"]),
+            availableMetaToolNames: new Set(["load_skill"]),
+        });
+
+        expect([...snapshot.allowedToolNames!].sort()).toEqual(["query_notes", "webSearch"]);
+        expect(snapshot).not.toHaveProperty("blockedToolNames");
+    });
+
+    it("allows only available requested tools and excludes blocked semantic and meta tools", () => {
         const snapshot = createInitialAgentControlSnapshot({
             constraints: {
-                allowedToolNames: new Set(["query_notes", "webSearch"]),
+                allowedToolNames: new Set(["query_notes", "webSearch", "read_note", "load_skill", "get_writing_context", "missing_tool"]),
+                blockedToolNames: new Set(["read_note", "get_writing_context", "resolve_chat_images"]),
             },
             availableSemanticToolNames: new Set([
                 "search_memory",
@@ -47,33 +59,13 @@ describe("createInitialAgentControlSnapshot", () => {
         });
 
         expect([...snapshot.allowedToolNames!].sort()).toEqual([
+            "load_skill",
             "query_notes",
             "webSearch",
         ]);
-    });
-
-    it("lets explicit blocked tools win over every available capability", () => {
-        const snapshot = createInitialAgentControlSnapshot({
-            constraints: {
-                allowedToolNames: new Set(["query_notes"]),
-                blockedToolNames: new Set([
-                    "load_skill",
-                    "get_writing_context",
-                    "resolve_chat_images",
-                ]),
-            },
-            availableSemanticToolNames: new Set(["query_notes", "read_note", "webSearch"]),
-            availableMetaToolNames: new Set([
-                "load_skill",
-                "get_writing_context",
-                "resolve_chat_images",
-            ]),
-        });
-
-        expect([...snapshot.allowedToolNames!]).toEqual(["query_notes"]);
         expect([...snapshot.blockedToolNames!].sort()).toEqual([
             "get_writing_context",
-            "load_skill",
+            "read_note",
             "resolve_chat_images",
         ]);
     });

@@ -729,6 +729,43 @@ describe('Plugin source and vault-event shell integration', () => {
     });
 });
 
+describe('Plugin Chat host', () => {
+    it('invalidates writing samples on a repository commit and cache refresh without a settings notification', async () => {
+        const app = { vault: { on: jest.fn() } };
+        const plugin = new PluginManager(app as never, { id: 'personal-assistant' } as never);
+        const state = plugin as unknown as {
+            deviceMemoryGovernanceRepository: { subscribe(listener: () => void): () => void };
+            deviceMemoryCacheRefreshPromise: Promise<void>;
+            createChatHost(): import('../src/chat/ChatHost').ChatHost;
+        };
+        let commit!: () => void;
+        const stop = jest.fn();
+        state.deviceMemoryGovernanceRepository = {
+            subscribe(listener) {
+                commit = listener;
+                return stop;
+            },
+        };
+        let finishRefresh!: () => void;
+        state.deviceMemoryCacheRefreshPromise = new Promise(resolve => { finishRefresh = resolve; });
+
+        const listener = jest.fn<() => void>();
+        const unsubscribe = state.createChatHost().onWritingReferencesChanged!(listener);
+        expect(listener).not.toHaveBeenCalled();
+        commit();
+        expect(listener).toHaveBeenCalledTimes(1);
+        finishRefresh();
+        await state.deviceMemoryCacheRefreshPromise;
+        expect(listener).toHaveBeenCalledTimes(2);
+
+        unsubscribe();
+        commit();
+        await Promise.resolve();
+        expect(listener).toHaveBeenCalledTimes(2);
+        expect(stop).toHaveBeenCalledTimes(1);
+    });
+});
+
 const collectModalTexts = (node: MockModalContentRecord): string[] => [
     node.textContent,
     ...node.children.flatMap(collectModalTexts),
@@ -4367,30 +4404,19 @@ describe('Memory governance plugin bootstrap', () => {
             expect(plugin.createChatModel).not.toHaveBeenCalled();
         });
 
-        it('keeps a prepared note-backed style source valid after its model turn is cancelled', async () => {
-            const { plugin, service, version, path, receipt } = await setupNoteBackedStyle();
-            const controller = new AbortController();
-
-            const selected = await service.prepare(scene, { ...budget, signal: controller.signal });
-
-            expect(selected.context).toContain(version.text);
-            expect(selected.revisionIds).toEqual([receipt.revisionId]);
-            expect(plugin.captureLatestMemorySource).toHaveBeenLastCalledWith(path, expect.any(Function), 'chat', controller.signal);
-            expect(selected.isCurrent()).toBe(true);
-            expect(selected.isSourceCurrent?.()).toBe(true);
-            controller.abort();
-            expect(selected.isCurrent()).toBe(false);
-            expect(selected.isSourceCurrent?.()).toBe(true);
-            expect(plugin.createChatModel).not.toHaveBeenCalled();
-        });
-
         it.each(['note edit', 'path exclusion', 'Forget'] as const)(
             'still revokes a cancelled note-backed style receipt after %s',
             async (revocation) => {
-                const { plugin, service, file, boundary, receipt } = await setupNoteBackedStyle();
+                const { plugin, service, file, boundary, receipt, version, path } = await setupNoteBackedStyle();
                 const controller = new AbortController();
                 const selected = await service.prepare(scene, { ...budget, signal: controller.signal });
+                expect(selected.context).toContain(version.text);
+                expect(selected.revisionIds).toEqual([receipt.revisionId]);
+                expect(plugin.captureLatestMemorySource).toHaveBeenLastCalledWith(path, expect.any(Function), 'chat', controller.signal);
+                expect(selected.isCurrent()).toBe(true);
+                expect(selected.isSourceCurrent?.()).toBe(true);
                 controller.abort();
+                expect(selected.isCurrent()).toBe(false);
                 expect(selected.isSourceCurrent?.()).toBe(true);
 
                 if (revocation === 'note edit') file.stat.mtime += 1;
@@ -8213,24 +8239,6 @@ describe('Pagelet production rate-limit storage', () => {
         })).toBe(true);
     });
 
-    it('keeps explicit Deep Discover on provider admission but outside the automatic quota', async () => {
-        const plugin = createRateLimitHarness();
-        const reserveLeaseIf = jest.fn();
-        const admitStandardCall = jest.fn(async () => undefined);
-        plugin.deepDiscoverIntegration.getRateLimiter = jest.fn(() => ({ reserveLeaseIf }));
-        plugin.getPageletProviderCallAdmission = jest.fn(() => ({ admitStandardCall }));
-        plugin.deepDiscoverIntegration.admissionIsCurrent = jest.fn(() => true);
-
-        await expect(plugin.admitPageletDeepDiscoverRun('policy:v1', {
-            path: 'notes/forced.md',
-            triggerReason: 'explicit',
-            force: true,
-        })).resolves.toEqual({ ok: true });
-
-        expect(reserveLeaseIf).not.toHaveBeenCalled();
-        expect(admitStandardCall).toHaveBeenCalledTimes(1);
-    });
-
     it('blocks only automatic Deep Discover when quota is exhausted', async () => {
         const plugin = createRateLimitHarness();
         const reserveLeaseIf = jest.fn(async () => ({
@@ -8247,6 +8255,7 @@ describe('Pagelet production rate-limit storage', () => {
             triggerReason: 'explicit',
             force: true,
         })).resolves.toEqual({ ok: true });
+        expect(reserveLeaseIf).not.toHaveBeenCalled();
         expect(admitStandardCall).toHaveBeenCalledTimes(1);
 
         await expect(plugin.admitPageletDeepDiscoverRun('policy:v1', {
@@ -8259,7 +8268,7 @@ describe('Pagelet production rate-limit storage', () => {
         expect(admitStandardCall).toHaveBeenCalledTimes(1);
     });
 
-    it('isolates persisted quotas for different same-name vaults', () => {
+    it('isolates persisted quotas for different same-name vaults', async () => {
         const first = createRateLimitHarness();
         const second = createRateLimitHarness();
         first.app.vault.adapter.getBasePath.mockReturnValue('/vaults/one/shared-name');
@@ -8267,10 +8276,18 @@ describe('Pagelet production rate-limit storage', () => {
         first.app.vault.getName.mockReturnValue('shared-name');
         second.app.vault.getName.mockReturnValue('shared-name');
 
-        expect(first.pageletRateLimitStorageKey('scope-recap'))
-            .not.toBe(second.pageletRateLimitStorageKey('scope-recap'));
-        expect(first.pageletRateLimitStorageKey('background-review'))
-            .not.toBe(second.pageletRateLimitStorageKey('background-review'));
+        expect(first.pageletRateLimitStorageKey('foreground-review'))
+            .not.toBe(second.pageletRateLimitStorageKey('foreground-review'));
+        const localStorage = installMockWindowLocalStorage();
+        try {
+            await expect(first.getDeepDiscoverRateLimiter().reserve()).resolves.toEqual({ ok: true });
+            expect(localStorage.storage.getItem(first.pageletRateLimitStorageKey('deep-discover'))).not.toBeNull();
+            expect(localStorage.storage.getItem(second.pageletRateLimitStorageKey('deep-discover'))).toBeNull();
+            const otherQuota = await second.getDeepDiscoverRateLimiter().getStateSnapshot();
+            expect(otherQuota.dailyCount).toBe(0);
+        } finally {
+            localStorage.restore();
+        }
     });
 
     describe('attention host storage integration', () => {
@@ -9436,50 +9453,6 @@ describe('AI Insights command and viewer', () => {
 });
 
 describe('Vault Insights onboarding notice', () => {
-    it('fires once on first trigger and stores the localStorage flag', () => {
-        mockNoticeMessages.length = 0;
-        const { storage, restore } = installMockWindowLocalStorage();
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
-        installPluginShellOwners(plugin);
-        plugin.settings = {
-            memoryExtractionIncludeVaultInsights: true,
-            memoryExtractionConsent: { state: 'confirmed', version: 1 },
-        };
-        plugin.log = jest.fn();
-
-        try {
-            plugin.surfaceVaultInsightsInjectionNotice();
-
-            expect(mockNoticeMessages).toHaveLength(1);
-            expect(mockNoticeMessages[0]).toContain('vault structure overview');
-            expect(storage.setItem).toHaveBeenCalledWith(VAULT_INSIGHTS_NOTICE_KEY, '1');
-        } finally {
-            restore();
-        }
-    });
-
-    it('does not repeat the onboarding notice during the same boot', () => {
-        mockNoticeMessages.length = 0;
-        const { storage, restore } = installMockWindowLocalStorage();
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
-        installPluginShellOwners(plugin);
-        plugin.settings = {
-            memoryExtractionIncludeVaultInsights: true,
-            memoryExtractionConsent: { state: 'confirmed', version: 1 },
-        };
-        plugin.log = jest.fn();
-
-        try {
-            plugin.surfaceVaultInsightsInjectionNotice();
-            plugin.surfaceVaultInsightsInjectionNotice();
-
-            expect(mockNoticeMessages).toHaveLength(1);
-            expect(storage.setItem).toHaveBeenCalledTimes(1);
-        } finally {
-            restore();
-        }
-    });
-
     it('does not fire when the localStorage flag already exists', () => {
         mockNoticeMessages.length = 0;
         const { storage, restore } = installMockWindowLocalStorage({
@@ -9503,28 +9476,7 @@ describe('Vault Insights onboarding notice', () => {
         }
     });
 
-    it('does not fire before Memory Extraction first-use confirmation', () => {
-        mockNoticeMessages.length = 0;
-        const { storage, restore } = installMockWindowLocalStorage();
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
-        installPluginShellOwners(plugin);
-        plugin.settings = {
-            memoryExtractionIncludeVaultInsights: true,
-            memoryExtractionConsent: { state: 'unconfirmed', version: 1 },
-        };
-        plugin.log = jest.fn();
-
-        try {
-            plugin.surfaceVaultInsightsInjectionNotice();
-
-            expect(mockNoticeMessages).toEqual([]);
-            expect(storage.setItem).not.toHaveBeenCalled();
-        } finally {
-            restore();
-        }
-    });
-
-    it('fires through memory extraction runtime startup when Vault Insights context is enabled', () => {
+    it('shows Vault Insights once when confirmed extraction starts', () => {
         mockNoticeMessages.length = 0;
         const { storage, restore } = installMockWindowLocalStorage();
         const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -9544,7 +9496,7 @@ describe('Vault Insights onboarding notice', () => {
             memoryExtractionEnabled: true,
             memoryExtractionIncludeVaultInsights: true,
             memoryExtractionNoticeDismissed: true,
-            memoryExtractionConsent: { state: 'confirmed', version: 1 },
+            memoryExtractionConsent: { state: 'unconfirmed', version: 1 },
         };
         plugin.chatHistoryManager = {
             findConversation: jest.fn(),
@@ -9559,11 +9511,19 @@ describe('Vault Insights onboarding notice', () => {
         plugin.log = jest.fn();
 
         try {
+            plugin.surfaceVaultInsightsInjectionNotice();
+            expect(mockNoticeMessages).toEqual([]);
+            expect(storage.setItem).not.toHaveBeenCalled();
+
+            plugin.settings.memoryExtractionConsent = { state: 'confirmed', version: 1 };
             plugin.syncMemoryExtractionRuntime();
 
             expect(mockNoticeMessages).toHaveLength(1);
             expect(mockNoticeMessages[0]).toContain('vault structure overview');
             expect(storage.setItem).toHaveBeenCalledWith(VAULT_INSIGHTS_NOTICE_KEY, '1');
+            plugin.surfaceVaultInsightsInjectionNotice();
+            expect(mockNoticeMessages).toHaveLength(1);
+            expect(storage.setItem).toHaveBeenCalledTimes(1);
         } finally {
             plugin.memoryExtractionScheduler?.dispose();
             restore();
@@ -10068,12 +10028,12 @@ describe('Pagelet Memory auto-confirm pipeline', () => {
         return plugin;
     }
 
-    it('auto-confirms eligible Memory candidates at Level 2 when they are created', async () => {
+    it('auto-confirms an eligible Memory candidate at Level 2 and forgets its linked record', async () => {
         const plugin = createMemoryPlugin(30);
 
-        const result = await plugin.createReviewQueueItem(createMemoryQueueInput());
+        const created = await plugin.createReviewQueueItem(createMemoryQueueInput());
 
-        expect(result).toMatchObject({
+        expect(created).toMatchObject({
             ok: true,
             value: expect.objectContaining({ status: 'applied' }),
         });
@@ -10092,6 +10052,26 @@ describe('Pagelet Memory auto-confirm pipeline', () => {
         });
         expect(plugin.settings.memoryGovernance.records[0].originReviewQueueItemId)
             .toBe(plugin.settings.reviewQueue.items[0].id);
+
+        const record = plugin.settings.memoryGovernance.records[0];
+
+        const result = await plugin.forgetConfirmedMemory(record);
+
+        expect(result).toMatchObject({
+            ok: true,
+            message: 'Forgotten',
+            record: expect.objectContaining({ lifecycle: 'forgotten_tombstone' }),
+        });
+        expect(plugin.settings.memoryGovernance.records).toEqual([
+            expect.objectContaining({
+                id: record.id,
+                lifecycle: 'forgotten_tombstone',
+                summary: '',
+                sourceRefs: [],
+                originReviewQueueItemId: plugin.settings.reviewQueue.items[0].id,
+            }),
+        ]);
+        expect(plugin.settings.reviewQueue.items[0]).toMatchObject({ status: 'undone' });
     });
 
     it('keeps new Level 2 candidates manual while automatic Memory is paused', async () => {
@@ -10152,30 +10132,6 @@ describe('Pagelet Memory auto-confirm pipeline', () => {
         });
         expect(plugin.settings.memoryGovernance.records).toEqual([]);
         expect(plugin.settings.confirmedMemoryCount).toBe(30);
-    });
-
-    it('forgets the canonical Memory record and marks linked queue history undone', async () => {
-        const plugin = createMemoryPlugin(30);
-        await plugin.createReviewQueueItem(createMemoryQueueInput());
-        const record = plugin.settings.memoryGovernance.records[0];
-
-        const result = await plugin.forgetConfirmedMemory(record);
-
-        expect(result).toMatchObject({
-            ok: true,
-            message: 'Forgotten',
-            record: expect.objectContaining({ lifecycle: 'forgotten_tombstone' }),
-        });
-        expect(plugin.settings.memoryGovernance.records).toEqual([
-            expect.objectContaining({
-                id: record.id,
-                lifecycle: 'forgotten_tombstone',
-                summary: '',
-                sourceRefs: [],
-                originReviewQueueItemId: plugin.settings.reviewQueue.items[0].id,
-            }),
-        ]);
-        expect(plugin.settings.reviewQueue.items[0]).toMatchObject({ status: 'undone' });
     });
 
     it('forgets an unlinked legacy Memory without guessing a queue item', async () => {
@@ -10771,7 +10727,7 @@ describe('manual Memory action guard', () => {
 });
 
 describe('API token secret compatibility', () => {
-    it('reads a legacy keychain token without mutating secret storage', () => {
+    it('reads a legacy token without migrating it and clears it on explicit removal', () => {
         const secrets = new Map<string, string>([
             ['pa-api-token', 'sk-legacy-token'],
         ]);
@@ -10793,6 +10749,10 @@ describe('API token secret compatibility', () => {
         expect(plugin.app.secretStorage.setSecret).not.toHaveBeenCalled();
         expect(secrets.has('pa-api-token-vault-id')).toBe(false);
         expect(plugin.log).not.toHaveBeenCalled();
+
+        plugin.setAPITokenSecret('');
+        expect(secrets.get('pa-api-token')).toBe('');
+        expect(plugin.getConfiguredAPITokenSecret()).toBeNull();
     });
 
     it('falls back to the default-vault scoped token when the current scoped id is empty', () => {
@@ -10815,20 +10775,37 @@ describe('API token secret compatibility', () => {
         expect(plugin.app.secretStorage.setSecret).not.toHaveBeenCalled();
     });
 
-    it('returns null when all candidate secret ids are empty', () => {
+    it('clears all candidate IDs in an empty keychain and writes new tokens only to the current scope', () => {
+        const secrets = new Map<string, string>();
         const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
         installPluginShellOwners(plugin);
         plugin.settings = { statisticsVaultId: 'vault-id' };
+        plugin.token = 'cached';
         plugin.app = {
             secretStorage: {
-                getSecret: jest.fn(() => null),
-                setSecret: jest.fn(),
+                getSecret: jest.fn((id: string) => secrets.get(id) ?? null),
+                setSecret: jest.fn((id: string, value: string) => { secrets.set(id, value); }),
             },
         };
         plugin.log = jest.fn();
 
         expect(plugin.getConfiguredAPITokenSecret()).toBeNull();
         expect(plugin.app.secretStorage.setSecret).not.toHaveBeenCalled();
+
+        plugin.setAPITokenSecret('');
+
+        expect(plugin.app.secretStorage.setSecret).toHaveBeenCalledWith('pa-api-token-vault-id', '');
+        expect(plugin.app.secretStorage.setSecret).toHaveBeenCalledWith('pa-api-token-default-vault', '');
+        expect(plugin.app.secretStorage.setSecret).toHaveBeenCalledWith('pa-api-token', '');
+        expect(plugin.getConfiguredAPITokenSecret()).toBeNull();
+
+        plugin.token = 'cached';
+        plugin.app.secretStorage.setSecret.mockClear();
+        plugin.setAPITokenSecret('sk-new-token');
+        expect(plugin.app.secretStorage.setSecret).toHaveBeenCalledTimes(1);
+        expect(plugin.app.secretStorage.setSecret).toHaveBeenCalledWith('pa-api-token-vault-id', 'sk-new-token');
+        expect(plugin.token).toBe('');
+        expect(plugin.getConfiguredAPITokenSecret()).toBe('sk-new-token');
     });
 
     it.each(['vault-id', 'very-long-vault-id-'.repeat(8)])('stores a dedicated image token using an Obsidian-valid id for %s', async (vaultId) => {
@@ -10857,42 +10834,6 @@ describe('API token secret compatibility', () => {
         expect(plugin.aiConfiguration.saveImageGenerationConnectionSettings).toHaveBeenCalledWith({});
     });
 
-    it('writes only the current scoped id when setting a non-empty token', () => {
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
-        installPluginShellOwners(plugin);
-        plugin.settings = { statisticsVaultId: 'vault-id' };
-        plugin.token = 'cached';
-        plugin.app = {
-            secretStorage: {
-                getSecret: jest.fn(() => null),
-                setSecret: jest.fn(),
-            },
-        };
-
-        plugin.setAPITokenSecret('sk-new-token');
-
-        expect(plugin.app.secretStorage.setSecret).toHaveBeenCalledTimes(1);
-        expect(plugin.app.secretStorage.setSecret).toHaveBeenCalledWith('pa-api-token-vault-id', 'sk-new-token');
-        expect(plugin.token).toBe('');
-    });
-
-    it('clears current and legacy API token secret ids together', () => {
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
-        installPluginShellOwners(plugin);
-        plugin.settings = { statisticsVaultId: 'vault-id' };
-        plugin.app = {
-            secretStorage: {
-                getSecret: jest.fn(() => null),
-                setSecret: jest.fn(),
-            },
-        };
-
-        plugin.setAPITokenSecret('');
-
-        expect(plugin.app.secretStorage.setSecret).toHaveBeenCalledWith('pa-api-token-vault-id', '');
-        expect(plugin.app.secretStorage.setSecret).toHaveBeenCalledWith('pa-api-token-default-vault', '');
-        expect(plugin.app.secretStorage.setSecret).toHaveBeenCalledWith('pa-api-token', '');
-    });
 });
 
 describe('settings migration', () => {

@@ -94,6 +94,11 @@ describe("B-140 T-09 Memory action tool", () => {
             requiresConfirmation: false,
         });
         expect(registry.canExecute("manage_memory")).toMatchObject({ allowed: true });
+        const exported = registry.exportProviderSchemasSafe();
+        expect(exported.ok).toBe(true);
+        if (exported.ok) {
+            expect(exported.schemas.map((schema) => schema.function.name)).toContain("manage_memory");
+        }
 
         const result = await registry.execute("manage_memory", {
             action: "remember",

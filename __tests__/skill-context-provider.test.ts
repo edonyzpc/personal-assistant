@@ -108,43 +108,26 @@ describe("SkillContextProvider", () => {
         expect(owned.plannerGuidance.join(" ")).not.toContain("before calling load_skill");
     });
 
-    it.each([
-        {},
-        { skillContextEnabled: false, enabledSkillIds: [] },
-        { skillContextEnabled: true, enabledSkillIds: ["json-canvas"] },
-        { skillContextEnabled: "invalid", enabledSkillIds: ["unknown-guide"] },
-    ])("makes every bundled guide available regardless of retired settings %j", async (settings) => {
-        const provider = new SkillContextProvider(BUNDLED_SKILL_RESOURCES);
-        const registry = createPaidCapabilityRegistry();
-        const result = await registry.registerProvider(provider, {
-            turnId: "turn-1",
-            platform: "desktop",
-            settings,
-        });
-
-        expect(result.status).toBe("available");
-        expect(registry.exportProviderSchemas().map((schema) => schema.function.name)).toEqual(["load_skill"]);
-        const catalog = provider.getCatalog();
-        expect(catalog.entries.map((entry) => entry.name).sort()).toEqual([...BUNDLED_SKILL_IDS].sort());
-        for (const entry of catalog.entries) {
-            const loaded = await registry.execute("load_skill", { name: entry.name }, {
-                host: { log: () => undefined } as never,
-                turnId: "turn-1",
-                platform: "desktop",
-            });
-            expect(loaded.ok).toBe(true);
-            expect(loaded.sourceRecords).toEqual([
-                expect.objectContaining({ kind: "skill-guide", title: entry.name }),
-            ]);
-        }
-    });
-
     it("getCatalog returns L1 metadata only for all bundled skills", async () => {
         const provider = new SkillContextProvider(BUNDLED_SKILL_RESOURCES);
         await provider.load({ turnId: "turn-1", platform: "desktop", settings: {} });
 
         const catalog = provider.getCatalog();
 
+        const names = catalog.entries.map((entry) => entry.name);
+        expect(names).toEqual([
+            "blog2ghost",
+            "obsidian-markdown",
+            "obsidian-bases",
+            "json-canvas",
+            "pa-frontmatter-audit",
+            "pa-callout-cleanup",
+            "pa-vault-link-health",
+            "pa-plugin-config-review",
+            "obsidian-dataview",
+            "obsidian-templater",
+        ]);
+        expect([...names].sort()).toEqual([...BUNDLED_SKILL_IDS].sort());
         expect(catalog.entries).toHaveLength(BUNDLED_SKILL_RESOURCES.length);
         for (const entry of catalog.entries) {
             expect(typeof entry.name).toBe("string");
@@ -190,26 +173,6 @@ describe("SkillContextProvider", () => {
 
         expect(provider.loadSkillBody("nonexistent-skill")).toBeNull();
     });
-
-    it("loads all bundled skills with their expected names", () => {
-        expect(BUNDLED_SKILL_RESOURCES).toHaveLength(10);
-        const parsed = BUNDLED_SKILL_RESOURCES.map((resource) =>
-            parseAgentSkillMarkdown(resource.content, resource.path));
-
-        expect(parsed.map((skill) => skill.metadata.name)).toEqual([
-            "blog2ghost",
-            "obsidian-markdown",
-            "obsidian-bases",
-            "json-canvas",
-            "pa-frontmatter-audit",
-            "pa-callout-cleanup",
-            "pa-vault-link-health",
-            "pa-plugin-config-review",
-            "obsidian-dataview",
-            "obsidian-templater",
-        ]);
-    });
-
 });
 
 describe("load_skill capability execution (A3 progressive disclosure)", () => {
@@ -219,7 +182,7 @@ describe("load_skill capability execution (A3 progressive disclosure)", () => {
         const result = await registry.registerProvider(provider, {
             turnId: "turn-load-skill",
             platform: "desktop",
-            settings: { skillContextEnabled: true },
+            settings: {},
         });
         expect(result.status).toBe("available");
         return { provider, registry, capability: result.capabilities[0]! };
@@ -229,38 +192,9 @@ describe("load_skill capability execution (A3 progressive disclosure)", () => {
         return { log: () => {} } as never;
     }
 
-    it("returns ok with body wrapped in <skill_body name=\"...\"> for valid skill name", async () => {
-        const { registry } = await setup();
-        const result = await registry.execute("load_skill", { name: "obsidian-markdown" }, {
-            host: fakePlugin(),
-            turnId: "turn-load-skill",
-            platform: "desktop",
-        });
-
-        expect(result.ok).toBe(true);
-        const content = result.content as {
-            name: string;
-            resource: { kind: "skill"; path: string };
-            complete: true;
-            body: string;
-            references: Array<{ path: string }>;
-        };
-        expect(content.name).toBe("obsidian-markdown");
-        expect(content.resource).toEqual({
-            kind: "skill",
-            path: "skills/obsidian-markdown/SKILL.md",
-        });
-        expect(content.complete).toBe(true);
-        expect(content.body).toContain('<skill_body name="obsidian-markdown">');
-        expect(content.body).toContain("</skill_body>");
-        expect(content.body).toContain("Skill metadata:");
-        expect(content.references).toEqual([]);
-        expect(result.sourceRecords).toHaveLength(1);
-        expect(result.sourceRecords?.[0]?.kind).toBe("skill-guide");
-    });
-
-    it("returns every registered reference completely", async () => {
+    it("returns each bundled guide with one source record and its complete registered references", async () => {
         const { provider, registry } = await setup();
+        expect(registry.exportProviderSchemas().map((schema) => schema.function.name)).toEqual(["load_skill"]);
         for (const resource of BUNDLED_SKILL_RESOURCES) {
             const parsed = parseAgentSkillMarkdown(resource.content, resource.path);
             const root = await registry.execute("load_skill", { name: parsed.metadata.name }, {
@@ -269,6 +203,13 @@ describe("load_skill capability execution (A3 progressive disclosure)", () => {
                 platform: "desktop",
             });
             expect(root.ok).toBe(true);
+            expect(root.content).toMatchObject({
+                name: parsed.metadata.name,
+                resource: { kind: "skill", path: resource.path },
+            });
+            expect(root.sourceRecords).toEqual([
+                expect.objectContaining({ kind: "skill-guide", title: parsed.metadata.name }),
+            ]);
             const expectedRoot = provider.loadSkillBody(parsed.metadata.name);
             const rootContent = root.content as {
                 complete: true;
@@ -277,6 +218,7 @@ describe("load_skill capability execution (A3 progressive disclosure)", () => {
             };
             expect(expectedRoot).not.toBeNull();
             expect(rootContent.complete).toBe(true);
+            expect(rootContent.body).toContain("Skill metadata:");
             expect(rootContent.body).toBe(`<skill_body name="${parsed.metadata.name}">\n`
                 + `${expectedRoot?.body}\n</skill_body>`);
             expect(rootContent.references).toEqual(
@@ -410,24 +352,6 @@ describe("load_skill capability execution (A3 progressive disclosure)", () => {
         expect(result.ok).toBe(false);
     });
 
-    it("emits exactly one skill-guide source record per successful load", async () => {
-        const { registry } = await setup();
-        const result1 = await registry.execute("load_skill", { name: "obsidian-markdown" }, {
-            host: fakePlugin(),
-            turnId: "turn-load-skill",
-            platform: "desktop",
-        });
-        const result2 = await registry.execute("load_skill", { name: "json-canvas" }, {
-            host: fakePlugin(),
-            turnId: "turn-load-skill",
-            platform: "desktop",
-        });
-
-        expect(result1.sourceRecords).toHaveLength(1);
-        expect(result1.sourceRecords?.[0]?.title).toBe("obsidian-markdown");
-        expect(result2.sourceRecords).toHaveLength(1);
-        expect(result2.sourceRecords?.[0]?.title).toBe("json-canvas");
-    });
 });
 
 function createSkillMarkdown(options: {

@@ -208,7 +208,17 @@ describe("B-140 T-08 Memory management read model", () => {
         expect(await port.queryMemories(request, () => true)).toMatchObject({ items: [], matchCount: 0 });
     });
 
-    it("filters provider and Data Boundary permissions before matching, counting, and paging", async () => {
+    it("returns only a marker for a forgotten Memory", async () => {
+        const port = createPort({});
+        const forbidden = await port.queryMemories({ itemId: "claim-forgotten" }) as MemoryManagementQueryOutput;
+        expect(forbidden.items).toHaveLength(1);
+        expect(forbidden.items[0]).toMatchObject({ id: "claim-forgotten", lifecycle: "forgotten_marker" });
+        expect(forbidden.items[0]).not.toHaveProperty("text");
+        expect(JSON.stringify(forbidden)).not.toContain("FORGOTTEN_OLD_TEXT");
+        expect(JSON.stringify(forbidden)).not.toContain("notes/private.md");
+    });
+
+    it("filters before counting and paging, and expires the cursor after boundary denial", async () => {
         const port = createPort({});
 
         const first = await port.queryMemories({ text: "PREFERENCE", limit: 1 }) as MemoryManagementQueryOutput;
@@ -241,20 +251,6 @@ describe("B-140 T-08 Memory management read model", () => {
             effectiveUse: "paused",
             effect: "future_answers",
         });
-
-        const forbidden = await port.queryMemories({ itemId: "claim-forgotten" }) as MemoryManagementQueryOutput;
-        expect(forbidden.items).toHaveLength(1);
-        expect(forbidden.items[0]).toMatchObject({ id: "claim-forgotten", lifecycle: "forgotten_marker" });
-        expect(forbidden.items[0]).not.toHaveProperty("text");
-        expect(JSON.stringify(forbidden)).not.toContain("FORGOTTEN_OLD_TEXT");
-        expect(JSON.stringify(forbidden)).not.toContain("notes/private.md");
-    });
-
-    it("keeps a stable cursor while permission identity is unchanged and revokes it after boundary denial", async () => {
-        const port = createPort({});
-        const first = await port.queryMemories({ text: "PREFERENCE", limit: 1 }) as MemoryManagementQueryOutput;
-        const stable = await port.queryMemories({ text: "PREFERENCE", limit: 1, cursor: first.nextCursor! }) as MemoryManagementQueryOutput;
-        expect(stable.items[0]?.id).toBe("claim-paused");
 
         (port as unknown as { mutateForTest(next: unknown): void }).mutateForTest({ allowedPaths: [] });
         const expired = await port.queryMemories({ text: "PREFERENCE", limit: 1, cursor: first.nextCursor! }) as MemoryManagementUnavailableOutput<"query">;

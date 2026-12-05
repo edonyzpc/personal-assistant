@@ -41,12 +41,18 @@ describe("scripts/check-docs.mjs", () => {
         expect(runCheck(repo)).toContain("Documentation check passed");
     });
 
-    it("rejects delivery-status mirrors in Feature Home", () => {
-        const repo = createFixture();
+    it("identifies Feature Home, handoff and SDD violations on an implementing package", () => {
+        const repo = createFixture({ designArtifacts: true });
         const home = join(repo, "docs/development/active/sample/README.md");
         replace(home, "Document status: Current", "Document status: Current\nDelivery status: Implementing");
+        write(repo, "docs/development/active/sample/handoff.md", "# Duplicate handoff\n");
+        const sdd = join(repo, "docs/development/active/sample/sdd.md");
+        replace(sdd, "Document status: Approved", "Document status: Draft");
 
-        expect(expectCheckFailure(repo)).toContain("Feature Home must not mirror Delivery status");
+        const output = expectCheckFailure(repo);
+        expect(output).toContain("sample/README.md -> Feature Home must not mirror Delivery status");
+        expect(output).toContain("sample/handoff.md -> Active Package must use Tracker Current Snapshot");
+        expect(output).toContain("Implementing requires an Approved SDD");
     });
 
     it("enforces one Now package", () => {
@@ -68,21 +74,6 @@ describe("scripts/check-docs.mjs", () => {
         expect(expectCheckFailure(repo)).toContain("Active WIP limit exceeded: 2 Next packages");
     });
 
-    it("rejects standalone Active handoff or closeout artifacts", () => {
-        const repo = createFixture();
-        write(repo, "docs/development/active/sample/handoff.md", "# Duplicate handoff\n");
-
-        expect(expectCheckFailure(repo)).toContain("Active Package must use Tracker Current Snapshot");
-    });
-
-    it("requires an existing SDD to be approved once implementation starts", () => {
-        const repo = createFixture({ designArtifacts: true });
-        const sdd = join(repo, "docs/development/active/sample/sdd.md");
-        replace(sdd, "Document status: Approved", "Document status: Draft");
-
-        expect(expectCheckFailure(repo)).toContain("Implementing requires an Approved SDD");
-    });
-
     it("validates local HTML href and media src targets in current docs", () => {
         const repo = createFixture();
         write(repo, "docs/assets/demo.png", "png fixture\n");
@@ -91,11 +82,13 @@ describe("scripts/check-docs.mjs", () => {
         expect(runCheck(repo)).toContain("Documentation check passed");
     });
 
-    it("rejects a missing current HTML target", () => {
+    it("reports missing HTML media and Archive links in the current index", () => {
         const repo = createFixture();
-        append(repo, "docs/index.md", "\n<img src=\"./assets/missing.png\">\n");
+        append(repo, "docs/index.md", "\n<img src=\"./assets/missing.png\">\n[Missing evidence](./archive/missing.md)\n");
 
-        expect(expectCheckFailure(repo)).toContain("docs/index.md -> ./assets/missing.png");
+        const output = expectCheckFailure(repo);
+        expect(output).toContain("docs/index.md -> ./assets/missing.png");
+        expect(output).toContain("docs/index.md -> ./archive/missing.md");
     });
 
     it("does not let an unrelated same-basename file mask a current-doc deletion", () => {
@@ -147,13 +140,6 @@ describe("scripts/check-docs.mjs", () => {
         append(repo, "docs/archive/evidence.md", "\n[Pruned companion](./missing-plan.md)\n");
 
         expect(runCheck(repo)).toContain("Documentation check passed");
-    });
-
-    it("still rejects a current link to a missing Archive target", () => {
-        const repo = createFixture();
-        append(repo, "docs/index.md", "\n[Missing evidence](./archive/missing.md)\n");
-
-        expect(expectCheckFailure(repo)).toContain("docs/index.md -> ./archive/missing.md");
     });
 
     it("rejects Archive noise with no inbound current link", () => {
@@ -309,12 +295,14 @@ describe("scripts/check-docs.mjs", () => {
         expect(runCheck(repo)).toContain("Documentation check passed");
     });
 
-    it.each([
-        "operations-agent/operations-agent-plan.md",
-        "operations-agent/operations-agent-mode-sdd.md",
-    ])("accepts the superseded historical B-101 lane after Backlog close: %s", (path) => {
+    it("accepts the superseded B-101 plan and SDD after Backlog close", () => {
         const repo = createFixture({ backlogItem: true, backlogWorkItem: "B-101" });
-        addProposal(repo, "Current", "Superseded", { path, workItem: "B-101" });
+        addProposal(repo, "Current", "Superseded", {
+            path: "operations-agent/operations-agent-plan.md", workItem: "B-101",
+        });
+        addProposal(repo, "Current", "Superseded", {
+            path: "operations-agent/operations-agent-mode-sdd.md", workItem: "B-101",
+        });
         writeFileSync(join(repo, "docs/backlog.md"), "# Backlog\n", "utf8");
 
         expect(runCheck(repo)).toContain("Documentation check passed");

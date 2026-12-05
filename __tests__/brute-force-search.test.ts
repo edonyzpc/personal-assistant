@@ -162,7 +162,7 @@ describe("bruteForceTopK", () => {
 
     it("defaults to COSINE metric", () => {
         const query = new Float32Array([1, 0]);
-        const cache = makeCache([[0, 1], [1, 0]]);
+        const cache = makeCache([[1, 0.1], [10, 0]]);
 
         const results = bruteForceTopK(query, cache, 1);
         expect(results[0].id).toBe(2);

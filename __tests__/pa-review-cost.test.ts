@@ -369,7 +369,7 @@ describe("formatUsd (B4 cost display, D022)", () => {
 });
 
 describe("PAGELET_TOKEN_LIMITS frozen constant", () => {
-    it("exposes the SDD §7.1 limits", () => {
+    it("exposes immutable token limits from SDD §7.1", () => {
         // These numbers are the source-of-truth for both this module and the
         // settings ceiling enforcement. If they drift, the Settings UI bound
         // (PAGELET_BOUNDS in src/settings/pagelet/index.ts) must drift too —
@@ -379,9 +379,6 @@ describe("PAGELET_TOKEN_LIMITS frozen constant", () => {
         expect(PAGELET_TOKEN_LIMITS.maxInput).toBe(32_000);
         expect(PAGELET_TOKEN_LIMITS.maxOutput).toBe(4_000);
         expect(PAGELET_TOKEN_LIMITS.hardCap).toBe(36_000);
-    });
-
-    it("is frozen (defends against in-test mutation)", () => {
         expect(Object.isFrozen(PAGELET_TOKEN_LIMITS)).toBe(true);
     });
 });

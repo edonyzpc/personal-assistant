@@ -643,18 +643,7 @@ describe("Review backfill: annotateOrigins", () => {
 });
 
 describe("Review backfill: context limit constants", () => {
-    it("DEFAULT_MAX_OBSERVATION_CHARS is 64000", () => {
-        const budget = new PaAgentContextBudget();
-        const snap = budget.snapshot({
-            input: "",
-            availableSkills: "",
-            toolDefinitions: "",
-            toolObservations: "None",
-        });
-        expect(snap.maxObservationChars).toBe(64_000);
-    });
-
-    it("DEFAULT_MAX_PROMPT_CHARS is 120000", () => {
+    it("reports the default observation and prompt limits", () => {
         const budget = new PaAgentContextBudget();
         const snap = budget.snapshot({
             input: "",
@@ -663,7 +652,9 @@ describe("Review backfill: context limit constants", () => {
             toolObservations: "None",
         });
         expect(snap.maxPromptChars).toBe(120_000);
+        expect(snap.maxObservationChars).toBe(64_000);
     });
+
 });
 
 describe("Review backfill: Type C vault_insights escape", () => {

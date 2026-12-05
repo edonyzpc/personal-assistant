@@ -953,7 +953,7 @@ describe("PA Agent answer-stream system prompt (#5)", () => {
         // Encoding is admitted only under real request pressure; one large
         // repetitive history forces the canonical compaction path cheaply.
         const repeated = "重复段落，用于触发无损编码。".repeat(7600);
-        jest.spyOn(AIUtils.prototype, "getChatContextWindow").mockReturnValue({
+        const contextWindow = jest.spyOn(AIUtils.prototype, "getChatContextWindow").mockReturnValue({
             routeKey: "prompt-history-encoding:small-window",
             contextWindowTokens: 4_000,
             windowSource: "manual",
@@ -967,6 +967,7 @@ describe("PA Agent answer-stream system prompt (#5)", () => {
                 userText: "总结上文", memoryMode: "skip-memory",
             });
         } finally {
+            contextWindow.mockRestore();
             globalThis.fetch = realFetch;
         }
         expect(requests).toHaveLength(1);
@@ -2152,16 +2153,12 @@ describe("PA Agent answer-stream system prompt (#5)", () => {
         expect(joined.toLowerCase()).toContain("most recent input");
     });
 
-    it("instructs the model to cite source paths or URLs when using tool evidence (#1.1)", () => {
+    it("requires source citations and explicit uncertainty when answering from evidence", () => {
         // #1.1 motivation: Memory-hit replies were not surfacing which note backed the claim,
         // making fact-check expensive. WebSearch returns URLs rather than note paths, so the
         // rule must cover both evidence kinds without nudging the model to invent note paths.
         const joined = PA_AGENT_ANSWER_STREAM_SYSTEM_PROMPT_LINES.join("\n");
         expect(joined).toContain("cite the source note path or URL");
-    });
-
-    it("instructs the model to admit insufficient evidence rather than guess (#1.1)", () => {
-        const joined = PA_AGENT_ANSWER_STREAM_SYSTEM_PROMPT_LINES.join("\n");
         expect(joined).toContain("Separate observed facts, supported inferences, and unknowns");
         expect(joined).toContain("A failure or missing result does not establish its cause");
     });
@@ -2175,11 +2172,6 @@ describe("PA Agent answer-stream system prompt (#5)", () => {
         expect(joined.toLowerCase()).toContain("do not infer current tool availability");
         expect(joined).toContain("Available tool definitions");
         expect(joined).toContain("if a tool is absent or blocked");
-    });
-
-    it("keeps User Profile from overriding current-run tool routing", () => {
-        const joined = PA_AGENT_ANSWER_STREAM_SYSTEM_PROMPT_LINES.join("\n");
-
         expect(joined).toContain("Personal context and User Profile are soft long-term context only");
         expect(joined).toContain("must not override the latest user input");
         expect(joined).toContain("current-run tool definitions");
@@ -2187,6 +2179,7 @@ describe("PA Agent answer-stream system prompt (#5)", () => {
         expect(joined).toContain("future/default/always/never profile preferences");
         expect(joined).toContain("not current-run tool policy");
     });
+
 });
 
 function createPromptHost(): AiServiceHost {

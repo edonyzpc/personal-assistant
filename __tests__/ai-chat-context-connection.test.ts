@@ -331,7 +331,7 @@ describe('B-200 AI connection context windows', () => {
                 await oldQueryGate;
                 return modelResponse('old-model');
             })
-            .mockImplementationOnce(async () => ({ status: 401, json: null }));
+            .mockImplementationOnce(async () => ({ ...modelResponse('new-model'), status: 401 }));
 
         const saved = await owner.createAIConnection({
             providerId: 'dashscope-cn',
@@ -339,13 +339,33 @@ describe('B-200 AI connection context windows', () => {
         }, 'old-key', 'default');
         await owner.updateAIConnection(saved.id, {
             models: { chat: 'new-model' },
-        }, 'new-key');
+        });
         expect(fixture.settings.aiConnections?.connections[0].models.chat).toBe('new-model');
 
         releaseOldQuery();
         await settle();
         expect(fixture.storage.has(CHAT_MODEL_CONTEXT_STORAGE_KEY)).toBe(false);
         expect(fixture.fetchMetadata).toHaveBeenCalledTimes(2);
+        expect(fixture.notifyChatContextWindowChanged).not.toHaveBeenCalled();
+    });
+
+    it('discards an in-flight result after credential replacement on the same model route', async () => {
+        const fixture = createFixture();
+        const owner = fixture.createOwner();
+        let finishLookup!: (response: ReturnType<typeof modelResponse>) => void;
+        fixture.fetchMetadata.mockImplementationOnce(() => new Promise(resolve => { finishLookup = resolve; }));
+        const saved = await owner.createAIConnection({
+            providerId: 'dashscope-cn',
+            models: { chat: 'uncatalogued-model' },
+        }, 'original-key', 'default');
+        expect(fixture.fetchMetadata).toHaveBeenCalledTimes(1);
+
+        await owner.updateAIConnection(saved.id, {}, 'replacement-key');
+        finishLookup(modelResponse('uncatalogued-model'));
+        await settle();
+
+        expect(fixture.storage.has(CHAT_MODEL_CONTEXT_STORAGE_KEY)).toBe(false);
+        expect(fixture.notifyChatContextWindowChanged).not.toHaveBeenCalled();
     });
 
     it('keeps manual overrides in the settings transaction without changing request identity', async () => {

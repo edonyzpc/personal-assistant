@@ -157,15 +157,31 @@ describe('B-157 continuity regressions', () => {
         const hydrated = reopened.deserializeTurn((await store.getTurns('ghost-conversation'))[0]);
         const current = [hydrated.userMessage, hydrated.assistantMessage];
         const projection = new PaAgentContextProjector().projectUserInput({ prompt: 'Explain the current publication status.',
-            chatHistory: current, maxHistoryChars: 60_000 });
+            chatHistory: [...resultHistory(), ...current], maxHistoryChars: 60_000 });
+        const publishedFact = expect.objectContaining({
+            owner: 'ghost', operationId: 'ghost-published', phase: 'completed', ghostPublicationStatus: 'published',
+        });
         for (const protocol of ['native', 'compat'] as const) {
             const sync = buildPaAgentFinalMessages(projection.input, [], protocol, undefined, projection.history, projection.currentInput);
             const asyncMessages = await buildPaAgentFinalMessagesAsync(projection.input, [], protocol, undefined,
                 projection.history, projection.currentInput);
             for (const messages of [sync, asyncMessages]) {
+                const tools = messages.filter(message => message._getType() === 'tool');
+                if (protocol === 'native') {
+                    expect(tools).toMatchObject([{ tool_call_id: 'call-1' }]);
+                    const state = messages.find(message => String(message.content).startsWith('<domain_state '));
+                    const block = String(state?.content).match(/<domain_state action_scope="historical"[^>]*>\n([\s\S]*?)\n<\/domain_state>/);
+                    expect(block).not.toBeNull();
+                    expect(JSON.parse(block![1])).toContainEqual(publishedFact);
+                } else {
+                    expect(tools).toHaveLength(0);
+                    const block = String(messages[0].content).match(/<chat_history[^>]*>\n([\s\S]*?)\n<\/chat_history>/);
+                    expect(block).not.toBeNull();
+                    expect(JSON.parse(block![1])).toContainEqual(expect.objectContaining({
+                        role: 'assistant', actionStates: [publishedFact],
+                    }));
+                }
                 const payload = JSON.stringify(messages.map(message => message.toDict()));
-                expect(payload).toContain('ghostPublicationStatus');
-                expect(payload).toContain('published');
                 expect(payload).not.toContain('ghost-operation');
                 expect(payload).not.toContain('inputLineage');
             }

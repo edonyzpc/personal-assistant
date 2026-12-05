@@ -47,7 +47,7 @@ describe("native writing argument previews", () => {
         JSON.stringify({ body, contextHandle: "context-1" }).replace("🌊", "\\ud83c\\udf0a"),
     ])("preserves every cumulative UTF-16 prefix without requiring key order", (argumentsJson) => {
         let observedPartialBody = false;
-        for (let end = 0; end <= argumentsJson.length; end++) {
+        for (let end = 0; end < argumentsJson.length; end++) {
             const result = decodeNativeWritingPreview(argumentsJson.slice(0, end), 20_000);
             if (!result) continue;
             expect(result.kind).toBe("body");
@@ -72,21 +72,20 @@ describe("native writing argument previews", () => {
 
 describe("writing display snapshots", () => {
     it.each([
-        ["raw", json],
         ["outer JSON whitespace", ` \t\r\n${json}\r\n `],
         ["pretty JSON", JSON.stringify(envelope, null, 2)],
-        ["supported json fence", fence(json)],
         ["mixed-case CRLF fence", `\u0060\u0060\u0060JsOn \t\r\n${json}\r\n\u0060\u0060\u0060\r\n`],
         ["body before identity", JSON.stringify({ body, explanation: "  说明\n", requestId, version: 1, kind: "pa.writing" })],
         ["numeric version with exponent", json.replace('"version":1,', '"version":0.1e1,')],
     ])("matches the whole decoder without adding completion authority (%s)", (_label, raw) => {
-        expect(preview(raw)).toEqual({ kind: "body", text: body });
+        const snapshot = preview(raw);
+        expect(snapshot).toEqual({ kind: "body", text: body });
         expect(decodeWritingOutput(raw, request, 20_000)).toEqual(envelope);
-        expect(Object.keys(preview(raw)!)).toEqual(["kind", "text"]);
+        expect(Object.keys(snapshot!)).toEqual(["kind", "text"]);
     });
 
     it.each([json, fence(json)])("withholds incomplete characters at every cumulative boundary", (raw) => {
-        for (let end = 0; end <= raw.length; end++) {
+        for (let end = 0; end < raw.length; end++) {
             const result = preview(raw.slice(0, end));
             if (!result) continue;
             expect(result.kind).toBe("body");
@@ -94,7 +93,10 @@ describe("writing display snapshots", () => {
             const last = result.text.charCodeAt(result.text.length - 1);
             expect(last >= 0xd800 && last <= 0xdbff).toBe(false);
         }
-        expect(preview(raw)).toEqual({ kind: "body", text: body });
+        const snapshot = preview(raw);
+        expect(snapshot).toEqual({ kind: "body", text: body });
+        expect(Object.keys(snapshot!)).toEqual(["kind", "text"]);
+        expect(decodeWritingOutput(raw, request, 20_000)).toEqual(envelope);
     });
 
     it("exposes a partial body only after the complete header has been verified", () => {

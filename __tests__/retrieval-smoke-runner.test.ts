@@ -3185,7 +3185,7 @@ describe("B-125 retrieval app-smoke fixture", () => {
         expect(metric.evaluatedSamples).toHaveLength(20);
     });
 
-    it("rejects threshold drift after the plan is frozen and sampling has started", async () => {
+    it("keeps recorded samples and frozen thresholds unchanged after public edits", async () => {
         const repositoryRoot = resolve(__dirname, "..");
         const { context, runner } = createRunnerContext(repositoryRoot, { preflightReady: true });
 
@@ -3195,10 +3195,15 @@ describe("B-125 retrieval app-smoke fixture", () => {
             thresholds: { "retrieval.lexicalDurationMs": { p95Max: 100 } },
         });
         const frozenHash = recorder.result.deviceMeasurement.planSha256;
-        await recorder.recordDeviceMetric("retrieval.lexicalDurationMs", {
+        const metric = await recorder.recordDeviceMetric("retrieval.lexicalDurationMs", {
             method: "measured",
             samples: Array.from({ length: 23 }, () => 1),
         });
+        metric.rawSamples[0] = 999;
+        expect(recorder.result.deviceMeasurement.metrics["retrieval.lexicalDurationMs"].rawSamples[0]).toBe(1);
+        const publicMetric = recorder.result.deviceMeasurement.metrics["retrieval.lexicalDurationMs"];
+        publicMetric.rawSamples[0] = 888;
+        expect(recorder.result.deviceMeasurement.metrics["retrieval.lexicalDurationMs"].rawSamples[0]).toBe(1);
 
         await expect(recorder.freezeDeviceMeasurementPlan({
             thresholds: { "retrieval.lexicalDurationMs": { p95Max: 99 } },
@@ -4320,26 +4325,6 @@ describe("B-125 retrieval app-smoke fixture", () => {
         await expect(recorder.recordRankingCase("lexical-heading"))
             .rejects.toThrow("before starting device performance diagnostics");
         await expect(recorder.finalize()).resolves.toMatchObject({ overall: "BLOCKED" });
-    });
-
-    it("does not expose mutable raw-sample references", async () => {
-        const repositoryRoot = resolve(__dirname, "..");
-        const { context, runner } = createRunnerContext(repositoryRoot, { preflightReady: true });
-
-        await runInNewContext(runner, context);
-        const recorder = context.paRetrievalSmoke as SmokeRecorder;
-        await recorder.freezeDeviceMeasurementPlan({
-            thresholds: { "retrieval.lexicalDurationMs": { p95Max: 10 } },
-        });
-        const metric = await recorder.recordDeviceMetric("retrieval.lexicalDurationMs", {
-            method: "measured",
-            samples: Array.from({ length: 23 }, () => 1),
-        });
-        metric.rawSamples[0] = 999;
-        const publicResult = recorder.result;
-        publicResult.deviceMeasurement.metrics["retrieval.lexicalDurationMs"].rawSamples[0] = 888;
-
-        expect(recorder.result.deviceMeasurement.metrics["retrieval.lexicalDurationMs"].rawSamples[0]).toBe(1);
     });
 
     it("captures only the current content-free VSS stats contract", async () => {
@@ -6819,21 +6804,6 @@ describe("B-125 retrieval app-smoke fixture", () => {
         });
     });
 
-    it("does not start a duplicate diagnostics session when the active runner is evaluated again", async () => {
-        const repositoryRoot = resolve(__dirname, "..");
-        const { context, runner, diagnosticsControl } = createRunnerContext(repositoryRoot, {
-            preflightReady: true,
-        });
-
-        await runInNewContext(runner, context);
-        const firstRecorder = context.paRetrievalSmoke;
-        await runInNewContext(runner, context);
-
-        expect(context.paRetrievalSmoke).toBe(firstRecorder);
-        expect(diagnosticsControl.startCalls).toBe(1);
-        await (firstRecorder as SmokeRecorder).finalize();
-    });
-
     it("records formal loaded-app and UA shell identities without requiring equal versions", async () => {
         const repositoryRoot = resolve(__dirname, "..");
         const { context, runner, runtimeIdentityControl } = createRunnerContext(repositoryRoot, {
@@ -6924,7 +6894,7 @@ describe("B-125 retrieval app-smoke fixture", () => {
         expect(runtimeIdentityControl.loadedBuildIdentityCalls).toBe(3);
     });
 
-    it("releases identity guards and admits a fresh runner after blocked final identity", async () => {
+    it("reuses the active runner and releases its guards for a fresh run after blocked final identity", async () => {
         const repositoryRoot = resolve(__dirname, "..");
         const {
             context,
@@ -6932,6 +6902,7 @@ describe("B-125 retrieval app-smoke fixture", () => {
             writes,
             runtimeIdentityControl,
             settingsControl,
+            diagnosticsControl,
         } = createRunnerContext(repositoryRoot, {
             preflightReady: true,
             appVersion: "1.13.4",
@@ -6951,6 +6922,10 @@ describe("B-125 retrieval app-smoke fixture", () => {
 
         await runInNewContext(runner, context);
         const recorder = context.paRetrievalSmoke as SmokeRecorder;
+        await runInNewContext(runner, context);
+        expect(context.paRetrievalSmoke).toBe(recorder);
+        expect(diagnosticsControl.startCalls).toBe(1);
+
         runtimeIdentityControl.setAppVersion("1.13.5");
         await expect(recorder.finalize()).resolves.toMatchObject({ overall: "BLOCKED" });
 
@@ -8162,50 +8137,6 @@ describe("B-125 retrieval app-smoke fixture", () => {
         await recorder.finalize();
     });
 
-    it("preserves the poison terminal status when workload-binding digests stay unavailable", async () => {
-        const repositoryRoot = resolve(__dirname, "..");
-        const { context, runner, writeControl } = createRunnerContext(
-            repositoryRoot,
-            { profile: "compact-proxy", preflightReady: true },
-        );
-        await runInNewContext(runner, context);
-        const recorder = context.paRetrievalSmoke as SmokeRecorder;
-        const originalCrypto = context.crypto as Crypto;
-        const originalDigest = originalCrypto.subtle.digest.bind(originalCrypto.subtle);
-        context.crypto = {
-            subtle: {
-                digest: async (
-                    algorithm: AlgorithmIdentifier,
-                    data: BufferSource,
-                ): Promise<ArrayBuffer> => {
-                    if (new TextDecoder().decode(data) === "[]") {
-                        throw new Error("forced compact workload-binding digest failure");
-                    }
-                    return originalDigest(algorithm, data);
-                },
-            },
-        };
-
-        await expect(recorder.startCompactProxy("unexpected"))
-            .rejects.toThrow("startCompactProxy does not accept arguments");
-        expect(recorder.nextCompactProxyWorkload).toBeNull();
-        expect(recorder.nextPerformanceWorkload).toBeNull();
-        expect(recorder.result.compactProxy).toMatchObject({
-            status: "INVALID",
-            workloadBinding: { status: "PENDING", violationCount: 1 },
-        });
-        const writesBeforeFinalize = writeControl.resultWriteCount;
-
-        await expect(recorder.finalize()).resolves.toMatchObject({
-            overall: "FAIL",
-            compactProxy: {
-                status: "INVALID",
-                workloadBinding: { status: "PENDING", violationCount: 1 },
-            },
-        });
-        expect(writeControl.resultWriteCount).toBe(writesBeforeFinalize + 1);
-    });
-
     it("blocks before correctness and preserves the primary error when rebuild is unavailable", async () => {
         const repositoryRoot = resolve(__dirname, "..");
         const {
@@ -8492,73 +8423,6 @@ describe("B-125 retrieval app-smoke fixture", () => {
         await recorder.finalize();
     });
 
-    it("keeps a non-empty fresh correctness session error primary across stop persistence failure", async () => {
-        const repositoryRoot = resolve(__dirname, "..");
-        const {
-            context,
-            runner,
-            writeControl,
-            diagnosticsControl,
-            chatControl,
-        } = createRunnerContext(repositoryRoot, {
-            profile: "compact-proxy",
-            preflightReady: true,
-            diagnosticsEvents: [diagnosticEvent(
-                1,
-                "memory_search",
-                "completed",
-                undefined,
-                { durationMs: 1 },
-            )],
-            diagnosticsEventsAtStartCalls: [3],
-        });
-        await runInNewContext(runner, context);
-        const recorder = context.paRetrievalSmoke as SmokeRecorder;
-        await recorder.startCompactProxy();
-        const cursor: DiagnosticCursor = { sequence: 0, elapsedMs: 0 };
-        for (let index = 0; index < 6; index += 1) {
-            cursor.runId = nextPerformanceRunId(`compact-non-empty-correctness-${index}`);
-            pushCompactControlEpisode(diagnosticsControl, cursor);
-            setPerformanceTurn(
-                chatControl,
-                recorder.nextCompactProxyWorkload!.prompt,
-                cursor.runId,
-            );
-            await recorder.recordCompactProxyEpisode();
-        }
-        writeControl.deferResultWriteAfter(3);
-
-        const transition = recorder.beginCompactEvaluated();
-        await writeControl.waitUntilDeferred();
-        writeControl.failDeferredResultWrite();
-        let transitionError: (Error & { cause?: Error }) | null = null;
-        try {
-            await transition;
-        } catch (error) {
-            transitionError = error as Error & { cause?: Error };
-        }
-
-        expect(transitionError).toMatchObject({
-            message: "Fresh compact correctness diagnostics did not start empty.",
-            cause: { message: "forced final result write failure" },
-        });
-        expect(diagnosticsControl).toMatchObject({ active: false, startCalls: 3, stopCalls: 3 });
-        expect(recorder.result.compactProxy).toMatchObject({
-            status: "INVALID",
-            workloadBinding: { boundEpisodeCount: 6, violationCount: 1 },
-        });
-        expect(JSON.stringify(recorder.result)).not.toContain(
-            "orphan diagnostics session cleanup failed",
-        );
-        await expectCompactPoisonReplayBoundary({
-            recorder,
-            context,
-            diagnosticsControl,
-            writeControl,
-        });
-        await recorder.finalize();
-    });
-
     it("rolls back the first correctness session when its result commit fails", async () => {
         const repositoryRoot = resolve(__dirname, "..");
         const {
@@ -8714,92 +8578,6 @@ describe("B-125 retrieval app-smoke fixture", () => {
             writeControl,
         });
 
-        await expect(recorder.finalize()).resolves.toMatchObject({
-            compactProxy: { status: "INVALID" },
-        });
-    });
-
-    it("poisons every public mutator after retry-stage admission fails", async () => {
-        const repositoryRoot = resolve(__dirname, "..");
-        const {
-            context,
-            runner,
-            writeControl,
-            diagnosticsControl,
-            chatControl,
-        } = createRunnerContext(
-            repositoryRoot,
-            { profile: "compact-proxy", preflightReady: true },
-        );
-        await runInNewContext(runner, context);
-        const recorder = context.paRetrievalSmoke as SmokeRecorder;
-        await recorder.startCompactProxy();
-        const cursor: DiagnosticCursor = { sequence: 0, elapsedMs: 0 };
-        for (let index = 0; index < 6; index += 1) {
-            cursor.runId = nextPerformanceRunId(`compact-retry-admission-control-${index}`);
-            pushCompactControlEpisode(diagnosticsControl, cursor);
-            setPerformanceTurn(
-                chatControl,
-                recorder.nextCompactProxyWorkload!.prompt,
-                cursor.runId,
-            );
-            await recorder.recordCompactProxyEpisode();
-        }
-        await recorder.beginCompactEvaluated();
-        await recorder.recordCompactMaintenance("incremental-update");
-        await recorder.beginCompactPerformance();
-
-        await expect(recorder.beginCompactRetry()).rejects.toThrow(
-            "exact thirteen-episode evaluated standard stage",
-        );
-        await expectCompactPoisonReplayBoundary({
-            recorder,
-            context,
-            diagnosticsControl,
-            writeControl,
-        });
-        await expect(recorder.finalize()).resolves.toMatchObject({
-            compactProxy: { status: "INVALID" },
-        });
-    });
-
-    it("poisons every public mutator after cancellation-stage admission fails", async () => {
-        const repositoryRoot = resolve(__dirname, "..");
-        const {
-            context,
-            runner,
-            writeControl,
-            diagnosticsControl,
-            chatControl,
-        } = createRunnerContext(
-            repositoryRoot,
-            { profile: "compact-proxy", preflightReady: true },
-        );
-        await runInNewContext(runner, context);
-        const recorder = context.paRetrievalSmoke as SmokeRecorder;
-        await recorder.startCompactProxy();
-        const cursor: DiagnosticCursor = { sequence: 0, elapsedMs: 0 };
-        for (let index = 0; index < 6; index += 1) {
-            cursor.runId = nextPerformanceRunId(`compact-cancel-admission-control-${index}`);
-            pushCompactControlEpisode(diagnosticsControl, cursor);
-            setPerformanceTurn(
-                chatControl,
-                recorder.nextCompactProxyWorkload!.prompt,
-                cursor.runId,
-            );
-            await recorder.recordCompactProxyEpisode();
-        }
-        await recorder.beginCompactEvaluated();
-
-        await expect(recorder.beginCompactCancellationProbe()).rejects.toThrow(
-            "must follow the stopped evaluated retry stage",
-        );
-        await expectCompactPoisonReplayBoundary({
-            recorder,
-            context,
-            diagnosticsControl,
-            writeControl,
-        });
         await expect(recorder.finalize()).resolves.toMatchObject({
             compactProxy: { status: "INVALID" },
         });
@@ -9435,101 +9213,69 @@ describe("B-125 retrieval app-smoke fixture", () => {
         }));
     });
 
-    it("rejects generation drift at the existing evaluated episode stats sample", async () => {
-        const repositoryRoot = resolve(__dirname, "..");
-        const {
-            context,
-            runner,
-            diagnosticsControl,
-            chatControl,
-            compactIdentityControl,
-        } = createRunnerContext(
-            repositoryRoot,
-            { profile: "compact-proxy", preflightReady: true },
-        );
-        await runInNewContext(runner, context);
-        const recorder = context.paRetrievalSmoke as SmokeRecorder;
-        await recorder.startCompactProxy();
-        let cursor: DiagnosticCursor = { sequence: 0, elapsedMs: 0 };
-        for (let index = 0; index < 6; index += 1) {
-            cursor.runId = nextPerformanceRunId(`compact-generation-control-${index}`);
-            pushCompactControlEpisode(diagnosticsControl, cursor);
-            setPerformanceTurn(
-                chatControl,
-                recorder.nextCompactProxyWorkload!.prompt,
-                cursor.runId,
-            );
-            await recorder.recordCompactProxyEpisode();
-        }
-        await recorder.beginCompactEvaluated();
-        await recorder.recordCompactMaintenance("incremental-update");
-        await recorder.beginCompactPerformance();
-        compactIdentityControl.changeGeneration();
-        cursor = {
-            sequence: 0,
-            elapsedMs: 0,
-            runId: nextPerformanceRunId("compact-generation-drift"),
-        };
-        pushSuccessfulPerformanceEpisode(diagnosticsControl, cursor);
-        setPerformanceTurn(
-            chatControl,
-            recorder.nextCompactProxyWorkload!.prompt,
-            cursor.runId!,
-        );
+    it.each([
+        ["a 501 ms lexical search", { compactLexicalDurationMs: 501 }, {}, "lexicalMs"],
+        ["a reranker fallback", {}, { rerankerFallback: true }, "unexpectedFallback"],
+        ["missing Worker timing", {}, { workerTimingMissing: true }, "workerTiming"],
+    ] as const)("rejects %s when recording a compact episode", async (_sample, host, events, violation) => {
+        const { recorder, diagnosticsControl, chatControl } = await openCompactTestRunner(host);
+        await startCompactStandardPerformance(recorder, diagnosticsControl, chatControl);
+        const next = recorder.nextCompactProxyWorkload!;
+        const runId = nextPerformanceRunId("compact-observation");
+        pushSuccessfulPerformanceEpisode(diagnosticsControl, { sequence: 0, elapsedMs: 0, runId }, events);
+        setPerformanceTurn(chatControl, next.prompt, runId);
 
-        await expect(recorder.recordCompactProxyEpisode()).rejects.toThrow(
-            "database, profile, or generation drifted",
-        );
-        const receipt = await recorder.finalize();
-        expect(receipt.compactProxy).toMatchObject({
-            status: "INVALID",
-            workloadBinding: {
+        await expect(recorder.recordCompactProxyEpisode()).rejects.toThrow(violation);
+        await expect(recorder.finalize()).resolves.toMatchObject({
+            compactProxy: {
                 status: "INVALID",
-                stages: { evaluatedStandard: { status: "INVALID" } },
+                hardBudgets: { status: "FAIL", violations: [`${next.id}:${violation}`] },
+                workloadBinding: { boundEpisodeCount: 6 },
             },
         });
     });
 
-    it("cannot finalize owner-ready after a post-cancellation index replacement", async () => {
-        const repositoryRoot = resolve(__dirname, "..");
-        const {
-            context,
-            runner,
-            diagnosticsControl,
-            chatControl,
-            compactIdentityControl,
-        } = createRunnerContext(
-            repositoryRoot,
-            {
-                profile: "compact-proxy",
-                preflightReady: true,
-                runtimeDatabaseSamples: [100, 120],
-                runtimeStallDelays: [1, 2],
-                runtimeUserAgent: IOS_RUNTIME_USER_AGENT,
-                runtimePlatform: "iPhone",
-                runtimeMaxTouchPoints: 5,
-                runtimeLocationHref: "capacitor://localhost",
-                compactDeviceIdentitySha256: "d".repeat(64),
-            },
-        );
-        await runInNewContext(runner, context);
-        const recorder = context.paRetrievalSmoke as SmokeRecorder;
-        await completeCompactProxyMachineWorkload(recorder, diagnosticsControl, chatControl);
-        compactIdentityControl.replaceDatabase();
+    it("rejects a compact sample from a different index generation before binding it", async () => {
+        const { recorder, diagnosticsControl, chatControl, compactIdentityControl } = await openCompactTestRunner();
+        await startCompactStandardPerformance(recorder, diagnosticsControl, chatControl);
+        const runId = nextPerformanceRunId("compact-generation");
+        pushSuccessfulPerformanceEpisode(diagnosticsControl, { sequence: 0, elapsedMs: 0, runId });
+        setPerformanceTurn(chatControl, recorder.nextCompactProxyWorkload!.prompt, runId);
+        compactIdentityControl.changeGeneration();
 
-        const receipt = await recorder.finalize();
-        expect(receipt.compactProxy).toMatchObject({
-            status: "INVALID",
-            workloadBinding: {
-                status: "INVALID",
-                boundEpisodeCount: 33,
-                violationCount: 1,
-            },
+        await expect(recorder.recordCompactProxyEpisode()).rejects.toThrow("database, profile, or generation drifted");
+        await expect(recorder.finalize()).resolves.toMatchObject({
+            compactProxy: { status: "INVALID", workloadBinding: { boundEpisodeCount: 6 } },
         });
-        expect(receipt.checks).toContainEqual(expect.objectContaining({
-            name: "Compact evaluated lexical identity remains stable through finalization",
-            status: "FAIL",
-        }));
+    });
+
+    it("rejects early compact evaluation before starting the rebuild", async () => {
+        const { recorder, diagnosticsControl, chatControl, compactIdentityControl } = await openCompactTestRunner();
+        await recordCompactControlTurns(recorder, diagnosticsControl, chatControl, 5);
+
+        await expect(recorder.beginCompactEvaluated()).rejects.toThrow("six-episode compact control");
+        expect(compactIdentityControl.maintenanceOperationCalls).toBe(0);
+        await expect(recorder.finalize()).resolves.toMatchObject({ compactProxy: { status: "INVALID" } });
+    });
+
+    it("rejects early compact retry before starting its diagnostics session", async () => {
+        const { recorder, diagnosticsControl, chatControl } = await openCompactTestRunner();
+        await startCompactStandardPerformance(recorder, diagnosticsControl, chatControl);
+        await recordCompactPerformanceTurns(recorder, diagnosticsControl, chatControl, 12, "standard");
+        const starts = diagnosticsControl.startCalls;
+
+        await expect(recorder.beginCompactRetry()).rejects.toThrow("thirteen-episode evaluated standard stage");
+        expect(diagnosticsControl.startCalls).toBe(starts);
+        await expect(recorder.finalize()).resolves.toMatchObject({ compactProxy: { status: "INVALID" } });
+    });
+
+    it("rejects compact cancellation before retry stops without arming the Worker", async () => {
+        const { recorder, diagnosticsControl, chatControl } = await openCompactTestRunner();
+        await completeCompactProxyThroughRetry(recorder, diagnosticsControl, chatControl);
+
+        await expect(recorder.beginCompactCancellationProbe()).rejects.toThrow("stopped evaluated retry stage");
+        expect(diagnosticsControl.armCalls).toBe(0);
+        await expect(recorder.finalize()).resolves.toMatchObject({ compactProxy: { status: "INVALID" } });
     });
 
     it("binds the independent 33-episode compact proxy and stops at owner review", async () => {
@@ -10208,48 +9954,6 @@ describe("B-125 retrieval app-smoke fixture", () => {
         });
     });
 
-    it("collects independent correctness after all 33 performance episodes", async () => {
-        const repositoryRoot = resolve(__dirname, "..");
-        const { context, runner, diagnosticsControl, chatControl } = createRunnerContext(
-            repositoryRoot,
-            {
-                profile: "compact-proxy",
-                preflightReady: true,
-                runtimeDatabaseSamples: [100, 120],
-                runtimeStallDelays: [1, 2],
-                runtimeUserAgent: IOS_RUNTIME_USER_AGENT,
-                runtimePlatform: "iPhone",
-                runtimeMaxTouchPoints: 5,
-                runtimeLocationHref: "capacitor://localhost",
-                compactDeviceIdentitySha256: "d".repeat(64),
-            },
-        );
-        await runInNewContext(runner, context);
-        const recorder = context.paRetrievalSmoke as SmokeRecorder;
-        await completeCompactProxyMachineWorkload(recorder, diagnosticsControl, chatControl);
-
-        await recorder.beginCompactCorrectness();
-        await recordFirstCompactRecovery(recorder, diagnosticsControl, chatControl);
-        await recordPassingRankings(recorder, diagnosticsControl, chatControl);
-        const receipt = await recorder.finalize() as unknown as {
-            overall: string;
-            temporalRetryCase: { status: string };
-            rerankerMetrics: { completed: number; mrr: number };
-            compactProxy: {
-                status: string;
-                workloadBinding: { status: string; boundEpisodeCount: number };
-            };
-        };
-
-        expect(receipt.overall).toBe("BLOCKED");
-        expect(receipt.temporalRetryCase.status).toBe("PASS");
-        expect(receipt.rerankerMetrics).toMatchObject({ completed: 6, mrr: 1 });
-        expect(receipt.compactProxy).toMatchObject({
-            status: "READY_FOR_OWNER_REVIEW",
-            workloadBinding: { status: "PASS", boundEpisodeCount: 33 },
-        });
-    });
-
     it("rolls back deferred correctness when its result commit fails", async () => {
         const repositoryRoot = resolve(__dirname, "..");
         const {
@@ -10355,51 +10059,6 @@ describe("B-125 retrieval app-smoke fixture", () => {
         expect(receipt.compactProxy.status).toBe("READY_FOR_OWNER_REVIEW");
     });
 
-    it("keeps compact proxy owner readiness blocked outside a real iOS WKWebView", async () => {
-        const repositoryRoot = resolve(__dirname, "..");
-        const { context, runner } = createRunnerContext(repositoryRoot, {
-            profile: "compact-proxy",
-            preflightReady: true,
-        });
-        await runInNewContext(runner, context);
-        const recorder = context.paRetrievalSmoke as SmokeRecorder;
-
-        const receipt = await recorder.finalize() as unknown as {
-            compactProxy: { status: string };
-            checks: Array<{ name: string; status: string }>;
-        };
-        expect(receipt.compactProxy.status).toBe("BLOCKED");
-        expect(receipt.checks).toContainEqual(expect.objectContaining({
-            name: "Compact proxy runs on the required real-iPhone WKWebView runtime",
-            status: "BLOCKED",
-        }));
-    });
-
-    it("keeps compact proxy owner readiness blocked without an opaque device identity", async () => {
-        const repositoryRoot = resolve(__dirname, "..");
-        const { context, runner } = createRunnerContext(repositoryRoot, {
-            profile: "compact-proxy",
-            preflightReady: true,
-            runtimeUserAgent: IOS_RUNTIME_USER_AGENT,
-            runtimePlatform: "iPhone",
-            runtimeMaxTouchPoints: 5,
-            runtimeLocationHref: "capacitor://localhost",
-        });
-        await runInNewContext(runner, context);
-        const recorder = context.paRetrievalSmoke as SmokeRecorder;
-
-        const receipt = await recorder.finalize();
-        expect(receipt.compactProxy).toMatchObject({
-            status: "BLOCKED",
-            deviceBinding: {
-                status: "BLOCKED",
-                deviceIdentitySha256: null,
-                platformClass: "ios-real-device",
-                runtimeFamily: "ios-wkwebview",
-            },
-        });
-    });
-
     it("blocks compact completion when the initial flag profile cannot be persisted on cleanup", async () => {
         const repositoryRoot = resolve(__dirname, "..");
         const { context, runner, diagnosticsControl, chatControl } = createRunnerContext(
@@ -10434,6 +10093,12 @@ describe("B-125 retrieval app-smoke fixture", () => {
         expect(receipt.overall).toBe("BLOCKED");
         expect(receipt.compactProxy).toMatchObject({
             status: "BLOCKED",
+            deviceBinding: {
+                status: "BLOCKED",
+                deviceIdentitySha256: null,
+                platformClass: "ios-real-device",
+                runtimeFamily: "ios-wkwebview",
+            },
             settingsTransition: {
                 status: "PASS",
                 transitionCount: 1,
@@ -10484,48 +10149,6 @@ describe("B-125 retrieval app-smoke fixture", () => {
                 rebuild: {
                     status: "INVALID",
                     reason: "maintenance_invariant_failed",
-                },
-            },
-        });
-    });
-
-    it("rejects a maintenance receipt whose Worker DB peak is below its boundary samples", async () => {
-        const repositoryRoot = resolve(__dirname, "..");
-        const { context, runner, diagnosticsControl, chatControl } = createRunnerContext(
-            repositoryRoot,
-            {
-                profile: "compact-proxy",
-                preflightReady: true,
-                runtimeDatabaseSamples: [100],
-                compactMaintenanceViolation: "resource-envelope-peak",
-            },
-        );
-        await runInNewContext(runner, context);
-        const recorder = context.paRetrievalSmoke as SmokeRecorder;
-        await recorder.startCompactProxy();
-        const cursor: DiagnosticCursor = { sequence: 0, elapsedMs: 0 };
-        for (let index = 0; index < 6; index += 1) {
-            cursor.runId = nextPerformanceRunId(`compact-resource-control-${index}`);
-            pushCompactControlEpisode(diagnosticsControl, cursor);
-            setPerformanceTurn(
-                chatControl,
-                recorder.nextCompactProxyWorkload!.prompt,
-                cursor.runId,
-            );
-            await recorder.recordCompactProxyEpisode();
-        }
-        await expect(recorder.beginCompactEvaluated())
-            .rejects.toThrow("operation receipt is invalid");
-        const receipt = await recorder.finalize();
-        expect(receipt.compactProxy).toMatchObject({
-            status: "INVALID",
-            maintenance: {
-                status: "INVALID",
-                rebuild: {
-                    status: "INVALID",
-                    operation: null,
-                    runtimeEnvelope: null,
-                    estimatedDbBytesPeak: null,
                 },
             },
         });
@@ -10691,44 +10314,6 @@ describe("B-125 retrieval app-smoke fixture", () => {
         expect(vaultEventControl.listenerCount).toBe(0);
     });
 
-    it("permanently invalidates a compact stage transition attempted out of order", async () => {
-        const repositoryRoot = resolve(__dirname, "..");
-        const { context, runner } = createRunnerContext(repositoryRoot, {
-            profile: "compact-proxy",
-            preflightReady: true,
-        });
-        await runInNewContext(runner, context);
-        const recorder = context.paRetrievalSmoke as SmokeRecorder;
-        await recorder.startCompactProxy();
-
-        await expect(recorder.beginCompactEvaluated()).rejects.toThrow(
-            "exact six-episode compact control",
-        );
-        const receipt = await recorder.finalize();
-        expect(receipt.overall).toBe("FAIL");
-        expect(receipt.compactProxy).toMatchObject({
-            status: "INVALID",
-            workloadBinding: { status: "INVALID", violationCount: 1 },
-        });
-    });
-
-    it("keeps compact recovery pending until the controlled all-flags-on session", async () => {
-        const repositoryRoot = resolve(__dirname, "..");
-        const { context, runner } = createRunnerContext(repositoryRoot, {
-            profile: "compact-proxy",
-            preflightReady: true,
-        });
-        await runInNewContext(runner, context);
-        const recorder = context.paRetrievalSmoke as SmokeRecorder;
-        await recorder.startCompactProxy();
-
-        await expect(recorder.recordRecoveryCase()).rejects.toThrow(
-            "fresh all-flags-on compact correctness diagnostics session",
-        );
-        expect(recorder.result.recoveryCase.status).toBe("PENDING");
-        await recorder.finalize();
-    });
-
     it("fails compact recovery closed when another retrieval runs first", async () => {
         const repositoryRoot = resolve(__dirname, "..");
         const { context, runner, diagnosticsControl, chatControl } = createRunnerContext(
@@ -10835,6 +10420,10 @@ describe("B-125 retrieval app-smoke fixture", () => {
             machineStatus: "CANDIDATE",
             workloadBinding: { boundEpisodeCount: 6 },
         });
+        expect(receipt.checks).toContainEqual(expect.objectContaining({
+            name: "Compact proxy runs on the required real-iPhone WKWebView runtime",
+            status: "BLOCKED",
+        }));
     });
 
     it("permanently rejects a replayed compact Chat run identity", async () => {
@@ -10873,161 +10462,6 @@ describe("B-125 retrieval app-smoke fixture", () => {
         expect(receipt.compactProxy).toMatchObject({
             status: "INVALID",
             workloadBinding: { status: "INVALID", boundEpisodeCount: 1, violationCount: 1 },
-        });
-    });
-
-    it("fails closed when an evaluated compact lexical observation exceeds 500ms", async () => {
-        const repositoryRoot = resolve(__dirname, "..");
-        const { context, runner, diagnosticsControl, chatControl } = createRunnerContext(
-            repositoryRoot,
-            {
-                profile: "compact-proxy",
-                preflightReady: true,
-                compactLexicalDurationMs: 501,
-            },
-        );
-        await runInNewContext(runner, context);
-        const recorder = context.paRetrievalSmoke as SmokeRecorder;
-        await recorder.startCompactProxy();
-        let cursor: DiagnosticCursor = { sequence: 0, elapsedMs: 0 };
-        for (let index = 0; index < 6; index += 1) {
-            cursor.runId = nextPerformanceRunId(`compact-budget-control-${index}`);
-            pushCompactControlEpisode(diagnosticsControl, cursor);
-            setPerformanceTurn(
-                chatControl,
-                recorder.nextCompactProxyWorkload!.prompt,
-                cursor.runId,
-            );
-            await recorder.recordCompactProxyEpisode();
-        }
-        await recorder.beginCompactEvaluated();
-        await recorder.recordCompactMaintenance("incremental-update");
-        await recorder.beginCompactPerformance();
-        cursor = {
-            sequence: 0,
-            elapsedMs: 0,
-            runId: nextPerformanceRunId("compact-lexical-over-budget"),
-        };
-        pushSuccessfulPerformanceEpisode(diagnosticsControl, cursor);
-        setPerformanceTurn(
-            chatControl,
-            recorder.nextCompactProxyWorkload!.prompt,
-            cursor.runId!,
-        );
-
-        await expect(recorder.recordCompactProxyEpisode()).rejects.toThrow("lexicalMs");
-        const receipt = await recorder.finalize();
-        expect(receipt.overall).toBe("FAIL");
-        expect(receipt.compactProxy).toMatchObject({
-            status: "INVALID",
-            hardBudgets: {
-                status: "FAIL",
-                violations: ["compact-evaluated-std-warmup-01:lexicalMs"],
-            },
-        });
-    });
-
-    it("fails closed when a compact episode observes a fallback outcome", async () => {
-        const repositoryRoot = resolve(__dirname, "..");
-        const { context, runner, diagnosticsControl, chatControl } = createRunnerContext(
-            repositoryRoot,
-            { profile: "compact-proxy", preflightReady: true },
-        );
-        await runInNewContext(runner, context);
-        const recorder = context.paRetrievalSmoke as SmokeRecorder;
-        await recorder.startCompactProxy();
-        let cursor: DiagnosticCursor = { sequence: 0, elapsedMs: 0 };
-        for (let index = 0; index < 6; index += 1) {
-            cursor.runId = nextPerformanceRunId(`compact-fallback-control-${index}`);
-            pushCompactControlEpisode(diagnosticsControl, cursor);
-            setPerformanceTurn(
-                chatControl,
-                recorder.nextCompactProxyWorkload!.prompt,
-                cursor.runId,
-            );
-            await recorder.recordCompactProxyEpisode();
-        }
-        await recorder.beginCompactEvaluated();
-        await recorder.recordCompactMaintenance("incremental-update");
-        await recorder.beginCompactPerformance();
-        cursor = {
-            sequence: 0,
-            elapsedMs: 0,
-            runId: nextPerformanceRunId("compact-unexpected-fallback"),
-        };
-        pushSuccessfulPerformanceEpisode(diagnosticsControl, cursor, {
-            fallbackObservation: true,
-        });
-        setPerformanceTurn(
-            chatControl,
-            recorder.nextCompactProxyWorkload!.prompt,
-            cursor.runId!,
-        );
-
-        await expect(recorder.recordCompactProxyEpisode()).rejects.toThrow("unexpectedFallback");
-        const receipt = await recorder.finalize();
-        expect(receipt.overall).toBe("FAIL");
-        expect(receipt.compactProxy).toMatchObject({
-            status: "INVALID",
-            hardBudgets: {
-                status: "FAIL",
-                violations: ["compact-evaluated-std-warmup-01:unexpectedFallback"],
-            },
-        });
-    });
-
-    it("fails closed when an evaluated compact episode omits Worker timing", async () => {
-        const repositoryRoot = resolve(__dirname, "..");
-        const { context, runner, diagnosticsControl, chatControl } = createRunnerContext(
-            repositoryRoot,
-            {
-                profile: "compact-proxy",
-                preflightReady: true,
-                runtimeUserAgent: IOS_RUNTIME_USER_AGENT,
-                runtimePlatform: "iPhone",
-                runtimeMaxTouchPoints: 5,
-                runtimeLocationHref: "capacitor://localhost",
-            },
-        );
-        await runInNewContext(runner, context);
-        const recorder = context.paRetrievalSmoke as SmokeRecorder;
-        await recorder.startCompactProxy();
-        let cursor: DiagnosticCursor = { sequence: 0, elapsedMs: 0 };
-        for (let index = 0; index < 6; index += 1) {
-            cursor.runId = nextPerformanceRunId(`compact-worker-control-${index}`);
-            pushCompactControlEpisode(diagnosticsControl, cursor);
-            setPerformanceTurn(
-                chatControl,
-                recorder.nextCompactProxyWorkload!.prompt,
-                cursor.runId,
-            );
-            await recorder.recordCompactProxyEpisode();
-        }
-        await recorder.beginCompactEvaluated();
-        await recorder.recordCompactMaintenance("incremental-update");
-        await recorder.beginCompactPerformance();
-        cursor = {
-            sequence: 0,
-            elapsedMs: 0,
-            runId: nextPerformanceRunId("compact-worker-missing"),
-        };
-        pushSuccessfulPerformanceEpisode(diagnosticsControl, cursor, {
-            workerTimingMissing: true,
-        });
-        setPerformanceTurn(
-            chatControl,
-            recorder.nextCompactProxyWorkload!.prompt,
-            cursor.runId!,
-        );
-
-        await expect(recorder.recordCompactProxyEpisode()).rejects.toThrow("workerTiming");
-        const receipt = await recorder.finalize();
-        expect(receipt.compactProxy).toMatchObject({
-            status: "INVALID",
-            hardBudgets: {
-                status: "FAIL",
-                violations: ["compact-evaluated-std-warmup-01:workerTiming"],
-            },
         });
     });
 });
@@ -11320,7 +10754,6 @@ function createRunnerContext(
         diagnosticsInvalidStopReceiptAtCalls?: number[];
         diagnosticsInvalidStopProjectionAtCalls?: number[];
         diagnosticsDroppedStopReceiptAtCalls?: number[];
-        diagnosticsEventsAtStartCalls?: number[];
         runtimeDatabaseSamples?: number[];
         runtimeProcessMemorySamplesKiB?: number[];
         runtimeProcessMemoryUnavailable?: boolean;
@@ -11344,7 +10777,7 @@ function createRunnerContext(
         compactMaintenanceSeam?: "ready" | "missing" | "throws" | "commit-then-reject";
         compactMaintenanceStallTimerThrows?: boolean;
         compactInitialLexicalState?: "ready" | "stale" | "awaiting_confirmation";
-        compactMaintenanceViolation?: "rebuild-no-epoch" | "rebuild-host-not-ready" | "incremental-wrong-kind" | "incremental-wrong-scope" | "incremental-continuity-drift" | "resource-envelope-peak";
+        compactMaintenanceViolation?: "rebuild-no-epoch" | "rebuild-host-not-ready" | "incremental-wrong-kind" | "incremental-wrong-scope" | "incremental-continuity-drift";
         compactFailSettingsSaveAtCall?: number;
         compactDeviceIdentitySha256?: string;
         chatModelName?: string;
@@ -11824,9 +11257,7 @@ function createRunnerContext(
                 },
                 resourceEnvelope: {
                     estimatedDbBytesBefore: estimatedDbBytes,
-                    estimatedDbBytesPeak: options.compactMaintenanceViolation === "resource-envelope-peak"
-                        ? Math.max(0, estimatedDbBytes - 1)
-                        : estimatedDbBytes + 20,
+                    estimatedDbBytesPeak: estimatedDbBytes + 20,
                     estimatedDbBytesAfter: estimatedDbBytes,
                 },
             };
@@ -12017,7 +11448,6 @@ function createRunnerContext(
             activeDiagnosticsSessionId = `session-sensitive-${diagnosticsStartCalls}`;
             activeDiagnosticsStartedAt = `2026-08-09T00:00:0${diagnosticsStartCalls}.000Z`;
             activeDiagnosticEvents = diagnosticsStartCalls === 1
-                || options.diagnosticsEventsAtStartCalls?.includes(diagnosticsStartCalls)
                 ? initialDiagnosticEvents.map((event) => ({ ...event }))
                 : [];
             const receipt = {
@@ -12542,35 +11972,64 @@ async function completeCompactProxyThroughRetry(
     diagnosticsControl: SmokeDiagnosticsControl,
     chatControl: SmokeChatControl,
 ): Promise<void> {
-    await recorder.startCompactProxy();
-    let cursor: DiagnosticCursor = { sequence: 0, elapsedMs: 0 };
-    for (let index = 0; index < 6; index += 1) {
-        const next = recorder.nextCompactProxyWorkload!;
-        cursor.runId = nextPerformanceRunId(`compact-missing-quality-control-${index}`);
-        pushCompactControlEpisode(diagnosticsControl, cursor);
-        setPerformanceTurn(chatControl, next.prompt, cursor.runId);
+    await startCompactStandardPerformance(recorder, diagnosticsControl, chatControl);
+    await recordCompactPerformanceTurns(recorder, diagnosticsControl, chatControl, 13, "standard");
+    await recorder.beginCompactRetry();
+    await recordCompactPerformanceTurns(recorder, diagnosticsControl, chatControl, 13, "retry");
+}
+
+async function recordCompactPerformanceTurns(
+    recorder: SmokeRecorder,
+    diagnosticsControl: SmokeDiagnosticsControl,
+    chatControl: SmokeChatControl,
+    count: number,
+    phase: "standard" | "retry",
+): Promise<void> {
+    const retry = phase === "retry";
+    const cursor: DiagnosticCursor = { sequence: 0, elapsedMs: 0 };
+    for (let index = 0; index < count; index += 1) {
+        cursor.runId = nextPerformanceRunId(`compact-${phase}-${index}`);
+        pushSuccessfulPerformanceEpisode(diagnosticsControl, cursor, { retry });
+        setPerformanceTurn(chatControl, recorder.nextCompactProxyWorkload!.prompt, cursor.runId, retry);
         await recorder.recordCompactProxyEpisode();
     }
+}
+
+async function openCompactTestRunner(options: Parameters<typeof createRunnerContext>[1] = {}) {
+    const fixture = createRunnerContext(resolve(__dirname, ".."), {
+        ...options,
+        profile: "compact-proxy",
+        preflightReady: true,
+    });
+    await runInNewContext(fixture.runner, fixture.context);
+    return { ...fixture, recorder: fixture.context.paRetrievalSmoke as SmokeRecorder };
+}
+
+async function recordCompactControlTurns(
+    recorder: SmokeRecorder,
+    diagnosticsControl: SmokeDiagnosticsControl,
+    chatControl: SmokeChatControl,
+    count = 6,
+): Promise<void> {
+    await recorder.startCompactProxy();
+    const cursor: DiagnosticCursor = { sequence: 0, elapsedMs: 0 };
+    for (let index = 0; index < count; index += 1) {
+        cursor.runId = nextPerformanceRunId(`compact-control-${index}`);
+        pushCompactControlEpisode(diagnosticsControl, cursor);
+        setPerformanceTurn(chatControl, recorder.nextCompactProxyWorkload!.prompt, cursor.runId);
+        await recorder.recordCompactProxyEpisode();
+    }
+}
+
+async function startCompactStandardPerformance(
+    recorder: SmokeRecorder,
+    diagnosticsControl: SmokeDiagnosticsControl,
+    chatControl: SmokeChatControl,
+): Promise<void> {
+    await recordCompactControlTurns(recorder, diagnosticsControl, chatControl);
     await recorder.beginCompactEvaluated();
     await recorder.recordCompactMaintenance("incremental-update");
     await recorder.beginCompactPerformance();
-    cursor = { sequence: 0, elapsedMs: 0 };
-    for (let index = 0; index < 13; index += 1) {
-        const next = recorder.nextCompactProxyWorkload!;
-        cursor.runId = nextPerformanceRunId(`compact-missing-quality-standard-${index}`);
-        pushSuccessfulPerformanceEpisode(diagnosticsControl, cursor);
-        setPerformanceTurn(chatControl, next.prompt, cursor.runId);
-        await recorder.recordCompactProxyEpisode();
-    }
-    await recorder.beginCompactRetry();
-    cursor = { sequence: 0, elapsedMs: 0 };
-    for (let index = 0; index < 13; index += 1) {
-        const next = recorder.nextCompactProxyWorkload!;
-        cursor.runId = nextPerformanceRunId(`compact-missing-quality-retry-${index}`);
-        pushSuccessfulPerformanceEpisode(diagnosticsControl, cursor, { retry: true });
-        setPerformanceTurn(chatControl, next.prompt, cursor.runId, true);
-        await recorder.recordCompactProxyEpisode();
-    }
 }
 
 const COMPACT_POISON_ERROR = "Compact proxy evidence is permanently invalid";
@@ -13364,7 +12823,7 @@ function pushSuccessfulPerformanceEpisode(
         standardDocumentCount?: number;
         relaxedDocumentCount?: number;
         projectionDocumentCount?: number;
-        fallbackObservation?: boolean;
+        rerankerFallback?: boolean;
         workerTimingMissing?: boolean;
     } = {},
 ): void {
@@ -13373,7 +12832,7 @@ function pushSuccessfulPerformanceEpisode(
     pushSuccessfulMemoryAttempt(diagnosticsControl, cursor, {
         graphViolation: options.graphViolation,
         documentCount: standardDocumentCount,
-        fallbackObservation: options.fallbackObservation,
+        rerankerFallback: options.rerankerFallback,
         workerTimingMissing: options.workerTimingMissing,
     });
     pushDiagnosticEvent(
@@ -13976,7 +13435,7 @@ function pushSuccessfulMemoryAttempt(
         graphViolation?: "reordered-stage" | "extra-failed-terminal" | "preflight-fallback"
             | "seed-fallback" | "seed-deadline" | "seed-count-mismatch" | "seed-count-four";
         documentCount?: number;
-        fallbackObservation?: boolean;
+        rerankerFallback?: boolean;
         workerTimingMissing?: boolean;
     } = {},
 ): void {
@@ -14103,8 +13562,8 @@ function pushSuccessfulMemoryAttempt(
         diagnosticsControl,
         cursor,
         "reranker",
-        options.fallbackObservation ? "fallback" : "completed",
-        options.fallbackObservation ? "activation_not_met" : undefined,
+        options.rerankerFallback ? "fallback" : "completed",
+        options.rerankerFallback ? "activation_not_met" : undefined,
     );
     pushDiagnosticEvent(
         diagnosticsControl,

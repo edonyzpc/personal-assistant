@@ -107,12 +107,16 @@ describe('Chat model metadata transport', () => {
         expect(https.calls).toHaveLength(1);
     });
 
-    it('rejects a non-official catalog URL before dispatch', async () => {
+    it.each([
+        ['unexpected query parameter', 'https://dashscope.aliyuncs.com/api/v1/models?model=x&page_no=1&page_size=1&apiKey=fixture'],
+        ['missing pagination', 'https://dashscope.aliyuncs.com/api/v1/models?model=x&page_size=1'],
+        ['foreign host', 'https://catalog.invalid/api/v1/models?model=x&page_no=1&page_size=1'],
+    ])('rejects a catalog URL with %s before dispatch', async (_reason, address) => {
         setPlatform(true, false);
         const https = fakeHttps(200, '{}');
         const transport = createChatModelMetadataTransport({ nodeHttps: https.module });
         await expect(transport({
-            url: new URL('https://dashscope.aliyuncs.com/api/v1/models?model=x&apiKey=secret'),
+            url: new URL(address),
             token: 'secret-key',
             signal: new AbortController().signal,
         })).rejects.toThrow('chat_model_metadata:url_forbidden');

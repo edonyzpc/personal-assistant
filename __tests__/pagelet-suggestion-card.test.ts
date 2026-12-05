@@ -92,18 +92,27 @@ describe("buildSuggestionCardMarkup — 5 sections", () => {
         suggestion: makeSuggestion(),
     });
 
-    it("renders section 1 (header) with kind badge", () => {
+    it("renders the five sections of a default suggestion with static links and no diagnostics", () => {
         const markup = buildSuggestionCardMarkup(baseProps(), { translator: keyTranslator() });
-        expect(markup.header.kind).toBe("clarify");
-        expect(markup.header.kindLabel).toBe("Clarify");
-    });
-
-    it("renders section 2 (source) with the source id and label", () => {
-        const markup = buildSuggestionCardMarkup(baseProps(), { translator: keyTranslator() });
-        expect(markup.source.sourceId).toBe("seg-3");
-        expect(markup.source.label).toBe("Source");
-        // No callback → non-interactive chip.
-        expect(markup.source.interactive).toBe(false);
+        expect(markup).toMatchObject({
+            header: { kind: "clarify", kindLabel: "Clarify", badges: [] },
+            source: { sourceId: "seg-3", label: "Source", interactive: false },
+            rationale: {
+                label: "Why",
+                text: "needs a clearer scope sentence so the reader understands applicability",
+            },
+            action: {
+                label: "Suggested action",
+                text: "add a one-sentence scope note immediately after the opening line",
+            },
+            related: {
+                items: [
+                    { name: "[[Concept X]]", interactive: false },
+                    { name: "[[2026-week-22]]", interactive: false },
+                ],
+            },
+            footer: { cost: null },
+        });
     });
 
     it("marks the source chip interactive when onSourceClick is supplied", () => {
@@ -112,33 +121,6 @@ describe("buildSuggestionCardMarkup — 5 sections", () => {
             { translator: keyTranslator() },
         );
         expect(markup.source.interactive).toBe(true);
-    });
-
-    it("renders section 3 (rationale) with the suggestion text", () => {
-        const markup = buildSuggestionCardMarkup(baseProps(), { translator: keyTranslator() });
-        expect(markup.rationale.label).toBe("Why");
-        expect(markup.rationale.text).toBe(
-            "needs a clearer scope sentence so the reader understands applicability",
-        );
-    });
-
-    it("renders section 4 (proposed action) with the action text", () => {
-        const markup = buildSuggestionCardMarkup(baseProps(), { translator: keyTranslator() });
-        expect(markup.action.label).toBe("Suggested action");
-        expect(markup.action.text).toBe(
-            "add a one-sentence scope note immediately after the opening line",
-        );
-    });
-
-    it("renders section 5 (related notes) when related_notes is non-empty", () => {
-        const markup = buildSuggestionCardMarkup(baseProps(), { translator: keyTranslator() });
-        expect(markup.related).not.toBeNull();
-        expect(markup.related!.items).toHaveLength(2);
-        expect(markup.related!.items.map((i) => i.name)).toEqual([
-            "[[Concept X]]",
-            "[[2026-week-22]]",
-        ]);
-        expect(markup.related!.items.every((i) => i.interactive === false)).toBe(true);
     });
 
     it("marks related notes interactive when the callback is supplied", () => {
@@ -169,14 +151,6 @@ describe("buildSuggestionCardMarkup — 5 sections", () => {
 // ---------------------------------------------------------------------------
 
 describe("buildSuggestionCardMarkup — diagnostic badges", () => {
-    it("renders no badges when diagnostics is omitted", () => {
-        const markup = buildSuggestionCardMarkup(
-            { suggestion: makeSuggestion() },
-            { translator: keyTranslator() },
-        );
-        expect(markup.header.badges).toHaveLength(0);
-    });
-
     it("renders the truncated badge when diagnostics.truncated", () => {
         const markup = buildSuggestionCardMarkup(
             {
@@ -294,14 +268,6 @@ describe("buildSuggestionCardMarkup — kind enum", () => {
 // ---------------------------------------------------------------------------
 
 describe("buildSuggestionCardMarkup — cost footer", () => {
-    it("omits the cost line when no costEntry is supplied", () => {
-        const markup = buildSuggestionCardMarkup(
-            { suggestion: makeSuggestion() },
-            { translator: keyTranslator() },
-        );
-        expect(markup.footer.cost).toBeNull();
-    });
-
     it("renders the formatted USD when pricing is known", () => {
         const markup = buildSuggestionCardMarkup(
             {
@@ -414,19 +380,7 @@ describe("buildSuggestionCardMarkup × real pageletT", () => {
         pageletT(key, "en", undefined, fallback);
 
     it.each(PAGELET_SUGGESTION_KINDS)(
-        "resolves a non-empty EN kind label for %s",
-        (kind) => {
-            const markup = buildSuggestionCardMarkup(
-                { suggestion: makeSuggestion({ kind }) },
-                { translator: realTranslator },
-            );
-            expect(markup.header.kindLabel.length).toBeGreaterThan(0);
-            expect(markup.header.kindLabel).not.toBe(SUGGESTION_KIND_I18N_KEY[kind]);
-        },
-    );
-
-    it.each(PAGELET_SUGGESTION_KINDS)(
-        "resolves a non-empty ZH kind label for %s and differs from EN",
+        "resolves distinct non-empty English and Chinese labels for %s",
         (kind) => {
             const zhTranslator: SuggestionCardTranslator = (key, fallback) =>
                 pageletT(key, "zh", undefined, fallback);
@@ -438,7 +392,10 @@ describe("buildSuggestionCardMarkup × real pageletT", () => {
                 { suggestion: makeSuggestion({ kind }) },
                 { translator: zhTranslator },
             );
+            expect(en.header.kindLabel.length).toBeGreaterThan(0);
+            expect(en.header.kindLabel).not.toBe(SUGGESTION_KIND_I18N_KEY[kind]);
             expect(zh.header.kindLabel.length).toBeGreaterThan(0);
+            expect(zh.header.kindLabel).not.toBe(SUGGESTION_KIND_I18N_KEY[kind]);
             expect(zh.header.kindLabel).not.toBe(en.header.kindLabel);
         },
     );
@@ -461,7 +418,7 @@ describe("buildSuggestionCardMarkup × real pageletT", () => {
 // ---------------------------------------------------------------------------
 
 describe("createSuggestionCardRendererWithHost", () => {
-    it("mounts the card under the parent and stamps role=article", () => {
+    it("mounts a static article without action callbacks and removes it on destroy", () => {
         const { host, root } = makeStubHost();
         const renderer = createSuggestionCardRendererWithHost(
             root,
@@ -473,8 +430,14 @@ describe("createSuggestionCardRendererWithHost", () => {
         expect(card.attrs["role"]).toBe("article");
         expect(card.classNames).toContain("pa-pagelet-suggestion-card");
         expect(card.attrs["data-suggestion-kind"]).toBe("clarify");
-        // Renderer holds onto initial props.
+        const chip = findByClass(card, "pa-pagelet-suggestion-card__source-chip--static");
+        expect(chip.tag).toBe("span");
+        expect(chip.listeners).toHaveLength(0);
+        expect(findAllByClass(card, "pa-pagelet-suggestion-card__btn--accept")).toHaveLength(0);
+        expect(findAllByClass(card, "pa-pagelet-suggestion-card__btn--dismiss")).toHaveLength(0);
         expect(renderer.props.suggestion.source_id).toBe("seg-3");
+        renderer.destroy();
+        expect(root.children).toHaveLength(0);
     });
 
     it("propagates onSourceClick when the source chip is clicked", () => {
@@ -493,21 +456,6 @@ describe("createSuggestionCardRendererWithHost", () => {
         chip.dispatch("click");
         expect(onSourceClick).toHaveBeenCalledTimes(1);
         expect(onSourceClick).toHaveBeenCalledWith("seg-42");
-    });
-
-    it("does NOT wire a click listener when onSourceClick is omitted", () => {
-        const { host, root } = makeStubHost();
-        createSuggestionCardRendererWithHost(
-            root,
-            { suggestion: makeSuggestion() },
-            { host, translator: keyTranslator() },
-        );
-        const chip = findByClass(
-            root.children[0],
-            "pa-pagelet-suggestion-card__source-chip--static",
-        );
-        expect(chip.tag).toBe("span");
-        expect(chip.listeners).toHaveLength(0);
     });
 
     it("propagates onAccept / onDismiss with the suggestion payload", () => {
@@ -568,21 +516,6 @@ describe("createSuggestionCardRendererWithHost", () => {
         expect(onResearch).toHaveBeenCalledWith(suggestion);
     });
 
-    it("omits accept/dismiss buttons when no callback is supplied", () => {
-        const { host, root } = makeStubHost();
-        createSuggestionCardRendererWithHost(
-            root,
-            { suggestion: makeSuggestion() },
-            { host, translator: keyTranslator() },
-        );
-        expect(
-            findAllByClass(root.children[0], "pa-pagelet-suggestion-card__btn--accept"),
-        ).toHaveLength(0);
-        expect(
-            findAllByClass(root.children[0], "pa-pagelet-suggestion-card__btn--dismiss"),
-        ).toHaveLength(0);
-    });
-
     it("re-renders on update(nextProps) and tears down the previous root", () => {
         const { host, root } = makeStubHost();
         const renderer = createSuggestionCardRendererWithHost(
@@ -622,15 +555,4 @@ describe("createSuggestionCardRendererWithHost", () => {
         expect(dataAttrs).toEqual(["truncated", "partial", "dropped"]);
     });
 
-    it("destroy removes the card from the parent", () => {
-        const { host, root } = makeStubHost();
-        const renderer = createSuggestionCardRendererWithHost(
-            root,
-            { suggestion: makeSuggestion() },
-            { host, translator: keyTranslator() },
-        );
-        expect(root.children).toHaveLength(1);
-        renderer.destroy();
-        expect(root.children).toHaveLength(0);
-    });
 });

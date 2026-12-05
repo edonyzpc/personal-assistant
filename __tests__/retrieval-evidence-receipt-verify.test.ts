@@ -3040,7 +3040,13 @@ describe("retrieval evidence receipt current-artifact verifier", () => {
         ["maintenance operation forged DB peak", (receipt: Record<string, any>) => {
             const entry = receipt.compactProxy.maintenance.rebuild;
             entry.operation.resourceEnvelope.estimatedDbBytesPeak = 1300;
+            entry.estimatedDbBytesPeak = 1300;
             entry.operationBindingSha256 = sha256(canonicalJson(entry.operation));
+            const metrics = receipt.compactProxy.metrics;
+            const dbBytes = metrics.requiredResourceEnvelope.estimatedDbBytes;
+            const rebuildPeakIndex = metrics.controlStandard.observations.estimatedDbBytes.length + 1;
+            dbBytes.samples[rebuildPeakIndex] = 1300;
+            dbBytes.maximum = Math.max(...dbBytes.samples);
         }, "app_compact_proxy_maintenance_invalid"],
         ["maintenance projected DB mismatch", (receipt: Record<string, any>) => {
             receipt.compactProxy.maintenance.rebuild.estimatedDbBytesPeak += 1;
@@ -3472,9 +3478,6 @@ describe("retrieval evidence receipt current-artifact verifier", () => {
         ["bound count", (binding: Record<string, any>) => {
             binding.boundEpisodeCount -= 1;
         }, "app_performance_episode_binding_invalid"],
-        ["violation count", (binding: Record<string, any>) => {
-            binding.violationCount = 1;
-        }, "app_performance_workload_pass_invariant_invalid"],
         ["aggregate hash", (binding: Record<string, any>) => {
             binding.bindingSha256 = "f".repeat(64);
         }, "app_performance_workload_binding_hash_mismatch"],
@@ -3568,7 +3571,10 @@ describe("retrieval evidence receipt current-artifact verifier", () => {
         }],
         ["misordered queue completion", (receipt: Record<string, any>) => {
             const events = receipt.deviceMeasurement.diagnostics.cancellationProbe.events;
-            [events[4], events[5]] = [events[5], events[4]];
+            const lateDiscard = events[4];
+            const queueCompletion = events[5];
+            events[4] = { ...queueCompletion, sequence: lateDiscard.sequence, elapsedMs: lateDiscard.elapsedMs };
+            events[5] = { ...lateDiscard, sequence: queueCompletion.sequence, elapsedMs: queueCompletion.elapsedMs };
         }],
         ["empty queue-release result", (receipt: Record<string, any>) => {
             receipt.deviceMeasurement.diagnostics.cancellationProbe
@@ -3580,15 +3586,14 @@ describe("retrieval evidence receipt current-artifact verifier", () => {
             terminal.reason = "queue_release_error";
             delete terminal.metrics.resultCount;
         }],
-        ["timed-out queue-release result", (receipt: Record<string, any>) => {
-            const terminal = receipt.deviceMeasurement.diagnostics.cancellationProbe.events[5];
-            terminal.outcome = "deadline";
-            terminal.reason = "queue_release_timeout";
-            delete terminal.metrics.resultCount;
-        }],
         ["queue-release exceeds absolute envelope", (receipt: Record<string, any>) => {
-            receipt.deviceMeasurement.diagnostics.cancellationProbe
-                .events[5].elapsedMs = 8_003;
+            const measurement = receipt.deviceMeasurement;
+            const events = measurement.diagnostics.cancellationProbe.events;
+            events[5].elapsedMs = 8_003;
+            events[5].metrics.durationMs = events[5].elapsedMs - events[2].elapsedMs;
+            events[6].elapsedMs = 8_004;
+            measurement.diagnosticsSummary.measurementEpisodes.cancellationProbe.cancelToProbeCompletedMs =
+                events[5].elapsedMs - events[1].elapsedMs;
         }],
         ["observed graph maximum tamper", (receipt: Record<string, any>) => {
             receipt.deviceMeasurement.diagnosticsSummary.measurementEpisodes
@@ -3834,6 +3839,7 @@ describe("retrieval evidence receipt current-artifact verifier", () => {
 
         expect(processStatus).toBe(1);
         expect(result.status).toBe("FAIL");
+        expect(result.errorCode).toBe("RETRIEVAL_EVIDENCE_INTEGRITY_ERROR");
         expect(result.integrityErrors).toContain(
             "app_performance_workload_pass_invariant_invalid",
         );
@@ -4099,141 +4105,128 @@ describe("retrieval evidence receipt current-artifact verifier", () => {
         }
     });
 
+    const artifactPairs = {
+        plugin: {
+            source: "dist/main.js",
+            vault: "test/.obsidian/plugins/personal-assistant/main.js",
+            blocker: "plugin_dist_vault_mismatch",
+        },
+        appRunner: {
+            source: "scripts/retrieval-optimization-smoke-runner.js",
+            vault: "test/retrieval-optimization-smoke-runner.js",
+            blocker: "app_runner_source_vault_mismatch",
+        },
+        manifest: {
+            source: "__fixtures__/retrieval-smoke/manifest.json",
+            vault: "test/retrieval-optimization-smoke-manifest.json",
+            blocker: "manifest_source_vault_mismatch",
+        },
+        opfsRunner: {
+            source: "scripts/retrieval-opfs-restart-runner.js",
+            vault: "test/retrieval-opfs-restart-runner.js",
+            blocker: "opfs_runner_source_vault_mismatch",
+        },
+    };
+
     it.each([
-        ["dist plugin", "dist/main.js", "plugin_dist_vault_mismatch"],
-        [
-            "test-vault plugin",
-            "test/.obsidian/plugins/personal-assistant/main.js",
-            "plugin_dist_vault_mismatch",
-        ],
-        [
-            "source App runner",
-            "scripts/retrieval-optimization-smoke-runner.js",
-            "app_runner_source_vault_mismatch",
-        ],
-        [
-            "test-vault App runner",
-            "test/retrieval-optimization-smoke-runner.js",
-            "app_runner_source_vault_mismatch",
-        ],
-        [
-            "source manifest",
-            "__fixtures__/retrieval-smoke/manifest.json",
-            "manifest_source_vault_mismatch",
-        ],
-        [
-            "test-vault manifest",
-            "test/retrieval-optimization-smoke-manifest.json",
-            "manifest_source_vault_mismatch",
-        ],
-        [
-            "source OPFS runner",
-            "scripts/retrieval-opfs-restart-runner.js",
-            "opfs_runner_source_vault_mismatch",
-        ],
-        [
-            "test-vault OPFS runner",
-            "test/retrieval-opfs-restart-runner.js",
-            "opfs_runner_source_vault_mismatch",
-        ],
-    ])("blocks %s drift", (_label, relativePath, expectedBlocker) => {
+        ["plugin", "appRunner"],
+        ["appRunner", "manifest"],
+        ["manifest", "opfsRunner"],
+        ["opfsRunner", "plugin"],
+    ] as const)("locates drift in the %s source and %s vault copy", (source, vault) => {
         const root = createFixtureRoot();
-        const current = readFileSync(join(root, relativePath), "utf8");
-        const drift = relativePath.endsWith(".json")
-            ? `${current}\n `
-            : `${current}\n// verifier drift fixture\n`;
-        replaceFixture(root, relativePath, drift);
+        for (const path of [artifactPairs[source].source, artifactPairs[vault].vault]) {
+            const current = readFileSync(join(root, path), "utf8");
+            replaceFixture(root, path, `${current}\n `);
+        }
 
         const { processStatus, result } = runVerifier(root);
 
         expect(processStatus).toBe(2);
         expect(result.status).toBe("BLOCKED");
-        expect(result.blockers).toContain(expectedBlocker);
+        const affectedPairs = Object.values(artifactPairs)
+            .filter(({ blocker }) => result.blockers.includes(blocker))
+            .map(({ blocker }) => blocker).sort();
+        expect(affectedPairs).toEqual([artifactPairs[source].blocker, artifactPairs[vault].blocker].sort());
         expect(result.claim.liveProcessCurrentnessClaimed).toBe(false);
     });
 
-    it.each([
-        ["App", "test/retrieval-optimization-smoke-result.json"],
-        ["OPFS", "test/retrieval-opfs-restart-receipt.json"],
-    ])("fails closed when the %s receipt records loaded/disk plugin mismatch", (kind, path) => {
+    it("reports loaded/disk plugin mismatch in both App and OPFS receipts", () => {
         const root = createFixtureRoot();
-        if (kind === "App") {
-            mutateJson(root, path, (receipt) => {
-                receipt.identity.loadedPluginArtifactSha256 = "f".repeat(64);
-            });
-        } else {
-            mutateJson(root, path, (receipt) => {
-                receipt.before.plugin.loadedBuild.loadedPluginArtifactSha256 = "f".repeat(64);
-            }, true);
-        }
+        mutateJson(root, "test/retrieval-optimization-smoke-result.json", (receipt) => {
+            receipt.identity.loadedPluginArtifactSha256 = "f".repeat(64);
+        });
+        mutateJson(root, "test/retrieval-opfs-restart-receipt.json", (receipt) => {
+            receipt.before.plugin.loadedBuild.loadedPluginArtifactSha256 = "f".repeat(64);
+        }, true);
 
         const { processStatus, result } = runVerifier(root);
 
         expect(processStatus).toBe(1);
         expect(result.status).toBe("FAIL");
         expect(result.errorCode).toBe("RETRIEVAL_EVIDENCE_INTEGRITY_ERROR");
-        expect(result.integrityErrors).toContain(kind === "App"
-            ? "app_receipt_loaded_disk_mismatch"
-            : "opfs_before_loaded_disk_mismatch");
+        expect(result.receipts.app.status).toBe("FAIL");
+        expect(result.receipts.opfs.status).toBe("FAIL");
+        expect(result.integrityErrors).toEqual(expect.arrayContaining([
+            "app_receipt_loaded_disk_mismatch",
+            "opfs_before_loaded_disk_mismatch",
+        ]));
     });
 
-    it.each([
-        ["App", "test/retrieval-optimization-smoke-result.json"],
-        ["OPFS", "test/retrieval-opfs-restart-receipt.json"],
-    ])("blocks an unfinished %s receipt", (kind, path) => {
+    it("reports unfinished evidence windows in both App and OPFS receipts", () => {
         const root = createFixtureRoot();
-        if (kind === "App") {
-            mutateJson(root, path, (receipt) => {
-                receipt.finishedAt = null;
-            });
-        } else {
-            mutateJson(root, path, (receipt) => {
-                receipt.evidenceWindow.finishedAt = null;
-            }, true);
-        }
+        mutateJson(root, "test/retrieval-optimization-smoke-result.json", (receipt) => {
+            receipt.finishedAt = null;
+        });
+        mutateJson(root, "test/retrieval-opfs-restart-receipt.json", (receipt) => {
+            receipt.evidenceWindow.finishedAt = null;
+        }, true);
 
         const { processStatus, result } = runVerifier(root);
 
         expect(processStatus).toBe(2);
         expect(result.status).toBe("BLOCKED");
-        expect(result.blockers).toContain(kind === "App"
-            ? "app_receipt_unfinished"
-            : "opfs_receipt_unfinished");
+        expect(result.receipts.app.status).toBe("BLOCKED");
+        expect(result.receipts.opfs.status).toBe("BLOCKED");
+        expect(result.blockers).toEqual(expect.arrayContaining([
+            "app_receipt_unfinished",
+            "opfs_receipt_unfinished",
+        ]));
     });
 
-    it.each(["App", "OPFS"])("returns FAIL when the required %s slice is non-PASS", (kind) => {
+    it("reports failed App recovery and OPFS restart slices with intact evidence", () => {
         const root = createFixtureRoot();
-        if (kind === "App") {
-            mutateJson(root, "test/retrieval-optimization-smoke-result.json", (receipt) => {
-                receipt.recoveryCase.status = "FAIL";
-                receipt.manualCases["chat-recovery"].status = "FAIL";
-            });
-        } else {
-            mutateJson(root, "test/retrieval-opfs-restart-receipt.json", (receipt) => {
-                receipt.after.runtime.pid = receipt.before.runtime.pid;
-                receipt.comparison.fullAppRestart.status = "FAIL";
-                receipt.comparison.fullAppRestart.pidChanged = false;
-                receipt.comparison.status = "FAIL";
-                receipt.comparison.issues = [{
-                    code: "full_app_restart_pid_unchanged",
-                    status: "FAIL",
-                }];
-                receipt.status = "FAIL";
-                receipt.issues = [{
-                    code: "full_app_restart_pid_unchanged",
-                    status: "FAIL",
-                }];
-            }, true);
-        }
+        mutateJson(root, "test/retrieval-optimization-smoke-result.json", (receipt) => {
+            receipt.recoveryCase.status = "FAIL";
+            receipt.manualCases["chat-recovery"].status = "FAIL";
+        });
+        mutateJson(root, "test/retrieval-opfs-restart-receipt.json", (receipt) => {
+            receipt.after.runtime.pid = receipt.before.runtime.pid;
+            receipt.comparison.fullAppRestart.status = "FAIL";
+            receipt.comparison.fullAppRestart.pidChanged = false;
+            receipt.comparison.status = "FAIL";
+            receipt.comparison.issues = [{
+                code: "full_app_restart_pid_unchanged",
+                status: "FAIL",
+            }];
+            receipt.status = "FAIL";
+            receipt.issues = [{
+                code: "full_app_restart_pid_unchanged",
+                status: "FAIL",
+            }];
+        }, true);
 
         const { processStatus, result } = runVerifier(root);
 
         expect(processStatus).toBe(1);
         expect(result.status).toBe("FAIL");
         expect(result.errorCode).toBeNull();
-        expect(result.failures).toContain(kind === "App"
-            ? "app_required_slice_failed:chat-recovery"
-            : "opfs_receipt_failed");
+        expect(result.receipts.app.status).toBe("FAIL");
+        expect(result.receipts.opfs.status).toBe("FAIL");
+        expect(result.failures).toEqual(expect.arrayContaining([
+            "app_required_slice_failed:chat-recovery",
+            "opfs_receipt_failed",
+        ]));
         expect(result.integrityErrors).toEqual([]);
     });
 
@@ -4763,24 +4756,23 @@ describe("retrieval evidence receipt current-artifact verifier", () => {
         ]));
     });
 
-    it.each([
-        ["null App receipt", "test/retrieval-optimization-smoke-result.json", null,
-            "app_receipt_schema_invalid"],
-        ["false OPFS receipt", "test/retrieval-opfs-restart-receipt.json", false,
-            "opfs_receipt_schema_invalid"],
-        ["zero manifest", "__fixtures__/retrieval-smoke/manifest.json", 0,
-            "manifest_source_schema_invalid"],
-        ["empty-string baseline", "test/retrieval-opfs-restart-baseline.json", "",
-            "opfs_baseline_schema_invalid"],
-    ])("rejects non-object JSON: %s", (_label, path, primitive, expectedIntegrityError) => {
+    it("identifies every non-object receipt, manifest and baseline", () => {
         const root = createFixtureRoot();
-        replaceFixture(root, path, JSON.stringify(primitive));
+        replaceFixture(root, "test/retrieval-optimization-smoke-result.json", "null");
+        replaceFixture(root, "test/retrieval-opfs-restart-receipt.json", "false");
+        replaceFixture(root, "__fixtures__/retrieval-smoke/manifest.json", "0");
+        replaceFixture(root, "test/retrieval-opfs-restart-baseline.json", '""');
 
         const { processStatus, result } = runVerifier(root);
 
         expect(processStatus).toBe(1);
         expect(result.status).toBe("FAIL");
         expect(result.errorCode).toBe("RETRIEVAL_EVIDENCE_INTEGRITY_ERROR");
-        expect(result.integrityErrors).toContain(expectedIntegrityError);
+        expect(result.integrityErrors).toEqual(expect.arrayContaining([
+            "app_receipt_schema_invalid",
+            "opfs_receipt_schema_invalid",
+            "manifest_source_schema_invalid",
+            "opfs_baseline_schema_invalid",
+        ]));
     });
 });

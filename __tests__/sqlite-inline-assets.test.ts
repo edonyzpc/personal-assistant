@@ -24,18 +24,14 @@ describe('getInlineSqliteWasmUrl URL caching', () => {
         URL.revokeObjectURL = originalRevokeObjectURL;
     });
 
-    it('returns the same URL across repeated calls (lazy + cached)', async () => {
+    it('allocates the URL on first use and reuses it across calls', async () => {
         const { getInlineSqliteWasmUrl } = await import('../src/vss/sqlite-inline-assets');
+        expect(createObjectURLSpy).not.toHaveBeenCalled();
         const u1 = getInlineSqliteWasmUrl();
         const u2 = getInlineSqliteWasmUrl();
         const u3 = getInlineSqliteWasmUrl();
         expect(u1).toBe(u2);
         expect(u2).toBe(u3);
         expect(createObjectURLSpy).toHaveBeenCalledTimes(1);
-    });
-
-    it('does not allocate the blob URL until the first call (truly lazy)', async () => {
-        await import('../src/vss/sqlite-inline-assets');
-        expect(createObjectURLSpy).not.toHaveBeenCalled();
     });
 });

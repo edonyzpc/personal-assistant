@@ -146,17 +146,17 @@ describe("EN/ZH key parity", () => {
         expect(orphan).toEqual([]);
     });
 
-    it("never returns an empty string for any EN key (sanity)", () => {
-        for (const [key, value] of Object.entries(PAGELET_LOCALE_RESOURCES.en)) {
-            expect(typeof value).toBe("string");
-            expect(value.length).toBeGreaterThan(0);
-            // Defensive: catches "  " spaces-only translations early.
-            expect(value.trim().length).toBeGreaterThan(0);
-            // Repeat for ZH so the trim/empty assertion catches both.
-            const zhValue = PAGELET_LOCALE_RESOURCES.zh[key];
-            expect(typeof zhValue).toBe("string");
-            expect(zhValue.trim().length).toBeGreaterThan(0);
+    it("has nonblank English and Chinese text for every message key", () => {
+        const invalidKeys: string[] = [];
+        for (const key of Object.keys(PAGELET_LOCALE_RESOURCES.en)) {
+            for (const locale of ["en", "zh"] as const) {
+                const value = PAGELET_LOCALE_RESOURCES[locale][key];
+                if (typeof value !== "string" || value.trim().length === 0) {
+                    invalidKeys.push(`${locale}: ${key}`);
+                }
+            }
         }
+        expect(invalidKeys).toEqual([]);
     });
 
     it("freezes the locale resources to prevent at-runtime mutation", () => {

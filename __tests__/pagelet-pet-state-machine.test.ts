@@ -383,15 +383,12 @@ describe("PetStateMachine", () => {
             expect(sm.state).toBe("idle");
         });
 
-        it("accepts custom initial state", () => {
-            const sm = new PetStateMachine({ initialState: "resting" });
-            expect(sm.state).toBe("resting");
-        });
     });
 
     describe("transitions", () => {
         it("resting + note-activity -> idle", () => {
             const sm = new PetStateMachine({ initialState: "resting" });
+            expect(sm.state).toBe("resting");
             expect(sm.transition("note-activity")).toBe("idle");
             expect(sm.state).toBe("idle");
         });
@@ -439,15 +436,6 @@ describe("PetStateMachine", () => {
             });
             expect(sm.transition("insights-ready")).toBe("nudge");
             expect(sm.state).toBe("nudge");
-        });
-
-        it("working + insights-ready -> idle (when hints disabled)", () => {
-            const sm = new PetStateMachine({
-                initialState: "working",
-                proactiveHintsEnabled: false,
-            });
-            expect(sm.transition("insights-ready")).toBe("idle");
-            expect(sm.state).toBe("idle");
         });
 
         it("working + user-interact -> working (no change)", () => {
@@ -522,6 +510,7 @@ describe("PetStateMachine", () => {
             });
             // disabled: insights-ready -> idle
             expect(sm.transition("insights-ready")).toBe("idle");
+            expect(sm.state).toBe("idle");
 
             // re-enter working, then enable hints
             sm.forceState("working");

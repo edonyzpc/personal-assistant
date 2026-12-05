@@ -122,20 +122,6 @@ function makeStubNode(tag: string, classes: string[] = []): StubNode {
 // ---------------------------------------------------------------------------
 
 describe("focus-command constants", () => {
-    it("command ID uses the `pa-pagelet:` prefix per SDD §6.3", () => {
-        expect(PAGELET_FOCUS_LATEST_COMMAND_ID).toBe("pa-pagelet:focus-latest-suggestion");
-    });
-
-    it("default hotkey is Mod+/ with frozen modifiers list", () => {
-        expect(PAGELET_FOCUS_LATEST_DEFAULT_HOTKEY.key).toBe("/");
-        expect([...PAGELET_FOCUS_LATEST_DEFAULT_HOTKEY.modifiers]).toEqual(["Mod"]);
-        expect(Object.isFrozen(PAGELET_FOCUS_LATEST_DEFAULT_HOTKEY)).toBe(true);
-    });
-
-    it("suggestion-card class matches the SuggestionCard root selector", () => {
-        expect(PAGELET_SUGGESTION_CARD_CLASS).toBe("pa-pagelet-suggestion-card");
-    });
-
     it("focusable selectors are ordered: source-chip → accept → dismiss → button → anchor → tabindex", () => {
         expect(PAGELET_FOCUSABLE_SELECTORS[0]).toBe(
             "button.pa-pagelet-suggestion-card__source-chip--interactive",
@@ -169,8 +155,9 @@ describe("findFirstSuggestionCard", () => {
 
     it("returns the first card in DOM order", () => {
         const root = makeStubNode("body");
-        const card1 = makeStubNode("div", [PAGELET_SUGGESTION_CARD_CLASS]);
+        const card1 = makeStubNode("div", ["pa-pagelet-suggestion-card"]);
         const card2 = makeStubNode("div", [PAGELET_SUGGESTION_CARD_CLASS]);
+        expect(card1.classes).toContain(PAGELET_SUGGESTION_CARD_CLASS);
         root.children.push(makeStubNode("div", ["wrapper"]));
         root.children[0].children.push(card1);
         root.children.push(card2);
@@ -293,7 +280,10 @@ describe("registerPageletFocusCommand", () => {
         });
         expect(host.registered).toHaveLength(1);
         const def = host.registered[0];
+        expect(PAGELET_FOCUS_LATEST_COMMAND_ID).toBe("pa-pagelet:focus-latest-suggestion");
         expect(def.id).toBe(PAGELET_FOCUS_LATEST_COMMAND_ID);
+        expect(PAGELET_FOCUS_LATEST_DEFAULT_HOTKEY).toEqual({ modifiers: ["Mod"], key: "/" });
+        expect(Object.isFrozen(PAGELET_FOCUS_LATEST_DEFAULT_HOTKEY)).toBe(true);
         expect(def.hotkeys).toEqual([PAGELET_FOCUS_LATEST_DEFAULT_HOTKEY]);
         expect(typeof def.name).toBe("string");
         expect(def.name.length).toBeGreaterThan(0);

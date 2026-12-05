@@ -50,41 +50,23 @@ describe("PAGELET_RATE_LIMIT_DEFAULTS (D020 contract)", () => {
         expect(PAGELET_RATE_LIMIT_DEFAULTS.hourly).toBe(10);
         expect(PAGELET_RATE_LIMIT_DEFAULTS.daily).toBe(100);
         expect(PAGELET_RATE_LIMIT_DEFAULTS.hourMs).toBe(HOUR);
-    });
-
-    it("is frozen", () => {
         expect(Object.isFrozen(PAGELET_RATE_LIMIT_DEFAULTS)).toBe(true);
     });
 });
 
 describe("prune (sliding hourly + daily reset)", () => {
-    it("drops timestamps older than 1 hour", () => {
+    it("drops timestamps at or before the one-hour cutoff and preserves later timestamps", () => {
         const now = 10 * HOUR;
+        const cutoff = now - HOUR;
         const state: PageletRateLimitState = {
             hourlyTimestamps: [
-                now - 90 * 60 * 1000, // 1.5h old → evict
-                now - 30 * 60 * 1000, // 0.5h old → keep
-                now,                  // just now → keep
+                now - 90 * 60 * 1000, cutoff, cutoff + 1, now - 30 * 60 * 1000, now,
             ],
             dailyCount: 3,
             dailyResetAt: now + DAY,
         };
         pruneRateLimitState(state, now);
-        expect(state.hourlyTimestamps).toEqual([now - 30 * 60 * 1000, now]);
-    });
-
-    it("keeps timestamp exactly at the cutoff edge as evicted (cutoff is now - 1h)", () => {
-        const now = 100_000_000;
-        const onHourAgo = now - HOUR;
-        const state: PageletRateLimitState = {
-            hourlyTimestamps: [onHourAgo, onHourAgo + 1, now],
-            dailyCount: 3,
-            dailyResetAt: now + DAY,
-        };
-        pruneRateLimitState(state, now);
-        // Strictly older than the 1h cutoff are evicted; exactly 1h ago is
-        // also evicted (the gate uses `> cutoff` retain, so equality drops).
-        expect(state.hourlyTimestamps).toEqual([onHourAgo + 1, now]);
+        expect(state.hourlyTimestamps).toEqual([cutoff + 1, now - 30 * 60 * 1000, now]);
     });
 
     it("zeroes the daily counter and rolls reset when now >= dailyResetAt", () => {
@@ -606,13 +588,9 @@ describe("PageletRateLimiter storage seam", () => {
 });
 
 describe("InMemoryRateLimitStorage (test double + fallback)", () => {
-    it("returns null on first load", () => {
+    it("returns null until a saved state can be read back", () => {
         const s = new InMemoryRateLimitStorage();
         expect(s.load()).toBeNull();
-    });
-
-    it("round-trips state via save → load", () => {
-        const s = new InMemoryRateLimitStorage();
         const seed: PageletRateLimitState = {
             hourlyTimestamps: [1, 2, 3],
             dailyCount: 5,

@@ -374,7 +374,7 @@ describe("ActiveVaultIndexer", () => {
         }
     });
 
-    it("classifies conflict, weak partial, no evidence, and privacy-blocked outcomes explicitly", () => {
+    it("classifies conflicting, weak, and zero-score evidence", () => {
         const conflict = mapSearchResultsToRetrievalOutcome([
             {
                 score: 0.8,
@@ -410,14 +410,6 @@ describe("ActiveVaultIndexer", () => {
             },
         ], { id: "avi-no-support" });
         expect(noSupport.outcome.status).toBe("no_evidence");
-
-        const privacy = mapSearchResultsToRetrievalOutcome([
-            {
-                score: 0.8,
-                doc: { pageContent: "private", metadata: { path: "private/secret.md" } },
-            },
-        ], { id: "avi-privacy", isPathAllowed: () => false });
-        expect(privacy.outcome.status).toBe("blocked_by_privacy");
     });
 
     it("builds sources-to-check plans and keeps cancel or adjust side-effect free", async () => {

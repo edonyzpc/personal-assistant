@@ -812,10 +812,9 @@ describe("B-149 runtime task baseline", () => {
             expect(actual.filter(item => item.status === "cancelled").map(item => item.caseId)).toEqual(["E-11"]);
             expect(actual.filter(item => item.status === "failed")).toEqual([]);
             expect(actual.filter(item => item.status === "incomplete")).toEqual([]);
-            expect(evidenceFailures["E-01"]).toEqual([]);
-            expect(evidenceFailures["E-02"]).toEqual([]);
-            expect(evidenceFailures["E-03"]).toEqual([]);
-            expect(evidenceFailures["E-08"]).toEqual([]);
+            expect(evidenceFailures).toEqual(Object.fromEntries(
+                PA_RUNTIME_EVAL_CASES.map(({ id }) => [id, []]),
+            ));
             const enabledTools = (caseId: string) => requests.find(request => request.caseId === caseId)?.body.tools
                 ?.map((tool: any) => tool.function?.name) ?? [];
             expect(enabledTools("E-02")).toContain("webSearch");
@@ -833,7 +832,6 @@ describe("B-149 runtime task baseline", () => {
             expect(JSON.stringify(e08Requests.slice(1))).toContain("WEB_B_UNKNOWN");
             expect(actual.find(item => item.caseId === "E-08")?.sourceUrls)
                 .toContain("https://example.invalid/plan-b");
-            expect(evidenceFailures["E-10"]).toEqual([]);
             expect(probes.e10Alternating).toMatchObject({ terminalStatus: "completed", modelRequestCount: 8, toolResults: [
                 { name: "search_vault_snippets", isError: true }, { name: "read_note", isError: false },
                 { name: "search_vault_snippets", isError: true }, { name: "read_note", isError: false },

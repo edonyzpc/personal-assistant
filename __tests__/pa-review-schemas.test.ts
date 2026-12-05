@@ -48,22 +48,25 @@ describe("PageletSuggestionSchema", () => {
         expect(() => PageletSuggestionSchema.parse(validSuggestion())).not.toThrow();
     });
 
-    it("rejects unknown suggestion kinds", () => {
-        // Catches the SDD §4 contract that kind ∈ {clarify, expand, link, trim, evidence}.
-        // The strict enum is what lets the SuggestionCard renderer (B2) switch on kind
-        // without a default branch, so any silent enum drift here would cascade into UI bugs.
-        const result = PageletSuggestionSchema.safeParse(validSuggestion({ kind: "rewrite" }));
+    it("reports each invalid suggestion field and identifies unexpected keys", () => {
+        const result = PageletSuggestionSchema.safeParse(validSuggestion({
+            source_id: "",
+            kind: "rewrite",
+            rationale: "tiny",
+            proposed_action: "x".repeat(PAGELET_FIELD_LIMITS.proposedActionMax + 1),
+            related_notes: Array.from({ length: PAGELET_FIELD_LIMITS.relatedNotesMax + 1 }, (_, i) => `note-${i}`),
+            severity: "high",
+        }));
         expect(result.success).toBe(false);
-    });
-
-    it("rejects empty source_id (SDD §4.1 source-id strong constraint)", () => {
-        const result = PageletSuggestionSchema.safeParse(validSuggestion({ source_id: "" }));
-        expect(result.success).toBe(false);
-    });
-
-    it("rejects too-short rationale", () => {
-        const result = PageletSuggestionSchema.safeParse(validSuggestion({ rationale: "tiny" }));
-        expect(result.success).toBe(false);
+        if (result.success) return;
+        expect(result.error.issues).toEqual(expect.arrayContaining([
+            expect.objectContaining({ path: ["source_id"] }),
+            expect.objectContaining({ path: ["kind"] }),
+            expect.objectContaining({ path: ["rationale"], code: "too_small" }),
+            expect.objectContaining({ path: ["proposed_action"], code: "too_big" }),
+            expect.objectContaining({ path: ["related_notes"], code: "too_big" }),
+            expect.objectContaining({ path: [], code: "unrecognized_keys", keys: ["severity"] }),
+        ]));
     });
 
     it("rejects too-long rationale", () => {
@@ -73,33 +76,6 @@ describe("PageletSuggestionSchema", () => {
         expect(result.success).toBe(false);
     });
 
-    it("rejects too-long proposed_action", () => {
-        const result = PageletSuggestionSchema.safeParse(
-            validSuggestion({ proposed_action: "x".repeat(PAGELET_FIELD_LIMITS.proposedActionMax + 1) }),
-        );
-        expect(result.success).toBe(false);
-    });
-
-    it("rejects related_notes beyond the size cap", () => {
-        const tooMany = Array.from(
-            { length: PAGELET_FIELD_LIMITS.relatedNotesMax + 1 },
-            (_, i) => `note-${i}`,
-        );
-        const result = PageletSuggestionSchema.safeParse(
-            validSuggestion({ related_notes: tooMany }),
-        );
-        expect(result.success).toBe(false);
-    });
-
-    it("rejects extra unknown fields (strict schema)", () => {
-        // Strictness matters: if an LLM hallucinates an extra `severity` field we want a
-        // validation error rather than silently dropping the data, because downstream tasks
-        // (file IO, SuggestionCard) iterate keys and would otherwise leak unsanitized values.
-        const result = PageletSuggestionSchema.safeParse(
-            validSuggestion({ severity: "high" }),
-        );
-        expect(result.success).toBe(false);
-    });
 });
 
 describe("PageletReviewResultSchema", () => {
@@ -107,19 +83,13 @@ describe("PageletReviewResultSchema", () => {
         expect(() => PageletReviewResultSchema.parse(validResult())).not.toThrow();
     });
 
-    it("requires schema_version === 1", () => {
-        // Literal-typed version field guards the v1 -> v2 migration path; any v2 SDD must
-        // bump this literal so legacy callers can refuse new payloads loud rather than
-        // silently misinterpreting them.
-        const result = PageletReviewResultSchema.safeParse(validResult({ schema_version: 2 }));
+    it("reports unsupported schema versions and languages at their respective fields", () => {
+        const result = PageletReviewResultSchema.safeParse(validResult({ schema_version: 2, detected_language: "ja" }));
         expect(result.success).toBe(false);
-    });
-
-    it("rejects detected_language outside zh/en", () => {
-        const result = PageletReviewResultSchema.safeParse(
-            validResult({ detected_language: "ja" }),
-        );
-        expect(result.success).toBe(false);
+        if (result.success) return;
+        expect(result.error.issues.map(issue => issue.path)).toEqual(expect.arrayContaining([
+            ["schema_version"], ["detected_language"],
+        ]));
     });
 
     it.each([
@@ -244,18 +214,12 @@ describe("buildSystemPrompt", () => {
         expect(buildSystemPrompt("zh")).toContain("Simplified Chinese");
     });
 
-    it("ends with an English directive when detected language is en", () => {
-        expect(buildSystemPrompt("en")).toContain("respond in English");
+    it("requires English responses and source IDs for English input", () => {
+        const prompt = buildSystemPrompt("en");
+        expect(prompt).toContain("respond in English");
+        expect(prompt).toContain("source_id");
     });
 
-    it("always asserts the source_id constraint", () => {
-        // Source-id binding is the single hardest constraint for LLMs to follow because it
-        // requires cross-referencing tool output. Asserting that the prompt always carries
-        // the rule prevents future "shorter prompt" refactors from silently regressing the
-        // failure-matrix row 2 (missing source_id) recovery rate.
-        const enPrompt = buildSystemPrompt("en");
-        expect(enPrompt).toContain("source_id");
-    });
 });
 
 describe("buildUserPrompt", () => {

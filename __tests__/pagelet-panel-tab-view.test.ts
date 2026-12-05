@@ -1274,7 +1274,7 @@ describe("Pagelet panel and tab view regressions", () => {
         };
     }
 
-    it("renders an explicit empty state when the tab opens without findings", () => {
+    it("renders the empty Detail in the native leaf with an accessible title", () => {
         const container = new FakeElement("div");
         container.isConnected = true;
         const tab = new TabView("en");
@@ -1285,22 +1285,12 @@ describe("Pagelet panel and tab view regressions", () => {
         const root = container.querySelector(".pa-pagelet-tab");
         const label = root?.querySelector(".pa-sr-only");
 
+        expect(root).not.toBeNull();
         expect(root?.getAttribute("aria-label")).toBeNull();
         expect(root?.getAttribute("aria-labelledby")).toBe(label?.getAttribute("id"));
         expect(label?.textContent).toBe("Pagelet — Detail View");
         expect(container.textContent).toContain("No findings yet");
         expect(container.textContent).toContain("Detail results are temporary");
-    });
-
-    it("renders only leaf content without custom tab chrome", () => {
-        const container = new FakeElement("div");
-        container.isConnected = true;
-        const tab = new TabView("en");
-
-        tab.mount(container as unknown as HTMLElement);
-        tab.open("Pagelet — Detail View", []);
-
-        expect(container.querySelector(".pa-pagelet-tab")).not.toBeNull();
         expect(container.querySelector(".pa-pagelet-tab-header")).toBeNull();
         expect(container.querySelector(".pa-pagelet-tab-pill")).toBeNull();
         expect(container.querySelector(".pa-pagelet-tab-close")).toBeNull();

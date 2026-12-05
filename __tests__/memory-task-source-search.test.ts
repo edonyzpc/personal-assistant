@@ -7,6 +7,8 @@ import type { MemorySearchResult } from '../src/ai-services/chat-types';
 
 jest.mock('obsidian');
 
+const HOST_ONLY_MARKER = 'host-only-task-source-guard';
+
 function setup() {
     let current = true;
     let memoryAllowed = true;
@@ -16,7 +18,8 @@ function setup() {
     const chunks = createHeadingAwareMarkdownChunks({ path, markdown, contentHash: hash, created: 10, lastModified: 10 });
     const raw = chunks.map(chunk => ({ score: 0.9, doc: { pageContent: chunk.content,
         metadata: { ...chunk.metadata, path, chunkIndex: chunk.chunkIndex, contentHash: hash } } }));
-    const guard: TaskSourceReadGuard = { isCurrent: () => current, isMemoryAllowed: () => memoryAllowed,
+    const guard: TaskSourceReadGuard & { marker: string } = { marker: HOST_ONLY_MARKER,
+        isCurrent: () => current, isMemoryAllowed: () => memoryAllowed,
         isPathAllowed: candidate => candidate === path,
         getNoteSearchScope: () => ({ allowedPaths: [path], excludedPaths: [] }) };
     const readLatest = jest.fn(async (requested: string) => ({ path: requested, markdown, mtime: 10, size: markdown.length }));
@@ -52,7 +55,7 @@ describe('B-135 scoped Memory search and later projection', () => {
         expect(h.readLatest.mock.calls.every(([path]) => path === 'a.md')).toBe(true);
         const projected = await h.tool.revalidateForProvider(result, undefined, null, undefined, h.guard);
         expect(projected.documents).toHaveLength(1);
-        expect(JSON.stringify(projected)).not.toContain('getNoteSearchScope');
+        expect(JSON.stringify(projected)).not.toContain(HOST_ONLY_MARKER);
     });
 
     it('rejects a guard without a query scope before readiness, retrieval or provider work', async () => {
@@ -132,12 +135,14 @@ describe('B-135 scoped Memory search and later projection', () => {
             { ok: true, tool: 'search_memory', inputSummary: 'launch', content: result, sources: result.sources }, 'turn', null, h.guard);
         const message = { role: 'toolResult' as const, id: 'result', toolCallId: 'search', toolName: 'search_memory',
             content: { promptText: 'evidence', includeInNextPrompt: true }, isError: false, timestamp: 1 };
-        await registry.prepareTranscript([message]);
+        const current = await registry.prepareTranscript([message]);
         expect(revalidate).toHaveBeenCalledTimes(1);
+        expect(JSON.stringify(current)).toContain('Launch on Monday');
+        expect(JSON.stringify(current)).not.toContain(HOST_ONLY_MARKER);
         h.revoke();
         const transcript = await registry.prepareTranscript([message]);
         expect(revalidate).toHaveBeenCalledTimes(1);
         expect(JSON.stringify(transcript)).not.toContain('Launch on Monday');
-        expect(JSON.stringify(transcript)).not.toContain('getNoteSearchScope');
+        expect(JSON.stringify(transcript)).not.toContain(HOST_ONLY_MARKER);
     });
 });

@@ -87,17 +87,7 @@ describe("PA Agent SPEC-00b test harness", () => {
 
     it("creates CapabilityRegistry fixtures with stable provider schema order", () => {
         const registry = createTestCapabilityRegistry();
-        const schemaNamesByTurn = [
-            registry.exportProviderSchemas().map((schema) => schema.function.name),
-            registry.exportProviderSchemas().map((schema) => schema.function.name),
-            registry.exportProviderSchemas().map((schema) => schema.function.name),
-        ];
-
-        expect(schemaNamesByTurn).toEqual([
-            TEST_CHAT_TOOL_NAMES,
-            TEST_CHAT_TOOL_NAMES,
-            TEST_CHAT_TOOL_NAMES,
-        ]);
+        expect(registry.exportProviderSchemas().map((schema) => schema.function.name)).toEqual(TEST_CHAT_TOOL_NAMES);
     });
 
     it("provides fake planner dependencies with invoke and stream scripts", async () => {

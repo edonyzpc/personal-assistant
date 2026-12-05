@@ -3,10 +3,10 @@ import { collectChatMemorySemanticSources, projectChatMemorySemanticText } from 
 import { chatMemorySemanticSourceFingerprint, createChatMemorySemanticReceipt, parseChatMemorySemanticReceipt, verifyChatMemorySemanticReceipt,
     type ChatMemorySemanticCandidate } from '../src/pa/chat-memory-semantic-receipt';
 
-function fixture() {
+function fixture(text = '我平时喜欢徒步。这次文案短一点。不要把后半句记成长期偏好。') {
     const [source] = collectChatMemorySemanticSources('conversation', [{
         conversationId: 'conversation', turnIndex: 0,
-        user: { role: 'user', content: '我平时喜欢徒步。这次文案短一点。不要把后半句记成长期偏好。',
+        user: { role: 'user', content: text,
             hostProvenance: { version: 1, messageId: 'user-1', kind: 'writing_request' } },
         assistant: { role: 'assistant', content: '我喜欢摄影。' },
     }]);
@@ -17,14 +17,19 @@ function fixture() {
 }
 
 describe('B-135 host-bound semantic candidate receipts', () => {
-    it('keeps suppression identity stable across wording and projection budgets for the same quote', () => {
-        const { candidate, projections } = fixture();
+    it('keeps suppression specific to the quoted fact across wording and projection budgets', () => {
+        const { candidate, projections } = fixture('我平时喜欢徒步。我习惯坐火车。这次文案短一点。');
         const first = createChatMemorySemanticReceipt(candidate, 'conversation', projections)!;
         const second = createChatMemorySemanticReceipt({ ...candidate, text: '喜欢徒步' }, 'conversation',
             [{ ...projections[0], presentedText: projections[0].source.text }])!;
         expect(first.candidateTextHash).not.toBe(second.candidateTextHash);
         expect(first.sources[0].projectionHash).not.toBe(second.sources[0].projectionHash);
         expect(chatMemorySemanticSourceFingerprint(first)).toBe(chatMemorySemanticSourceFingerprint(second));
+        const otherQuote = '我习惯坐火车。';
+        const otherFact = createChatMemorySemanticReceipt({
+            ...candidate, text: otherQuote, quotes: [{ messageId: 'user-1', quote: otherQuote }],
+        }, 'conversation', projections)!;
+        expect(chatMemorySemanticSourceFingerprint(otherFact)).not.toBe(chatMemorySemanticSourceFingerprint(first));
     });
     it('binds a selected fact in a mixed writing message without upgrading host provenance or granting authority', () => {
         const { candidate, projections } = fixture();

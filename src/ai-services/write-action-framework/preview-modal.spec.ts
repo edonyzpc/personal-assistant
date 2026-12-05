@@ -184,7 +184,7 @@ beforeEach(() => {
 });
 
 describe("WriteActionPreviewModal (PreviewSpec section rendering)", () => {
-    it("renders Target/Preview/Impact/Risk sections + header on open", () => {
+    it("renders the write preview sections and their Markdown body on open", () => {
         const outcomes: ConfirmationOutcome[] = [];
         const modal = new WriteActionPreviewModal({} as never, buildSpec(), (o) => outcomes.push(o));
         modal.onOpen();
@@ -210,12 +210,6 @@ describe("WriteActionPreviewModal (PreviewSpec section rendering)", () => {
         expect(renderedText).not.toContain("pagelet.write_review_output");
         expect(renderedText).not.toContain("usesAiProvider");
         expect(renderedText).toContain("Source notes are not modified.");
-    });
-
-    it("uses MarkdownRenderer.render when contentPreview.format=markdown", () => {
-        const outcomes: ConfirmationOutcome[] = [];
-        const modal = new WriteActionPreviewModal({} as never, buildSpec(), (o) => outcomes.push(o));
-        modal.onOpen();
         expect(markdownRenderCalls).toHaveLength(1);
         expect(markdownRenderCalls[0].markdown).toContain("# Heading");
         expect(markdownRenderCalls[0].sourcePath).toBe(".pagelet/2026-06-02-meeting.md");

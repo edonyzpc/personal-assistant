@@ -210,47 +210,63 @@ describe("chat model catalog", () => {
     });
 
     it("treats models.dev numeric fields as candidate differences only", () => {
-        const probe = runGeneratorProbe(`
-            const officialInput = {
+        const temporaryRoot = mkdtempSync(join(tmpdir(), "chat-model-catalog-test-"));
+        try {
+            const officialPath = join(temporaryRoot, "official.json");
+            const communityPath = join(temporaryRoot, "community.json");
+            const output = join(temporaryRoot, "catalog.json");
+            const officialUrl = "https://developers.openai.com/api/docs/models/official-model.md";
+            writeFileSync(officialPath, JSON.stringify({
                 version: 1,
                 records: [{
                     route: "openai",
                     modelId: "official-model",
-                    general: { contextWindowTokens: 100000 },
-                    sourceUrl: "https://developers.openai.com/api/docs/models/official-model.md",
+                    general: { contextWindowTokens: 100_000 },
+                    sourceUrl: officialUrl,
                     sourceSha256: "a".repeat(64),
                     observedDate: "2026-12-05",
                 }],
                 omittedCandidates: [],
-            };
-            const communityInput = {
+            }));
+            writeFileSync(communityPath, JSON.stringify({
                 "alibaba-cn": { models: {} },
                 alibaba: { models: {} },
                 openai: { models: {
+                    "official-model": {
+                        id: "official-model",
+                        modalities: { output: ["text"] },
+                        limit: { context: 12_345, input: 11_000 },
+                    },
                     "community-model": {
                         id: "community-model",
                         modalities: { output: ["text"] },
-                        limit: { context: 12345 },
+                        limit: { context: 32_000 },
                     },
                 } },
-            };
-            const candidates = parseCommunityCandidates(communityInput);
-            const generated = buildChatModelCatalog({
-                officialInput,
-                officialInputSha256: "0".repeat(64),
-                officialInputId: "fixture",
-            });
-            process.stdout.write(JSON.stringify({
-                candidates,
-                entries: generated.snapshot.entries,
-                sources: Object.keys(generated.snapshot.sources),
             }));
-        `);
 
-        expect(probe.candidates).toEqual(["openai\u0000community-model\u0000default"]);
-        expect(probe.entries).toHaveLength(1);
-        expect(probe.entries[0]).not.toHaveProperty("maxInputTokens");
-        expect(probe.sources).toHaveLength(1);
+            const summary = JSON.parse(execFileSync(process.execPath, [
+                "scripts/generate-chat-model-catalog.mjs", "--official", officialPath,
+                "--community-input", communityPath, "--output", output, "--json",
+            ], { cwd: ROOT, encoding: "utf8" }));
+            expect(summary.community).toEqual({
+                candidateCount: 2,
+                officialCovered: 1,
+                communityOnlyCandidates: ["openai\u0000community-model\u0000default"],
+                officialOnlyKeys: [],
+            });
+            const snapshot = JSON.parse(readFileSync(output, "utf8"));
+            const sourceId = `official:public:${"a".repeat(16)}`;
+            expect(snapshot.entries).toEqual([{
+                endpointId: "openai", modelId: "official-model", thinking: false,
+                contextWindowTokens: 100_000, provenance: { contextWindowTokens: sourceId },
+            }]);
+            expect(snapshot.sources).toEqual({
+                [sourceId]: expect.objectContaining({ kind: "official", url: officialUrl }),
+            });
+        } finally {
+            rmSync(temporaryRoot, { recursive: true, force: true });
+        }
     });
 
     it("imports the documented native payload and rejects missing pages", () => {
@@ -518,7 +534,7 @@ function runGeneratorProbe(script: string) {
     return JSON.parse(execFileSync(process.execPath, [
         "--input-type=module",
         "--eval",
-        `import { buildChatModelCatalog, parseCommunityCandidates, parseNativeFeed } from "./scripts/generate-chat-model-catalog.mjs";\n${script}`,
+        `import { buildChatModelCatalog, parseNativeFeed } from "./scripts/generate-chat-model-catalog.mjs";\n${script}`,
     ], {
         cwd: ROOT,
         encoding: "utf8",

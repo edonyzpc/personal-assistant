@@ -197,9 +197,11 @@ describe("classifyLegacyTypeAAdoption", () => {
                 conversationIds: ["conversation-primary", "conversation-secondary"],
             }),
         });
+        const originalInput = JSON.parse(JSON.stringify(reorderedInput)) as unknown;
 
         const first = classifyLegacyTypeAAdoption(firstInput);
         const second = classifyLegacyTypeAAdoption(reorderedInput);
+        expect(reorderedInput).toEqual(originalInput);
         expect(first.status).toBe("adopt");
         expect(second.status).toBe("adopt");
         if (first.status !== "adopt" || second.status !== "adopt") {
@@ -234,15 +236,6 @@ describe("classifyLegacyTypeAAdoption", () => {
         if (revisedText.status !== "adopt") throw new Error("Expected adoption");
         expect(revisedText.ids.claimId).toBe(first.ids.claimId);
         expect(revisedText.ids.revisionId).not.toBe(first.ids.revisionId);
-    });
-
-    it("is pure and does not mutate the legacy record", () => {
-        const input = makeInput();
-        const before = JSON.parse(JSON.stringify(input)) as unknown;
-
-        classifyLegacyTypeAAdoption(input);
-
-        expect(input).toEqual(before);
     });
 
     it("fails closed when the opaque vault key or stable record key is missing", () => {

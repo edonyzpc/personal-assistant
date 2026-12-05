@@ -402,11 +402,6 @@ describe("PAGELET_FIXED_CALL_LIMITS", () => {
         expect(Object.isFrozen(PAGELET_FIXED_CALL_LIMITS)).toBe(true);
     });
 
-    it("does NOT leak into PageletSettings (must stay read-only display)", () => {
-        const merged = mergePageletSettings({});
-        expect(merged).not.toHaveProperty("hourlyCallLimit");
-        expect(merged).not.toHaveProperty("dailyCallLimit");
-    });
 });
 
 // ---------------------------------------------------------------------------
@@ -499,10 +494,11 @@ describe("mergePageletSettings", () => {
         expect(merged.pageletProviderFirstUseNotified).toBe(true);
     });
 
-    it("defaults the provider first-use notification flag to false when missing", () => {
+    it("leaves provider notification pending and fixed call limits out of empty settings", () => {
         const merged = mergePageletSettings({});
-
         expect(merged.pageletProviderFirstUseNotified).toBe(false);
+        expect(merged).not.toHaveProperty("hourlyCallLimit");
+        expect(merged).not.toHaveProperty("dailyCallLimit");
     });
 
     it("falls back to false for a non-boolean provider first-use notification flag", () => {
@@ -747,18 +743,6 @@ describe("mergePageletSettings", () => {
         );
     });
 
-    it("fails closed when reviewsFolder is an absolute path (was: stripped silently)", () => {
-        // Pre-H-B3.2 the merger silently stripped the leading slash so
-        // `"/notes"` became `"notes"`. The capability's allowedRoots is
-        // derived from this value (pa-review-tool-provider.ts:285-296), so
-        // accepting an absolute path widened the framework's confinement
-        // gate to any vault folder named `notes`. Closing the gap means
-        // rejecting absolute paths outright and reverting to the default.
-        expect(mergePageletSettings({ reviewsFolder: "/notes" }).reviewsFolder).toBe(
-            PAGELET_DEFAULTS.reviewsFolder,
-        );
-    });
-
     it("silently coerces legacy bypass shapes the H1 migration Notice flags", () => {
         // Boot-time merge is silent (the migration Notice plumbing in
         // src/plugin.ts surfaces user-visible feedback separately). Confirm
@@ -771,7 +755,7 @@ describe("mergePageletSettings", () => {
             ".obsidian./plugins",
             ".obsidian\\plugins",
             "C:\\Users\\me\\notes",
-            "/etc/passwd",
+            "/notes", // Previously stripped to an allowed vault folder.
             "notes/../../escape",
             "​.obsidian",
             "notesdel",
@@ -1177,6 +1161,19 @@ describe("Pagelet settings renderers", () => {
         expect(names.some((name) => /temperature|token|cap$|cooldown|preparation/i.test(name ?? ""))).toBe(false);
         expect(new Set(names).size).toBe(names.length);
         expect(host.settings.pagelet).toMatchObject(internalBefore);
+        expect(names.slice(0, 5)).toEqual([
+            "Enable Pagelet", "Discover connections in the background", "Show Pet",
+            "Proactive hints", "Enable quiet hours",
+        ]);
+        expect(preferences.children[0].text).toBe("Pagelet");
+        expect(preferences.children.find((node) => node.cls === "pa-pagelet-beta-callout")?.text).toContain("Beta");
+        const details = findDescendant(preferences, (node) => node.tagName === "details");
+        expect(details?.children[0]).toMatchObject({ tagName: "summary", text: "Appearance and reminders" });
+        const displayBody = details?.children[1];
+        const cornerContainer = rows.find((row) => row.name === "Pet corner")?.parent;
+        expect((cornerContainer as (StubNode & { parentElement?: StubNode }) | undefined)?.parentElement)
+            .toBe(displayBody);
+        expect(rows.find((row) => row.name === "Output language")?.parent).toBe(displayBody);
 
         const preferencesCount = rows.length;
         renderPageletNotePrivacy({
@@ -1188,24 +1185,7 @@ describe("Pagelet settings renderers", () => {
         ]);
         expect(rows.find((row) => row.name === "Reviews folder")?.parent).toBe(saveLocation);
         expect(rows.filter((row) => row.name?.startsWith("Excluded")).every((row) => row.parent === sourceExclusions)).toBe(true);
-    });
-
-    it("keeps native preference details and the folder error surface in the split renderers", () => {
-        const parent = makeStubNode("div");
-        const sourceExclusions = makeStubNode("div");
-        const { factory } = makeStubFactory();
-        const { host } = makeHost();
-        renderPageletPreferences(parent as unknown as HTMLElement, host, factory, "en");
-        renderPageletNotePrivacy({
-            saveLocation: parent as unknown as HTMLElement,
-            sourceExclusions: sourceExclusions as unknown as HTMLElement,
-        }, host, factory, "en");
-
-        expect(parent.children[0].text).toBe("Pagelet");
-        expect(parent.children.find((node) => node.cls === "pa-pagelet-beta-callout")?.text).toContain("Beta");
-        const details = findDescendant(parent, (node) => node.tagName === "details");
-        expect(details?.children[0]).toMatchObject({ tagName: "summary", text: "Appearance and reminders" });
-        expect(parent.children.find((node) => node.cls === "pa-pagelet-settings-error")).toBeDefined();
+        expect(saveLocation.children.find((node) => node.cls === "pa-pagelet-settings-error")).toBeDefined();
     });
 
     it("uses the Chinese dictionary and current saved values", () => {
@@ -1273,28 +1253,6 @@ describe("Pagelet settings renderers", () => {
         expect(host.settings.pagelet.enabled).toBe(false);
         expect(host.settings.pagelet.outputLanguage).toBe("zh");
         expect(host.settings.pagelet.backgroundDiscoveryEnabled).toBe(true);
-    });
-
-    it("renders each Pagelet parent before its conditional children and groups display details", () => {
-        const parent = makeStubNode("div");
-        const { factory, rows } = makeStubFactory();
-        const { host } = makeHost();
-        renderPageletPreferences(parent as unknown as HTMLElement, host, factory, "en");
-
-        expect(rows.slice(0, 5).map((row) => row.name)).toEqual([
-            "Enable Pagelet",
-            "Discover connections in the background",
-            "Show Pet",
-            "Proactive hints",
-            "Enable quiet hours",
-        ]);
-        const details = findDescendant(parent, (node) => node.tagName === "details"
-            && node.children[0]?.text === "Appearance and reminders");
-        const displayBody = details?.children[1];
-        const cornerContainer = rows.find((row) => row.name === "Pet corner")?.parent as StubNode | undefined;
-        expect((cornerContainer as (StubNode & { parentElement?: StubNode }) | undefined)?.parentElement)
-            .toBe(displayBody);
-        expect(rows.find((row) => row.name === "Output language")?.parent).toBe(displayBody);
     });
 
     it("keeps a failed folder edit visible and offers a surface-local save retry", async () => {

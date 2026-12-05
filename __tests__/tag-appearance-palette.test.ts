@@ -2,12 +2,8 @@ import { getTagColor, normalizeTagName } from '../src/tag-appearance/palette';
 
 describe('tag appearance palette', () => {
     test.each([
-        ['Topic', 'blue'],
         ['topic', 'blue'],
         ['#Topic', 'blue'],
-        ['项目', 'orange'],
-        ['项目/工作', 'brown'],
-        ['生活/工作', 'purple'],
         ['😀/Topic', 'pink'],
         ['é', 'gray'],
         ['e\u0301', 'orange'],

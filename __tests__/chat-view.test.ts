@@ -7935,11 +7935,12 @@ describe('LLMView turn lifecycle', () => {
         await view.onClose();
     });
 
-    it('keeps the cancelled message but ignores stale chunks after cancel', async () => {
+    it('ignores stale callbacks after Stop and sends the next draft with clean history', async () => {
         const { view, containerEl } = createView();
         await view.onOpen();
 
-        getTextArea(containerEl).value = 'write a long answer';
+        const textArea = getTextArea(containerEl);
+        textArea.value = 'write a long answer';
         const askButton = getButtonByText(containerEl, 'Ask');
         const cancelButton = getButtonByClass(containerEl, 'cancel-button');
         void askButton.click();
@@ -7965,26 +7966,7 @@ describe('LLMView turn lifecycle', () => {
         expect(allText(containerEl)).toContain('Generation cancelled');
         expect(allText(containerEl)).not.toContain('late chunk');
         expect(allText(containerEl)).not.toContain('Deciding what context to use');
-    });
 
-    it('recovers through the normal send path after a cancelled turn settles', async () => {
-        const { view, containerEl } = createView();
-        await view.onOpen();
-
-        const textArea = getTextArea(containerEl);
-        textArea.value = 'cancel smoke prompt';
-        const askButton = getButtonByText(containerEl, 'Ask');
-        void askButton.click();
-        await flushPromises();
-
-        expect(streamCalls).toHaveLength(1);
-        getButtonByClass(containerEl, 'cancel-button').click();
-        streamCalls[0].reject(new DOMException('Aborted', 'AbortError'));
-        await flushPromises();
-        await flushPromises();
-
-        expect(view.chatHistory).toEqual([]);
-        expect(allText(containerEl)).toContain('Generation cancelled');
         textArea.value = 'after cancel recovery prompt';
         expect(askButton.disabled).toBe(false);
         void askButton.click();
@@ -12303,28 +12285,6 @@ describe('LLMView turn lifecycle', () => {
         expect(boundary.abandonConversationDeletion).toHaveBeenCalledTimes(1);
     });
 
-    it('scopes chat confirmation modal styles to the chat confirmation shell', () => {
-        const { app } = createView();
-        const modal = new ChatConfirmationModal(
-            { app: app as never },
-            {
-                title: 'Clear current chat?',
-                message: 'This clears the current chat and draft.',
-                confirmText: 'Clear current chat',
-                danger: true,
-            },
-            jest.fn(),
-        );
-        const modalLike = modal as unknown as { modalEl: MockElement; contentEl: MockElement; onOpen: () => void };
-
-        modalLike.modalEl = new MockElement('div');
-        modalLike.contentEl = new MockElement('div');
-        modalLike.onOpen();
-
-        expect(modalLike.modalEl.classList.contains('pa-chat-confirmation-modal-shell')).toBe(true);
-        expect(modalLike.contentEl.classList.contains('pa-chat-confirmation-modal')).toBe(true);
-    });
-
     it.each(['confirm', 'cancel', 'close'] as const)('resolves the actual confirmation modal once on %s', (choice) => {
         const buttons = new Map<string, () => void>();
         const addButton = jest.spyOn(Setting.prototype, 'addButton').mockImplementation(function (this: Setting, callback) {
@@ -12341,7 +12301,9 @@ describe('LLMView turn lifecycle', () => {
         const { app } = createView();
         const resolved = jest.fn();
         const modal = new ChatConfirmationModal({ app: app as never }, {
-            title: 'Confirm action', message: 'Confirmation test', confirmText: 'Confirm', cancelText: 'Cancel',
+            title: 'Confirm action', message: 'Confirmation test', confirmText: 'Confirm',
+            ...(choice === 'cancel' ? {} : { cancelText: 'Keep current chat' }),
+            danger: choice === 'confirm',
         }, resolved);
         const modalLike = modal as unknown as { modalEl: MockElement; contentEl: MockElement; onOpen: () => void };
         modalLike.modalEl = new MockElement('div');
@@ -12349,6 +12311,9 @@ describe('LLMView turn lifecycle', () => {
         const close = jest.spyOn(modal, 'close').mockImplementation(() => modal.onClose());
         try {
             modalLike.onOpen();
+            expect(modalLike.modalEl.classList.contains('pa-chat-confirmation-modal-shell')).toBe(true);
+            expect(modalLike.contentEl.classList.contains('pa-chat-confirmation-modal')).toBe(true);
+            expect(buttons.has(choice === 'cancel' ? 'Cancel' : 'Keep current chat')).toBe(true);
             if (choice === 'close') modal.onClose();
             else buttons.get(choice === 'confirm' ? 'Confirm' : 'Cancel')!();
             modal.onClose();
@@ -12818,6 +12783,8 @@ describe('LLMView turn lifecycle', () => {
         call.onChunk('partial **answer**');
         await flushPromises();
 
+        const pendingAnswer = renderJobs.find((job) => job.markdown === 'partial **answer**');
+        expect(pendingAnswer).toBeDefined();
         getButtonByClass(containerEl, 'cancel-button').click();
         call.reject(new DOMException('Aborted', 'AbortError'));
         await flushPromises();
@@ -12827,7 +12794,7 @@ describe('LLMView turn lifecycle', () => {
         expect(allText(containerEl)).not.toContain('partial **answer**');
         expect(getButtonsByClass(containerEl, 'add-to-editor-message-button')).toHaveLength(0);
 
-        renderJobs.find((job) => job.markdown === 'partial **answer**')?.resolve();
+        pendingAnswer!.resolve();
         await flushPromises();
         await flushPromises();
 
@@ -12864,6 +12831,8 @@ describe('LLMView turn lifecycle', () => {
         void getButtonByText(containerEl, 'Ask').click();
         await flushPromises();
         const call = streamCalls[0];
+        const pendingPrompt = renderJobs.find((job) => job.markdown === 'late prompt');
+        expect(pendingPrompt).toBeDefined();
         getButtonByClass(containerEl, 'cancel-button').click();
         call.reject(new DOMException('Aborted', 'AbortError'));
         await flushPromises();
@@ -12871,7 +12840,7 @@ describe('LLMView turn lifecycle', () => {
 
         expect(allText(containerEl)).toContain('Generation cancelled');
         expect(allText(containerEl)).not.toContain('late prompt');
-        renderJobs.find((job) => job.markdown === 'late prompt')?.resolve();
+        pendingPrompt!.resolve();
         await flushPromises();
 
         expect(view.chatHistory).toEqual([]);
@@ -13067,21 +13036,14 @@ describe('LLMView turn lifecycle', () => {
         expect(allText(containerEl)).toContain('询问你的笔记');
     });
 
-    it('disables empty state chips when no markdown note is available', async () => {
-        const { view, containerEl } = createView();
+    it('enables empty state chips when a markdown note becomes active', async () => {
+        const { view, containerEl, app, markdownLeaf, markdownFile, emitWorkspaceEvent } = createView();
         await view.onOpen();
 
         expect(getButtonByText(containerEl, 'Summarize current note').disabled).toBe(true);
         expect(getButtonByText(containerEl, 'Find related notes').disabled).toBe(true);
         expect(getButtonByText(containerEl, 'Draft from current note').disabled).toBe(true);
         expect(allText(containerEl)).toContain('Open a note to use this.');
-    });
-
-    it('refreshes empty state chips when a markdown note becomes active', async () => {
-        const { view, containerEl, app, markdownLeaf, markdownFile, emitWorkspaceEvent } = createView();
-        await view.onOpen();
-
-        expect(getButtonByText(containerEl, 'Summarize current note').disabled).toBe(true);
         app.workspace.getActiveFile.mockReturnValue(markdownFile);
         app.workspace.getActiveViewOfType.mockReturnValue(markdownLeaf.view);
         app.workspace.getMostRecentLeaf.mockReturnValue(markdownLeaf);
@@ -13798,8 +13760,9 @@ describe('LLMView turn lifecycle', () => {
     });
 
 
-    it('shows bundled guide typeahead candidates from the composer trigger', async () => {
-        const { view, containerEl } = createView();
+    it('shows bundled guide candidates from the composer trigger even with retired settings disabled', async () => {
+        const { view, containerEl, plugin } = createView();
+        Object.assign(plugin.settings, { skillContextEnabled: false, enabledSkillIds: [] });
         await view.onOpen();
         await flushPromises();
 
@@ -13810,11 +13773,12 @@ describe('LLMView turn lifecycle', () => {
         expect(getElementsByClass(typeahead, 'pa-chat-skill-typeahead-item')).toHaveLength(7);
         expect(allText(typeahead)).toContain('Vault Link Health');
         expect(allText(typeahead)).toContain('#pa-vault-link-health');
+        getTextArea(containerEl).value = '#obsidian-templater';
+        expect(allText(typeahead)).toContain('#obsidian-templater');
     });
 
     it('filters bundled guide candidates by the typed query and inserts the selected skill token', async () => {
-        const { view, containerEl, plugin } = createView();
-        Object.assign(plugin.settings, { enabledSkillIds: ['json-canvas'] });
+        const { view, containerEl } = createView();
         await view.onOpen();
         await flushPromises();
 
@@ -13827,21 +13791,6 @@ describe('LLMView turn lifecycle', () => {
 
         expect(textArea.value).toBe('Use #pa-vault-link-health ');
         expect(typeahead.hidden).toBe(true);
-    });
-
-    it('shows bundled guides despite retired global and per-guide disable settings', async () => {
-        const { view, containerEl, plugin } = createView();
-        Object.assign(plugin.settings, { skillContextEnabled: false, enabledSkillIds: [] });
-        await view.onOpen();
-        await flushPromises();
-
-        getTextArea(containerEl).value = '#';
-
-        const typeahead = getElementByClass(containerEl, 'pa-chat-skill-typeahead');
-        expect(typeahead.hidden).toBe(false);
-        expect(getElementsByClass(typeahead, 'pa-chat-skill-typeahead-item')).toHaveLength(7);
-        getTextArea(containerEl).value = '#obsidian-templater';
-        expect(allText(typeahead)).toContain('#obsidian-templater');
     });
 
     it('reserves bottom clearance when the Obsidian status bar overlaps the chat view', async () => {
@@ -14103,7 +14052,7 @@ describe('LLMView turn lifecycle', () => {
         expect(visualViewport.removeEventListener).toHaveBeenCalledWith('scroll', expect.any(Function));
     });
 
-    it('uses native mobile keyboard events when the visual viewport does not report keyboard overlap', async () => {
+    it('uses the current native keyboard height across show, hide and reopen without viewport overlap', async () => {
         jest.useFakeTimers();
         const { view, containerEl } = createView({ panelWidth: 430 });
         containerEl.boundingRect = { left: 0, top: 0, right: 430, bottom: 900, width: 430, height: 900 };
@@ -14150,6 +14099,14 @@ describe('LLMView turn lifecycle', () => {
         expect(containerEl.style.getPropertyValue('--pa-chat-keyboard-accessory-clearance')).toBe('0px');
         expect(containerEl.classList.contains('is-keyboard-open')).toBe(false);
         expect(containerEl.classList.contains('is-keyboard-native-fallback')).toBe(false);
+
+        windowListeners.get('keyboardWillShow')?.forEach((listener) => {
+            listener({ keyboardHeight: 250 } as Event & { keyboardHeight: number });
+        });
+        runAnimationFrames();
+        expect(containerEl.style.getPropertyValue('--pa-chat-keyboard-clearance')).toBe('250px');
+        expect(containerEl.style.getPropertyValue('--pa-chat-keyboard-offset')).toBe('-250px');
+        expect(containerEl.style.getPropertyValue('--pa-chat-keyboard-accessory-clearance')).toBe('0px');
 
         await view.onClose();
 
@@ -14319,53 +14276,6 @@ describe('LLMView turn lifecycle', () => {
         await view.onClose();
 
         delete (globalThis.window as typeof globalThis.window & { Capacitor?: unknown }).Capacitor;
-    });
-
-    it('resets nativeKeyboardHeight on hide so the next show event installs a fresh value', async () => {
-        const { view, containerEl } = createView({ panelWidth: 430 });
-        containerEl.boundingRect = { left: 0, top: 0, right: 430, bottom: 900, width: 430, height: 900 };
-        const windowListeners = new Map<string, Array<EventListener>>();
-        const windowWithKeyboardEvents = globalThis.window as Omit<typeof globalThis.window, 'addEventListener' | 'removeEventListener'> & {
-            innerHeight: number;
-            innerWidth: number;
-            addEventListener: jest.Mock<(type: string, listener: EventListener) => void>;
-            removeEventListener: jest.Mock;
-        };
-        windowWithKeyboardEvents.innerHeight = 900;
-        windowWithKeyboardEvents.innerWidth = 430;
-        windowWithKeyboardEvents.addEventListener = jest.fn((type: string, listener: EventListener) => {
-            const listeners = windowListeners.get(type) ?? [];
-            listeners.push(listener);
-            windowListeners.set(type, listeners);
-        });
-        windowWithKeyboardEvents.removeEventListener = jest.fn();
-
-        await view.onOpen();
-
-        // Show 1: tall keyboard
-        windowListeners.get('keyboardWillShow')?.forEach((listener) => {
-            listener({ keyboardHeight: 400 } as Event & { keyboardHeight: number });
-        });
-        runAnimationFrames();
-        expect(containerEl.style.getPropertyValue('--pa-chat-keyboard-clearance')).toBe('400px');
-        expect(containerEl.style.getPropertyValue('--pa-chat-keyboard-accessory-clearance')).toBe('0px');
-
-        // Hide
-        windowListeners.get('keyboardWillHide')?.forEach((listener) => listener({} as Event));
-        runAnimationFrames();
-        expect(containerEl.style.getPropertyValue('--pa-chat-keyboard-clearance')).toBe('env(keyboard-inset-height, 0px)');
-        expect(containerEl.style.getPropertyValue('--pa-chat-keyboard-accessory-clearance')).toBe('0px');
-
-        // Show 2: short keyboard — must reflect new value, not the previous 400
-        windowListeners.get('keyboardWillShow')?.forEach((listener) => {
-            listener({ keyboardHeight: 250 } as Event & { keyboardHeight: number });
-        });
-        runAnimationFrames();
-        expect(containerEl.style.getPropertyValue('--pa-chat-keyboard-clearance')).toBe('250px');
-        expect(containerEl.style.getPropertyValue('--pa-chat-keyboard-offset')).toBe('-250px');
-        expect(containerEl.style.getPropertyValue('--pa-chat-keyboard-accessory-clearance')).toBe('0px');
-
-        await view.onClose();
     });
 
     it('leaves direct textarea focus native while priming touch input elsewhere', async () => {
@@ -14822,9 +14732,9 @@ describe('LLMView turn lifecycle', () => {
         expect(app.workspace.openLinkText).not.toHaveBeenCalled();
     });
 
-    it('opens Memory reference note links in a new tab even when a Markdown leaf is available', async () => {
+    it('keeps the original Memory Markdown for editor insertion and opens its reference in a new tab', async () => {
         mockRenderedMemoryCallout();
-        const { view, containerEl, app } = createView({ withMarkdownLeaf: true });
+        const { view, containerEl, app, editor } = createView({ withMarkdownLeaf: true });
         await view.onOpen();
 
         const answer = [
@@ -14860,6 +14770,10 @@ describe('LLMView turn lifecycle', () => {
         expect(event.stopPropagation).toHaveBeenCalledTimes(1);
         expect(app.workspace.setActiveLeaf).not.toHaveBeenCalled();
         expect(app.workspace.openLinkText).toHaveBeenCalledWith('memory/trusted.md', '0.unsorted/Dog.md', 'tab');
+
+        getButtonByClass(containerEl, 'add-to-editor-message-button').click();
+        await flushPromises();
+        expect(editor.replaceRange).toHaveBeenCalledWith(answer, { line: 0, ch: 0 });
     });
 
     it('opens Memory reference note links in a new tab when no Markdown leaf is available', async () => {
@@ -14950,37 +14864,6 @@ describe('LLMView turn lifecycle', () => {
 
         expect(getElementsByClass(containerEl, 'pa-chat-source-bar')).toHaveLength(0);
         expect(allText(containerEl)).toContain('Memory references');
-    });
-
-    it('keeps Add to Editor content as the original Markdown with Memory references', async () => {
-        mockRenderedMemoryCallout();
-        const { view, containerEl, editor } = createView({ withMarkdownLeaf: true });
-        await view.onOpen();
-
-        const answer = [
-            'answer from memory',
-            '',
-            '---',
-            '> [!personal-assistant-ai]- Memory references',
-            '>',
-            '> 1. [[memory/trusted.md]]',
-        ].join('\n');
-        getTextArea(containerEl).value = 'memory prompt';
-        void getButtonByText(containerEl, 'Ask').click();
-        await flushPromises();
-        streamCalls[0].options.onTurnMetadata?.({
-            hasMemoryContent: true,
-            allowedMemorySourcePaths: ['memory/trusted.md'],
-        });
-        streamCalls[0].onChunk(answer);
-        streamCalls[0].resolve();
-        await flushPromises();
-        await flushPromises();
-
-        getButtonByClass(containerEl, 'add-to-editor-message-button').click();
-        await flushPromises();
-
-        expect(editor.replaceRange).toHaveBeenCalledWith(answer, { line: 0, ch: 0 });
     });
 
     it('exposes composer More menu actions and technical Memory status', async () => {
@@ -15261,34 +15144,7 @@ describe('LLMView turn lifecycle', () => {
         expect(messageMenu.classList.contains('pa-chat-message-menu-below')).toBe(true);
     });
 
-    it('copies finalized messages from the inline message toolbar', async () => {
-        const { view, containerEl } = createView();
-        const writeText = globalThis.navigator.clipboard.writeText as jest.MockedFunction<(text: string) => Promise<void>>;
-        await view.onOpen();
-
-        getTextArea(containerEl).value = 'copy prompt';
-        void getButtonByText(containerEl, 'Ask').click();
-        await flushPromises();
-        streamCalls[0].onChunk('answer **markdown**');
-        streamCalls[0].resolve();
-        await flushPromises();
-        await flushPromises();
-
-        const userMessage = getElementsByClass(containerEl, 'llm-message')
-            .find((el) => el.classList.contains('user'));
-        const assistantMessage = getElementsByClass(containerEl, 'llm-message')
-            .find((el) => el.classList.contains('assistant'));
-        if (!userMessage || !assistantMessage) throw new Error('messages not found');
-
-        getButtonByClass(userMessage, 'copy-message-button').click();
-        getButtonByClass(assistantMessage, 'copy-message-button').click();
-        await flushPromises();
-
-        expect(writeText).toHaveBeenNthCalledWith(1, 'copy prompt');
-        expect(writeText).toHaveBeenNthCalledWith(2, 'answer **markdown**');
-    });
-
-    it('disables live assistant copy until content is available', async () => {
+    it('copies live and finalized messages from the inline toolbar', async () => {
         const { view, containerEl } = createView();
         const writeText = globalThis.navigator.clipboard.writeText as jest.MockedFunction<(text: string) => Promise<void>>;
         await view.onOpen();
@@ -15303,49 +15159,35 @@ describe('LLMView turn lifecycle', () => {
         copyButton.click();
         expect(writeText).not.toHaveBeenCalled();
 
-        streamCalls[0].onChunk('partial answer');
+        streamCalls[0].onChunk('partial **answer**');
         await flushPromises();
         await flushPromises();
 
         expect(copyButton.disabled).toBe(false);
         copyButton.click();
         await flushPromises();
-        expect(writeText).toHaveBeenCalledWith('partial answer');
-    });
+        expect(writeText).toHaveBeenNthCalledWith(1, 'partial **answer**');
 
-    it('deletes successful turns through the message overflow menu', async () => {
-        const { view, containerEl } = createView();
-        await view.onOpen();
-
-        getTextArea(containerEl).value = 'first prompt';
-        void getButtonByText(containerEl, 'Ask').click();
-        await flushPromises();
-        streamCalls[0].onChunk('first answer');
+        streamCalls[0].onChunk('final **answer**');
         streamCalls[0].resolve();
         await flushPromises();
         await flushPromises();
 
-        expect(getButtonsByClass(containerEl, 'delete-message-button')).toHaveLength(2);
-        const assistantMessage = getElementsByClass(containerEl, 'llm-message')
+        const userMessage = getElementsByClass(containerEl, 'llm-message')
+            .find((el) => el.classList.contains('user'));
+        const finalizedAssistant = getElementsByClass(containerEl, 'llm-message')
             .find((el) => el.classList.contains('assistant'));
-        if (!assistantMessage) throw new Error('assistant message not found');
-        const messageMenuButton = getButtonByClass(assistantMessage, 'message-more-button');
-        const messageMenu = getElementByClass(assistantMessage, 'pa-chat-message-menu');
+        if (!userMessage || !finalizedAssistant) throw new Error('messages not found');
 
-        messageMenuButton.click();
-        expect(messageMenu.hidden).toBe(false);
-        expect(messageMenuButton.getAttribute('aria-expanded')).toBe('true');
-        getButtonByClass(messageMenu, 'delete-message-button').click();
-        await flushPromises();
+        getButtonByClass(userMessage, 'copy-message-button').click();
+        getButtonByClass(finalizedAssistant, 'copy-message-button').click();
         await flushPromises();
 
-        expect(view.chatHistory).toEqual([]);
-        expect(allText(containerEl)).not.toContain('first prompt');
-        expect(allText(containerEl)).not.toContain('first answer');
-        expect(mockResetChatContext).toHaveBeenCalledTimes(1);
+        expect(writeText).toHaveBeenNthCalledWith(2, 'stream prompt');
+        expect(writeText).toHaveBeenNthCalledWith(3, 'final **answer**');
     });
 
-    it('renders completed message actions as a bottom inline toolbar', async () => {
+    it('renders the completed message toolbar and deletes its turn through the overflow menu', async () => {
         const { view, containerEl } = createView();
         await view.onOpen();
 
@@ -15385,6 +15227,19 @@ describe('LLMView turn lifecycle', () => {
         expect(getButtonsByClass(messageMenu, 'delete-message-button')).toHaveLength(1);
         expect(getButtonsByClass(messageMenu, 'copy-message-button')).toHaveLength(0);
         expect(getButtonsByClass(messageMenu, 'add-to-editor-message-button')).toHaveLength(0);
+        expect(getButtonsByClass(containerEl, 'delete-message-button')).toHaveLength(2);
+
+        menuButton.click();
+        expect(messageMenu.hidden).toBe(false);
+        expect(menuButton.getAttribute('aria-expanded')).toBe('true');
+        getButtonByClass(messageMenu, 'delete-message-button').click();
+        await flushPromises();
+        await flushPromises();
+
+        expect(view.chatHistory).toEqual([]);
+        expect(allText(containerEl)).not.toContain('hello');
+        expect(allText(containerEl)).not.toContain('answer');
+        expect(mockResetChatContext).toHaveBeenCalledTimes(1);
     });
 
     it('routes mobile message menu actions through the existing copy, editor, share and deletion callbacks', async () => {
@@ -15642,8 +15497,9 @@ describe('LLMView turn lifecycle', () => {
         expect(allText(memoryMenu).includes('Update Memory search')).toBe(!completed);
     });
 
-    it('refreshes the Memory chip when background memory status changes', async () => {
-        const { view, containerEl, plugin, emitMemoryStatusChanged } = createView();
+    it('refreshes the Memory chip while open and unsubscribes Memory and settings listeners on close', async () => {
+        const { view, containerEl, plugin, emitMemoryStatusChanged, getMemoryStatusListenerCount,
+            getSettingsChangeListenerCount } = createView();
         plugin.memoryStatus.getMaintenancePlan
             .mockResolvedValueOnce({
                 reason: 'changed-notes',
@@ -15662,6 +15518,8 @@ describe('LLMView turn lifecycle', () => {
             });
 
         await view.onOpen();
+        expect(getMemoryStatusListenerCount()).toBe(1);
+        expect(getSettingsChangeListenerCount()).toBe(1);
         await flushPromises();
 
         const memoryChip = getButtonByClass(containerEl, 'pa-chat-memory-chip');
@@ -15674,6 +15532,10 @@ describe('LLMView turn lifecycle', () => {
         expect(memoryChip.classList.contains('personal-assistant-ai-statusbar-needs-update')).toBe(false);
         expect(memoryChip.classList.contains('personal-assistant-ai-statusbar-ready')).toBe(true);
         expect(memoryChip.getAttribute('aria-label')).toBe('Memory ready');
+
+        await view.onClose();
+        expect(getMemoryStatusListenerCount()).toBe(0);
+        expect(getSettingsChangeListenerCount()).toBe(0);
     });
 
     it('gives active preparation precedence over a delayed resolved Memory plan', async () => {
@@ -15787,18 +15649,6 @@ describe('LLMView turn lifecycle', () => {
         getButtonByText(memoryMenu, 'View progress').click();
         expect(plugin.memoryStatus.showTechnicalStatus).toHaveBeenCalledTimes(1);
         expect(plugin.memoryStatus.showPreparationProgress).not.toHaveBeenCalled();
-    });
-
-    it('unsubscribes Memory and settings refresh listeners on close', async () => {
-        const { view, getMemoryStatusListenerCount, getSettingsChangeListenerCount } = createView();
-
-        await view.onOpen();
-        expect(getMemoryStatusListenerCount()).toBe(1);
-        expect(getSettingsChangeListenerCount()).toBe(1);
-
-        await view.onClose();
-        expect(getMemoryStatusListenerCount()).toBe(0);
-        expect(getSettingsChangeListenerCount()).toBe(0);
     });
 
     it('keeps Memory diagnostics and settings behind menu entries', async () => {
@@ -16736,7 +16586,7 @@ describe('mobile tab bar auto-hide', () => {
         );
     });
 
-    it('toggles aria-label and aria-expanded on handle click', async () => {
+    it('toggles the accessible tab bar and auto-dismisses it after five seconds', async () => {
         jest.useFakeTimers();
         const { view, containerEl, tabOptions } = createMobileView();
         await view.onOpen();
@@ -16754,6 +16604,16 @@ describe('mobile tab bar auto-hide', () => {
         expect(handle.getAttribute('aria-expanded')).toBe('false');
         expect(handle.getAttribute('aria-label')).toBe('Show tab bar');
         expect(tabOptions.classList.contains('pa-tab-bar-visible')).toBe(false);
+
+        handle.click();
+        expect(tabOptions.classList.contains('pa-tab-bar-visible')).toBe(true);
+
+        jest.advanceTimersByTime(4999);
+        expect(tabOptions.classList.contains('pa-tab-bar-visible')).toBe(true);
+
+        jest.advanceTimersByTime(1);
+        expect(tabOptions.classList.contains('pa-tab-bar-visible')).toBe(false);
+        expect(handle.getAttribute('aria-expanded')).toBe('false');
     });
 
     it('does not create duplicate handles on re-entry without onClose', async () => {
@@ -16768,20 +16628,4 @@ describe('mobile tab bar auto-hide', () => {
         expect(clickListeners).toBe(1);
     });
 
-    it('auto-dismisses the tab bar after 5 seconds', async () => {
-        jest.useFakeTimers();
-        const { view, containerEl, tabOptions } = createMobileView();
-        await view.onOpen();
-
-        const handle = walk(containerEl, (el) => el.classList.contains('pa-tab-bar-handle'))!;
-        handle.click();
-        expect(tabOptions.classList.contains('pa-tab-bar-visible')).toBe(true);
-
-        jest.advanceTimersByTime(4999);
-        expect(tabOptions.classList.contains('pa-tab-bar-visible')).toBe(true);
-
-        jest.advanceTimersByTime(1);
-        expect(tabOptions.classList.contains('pa-tab-bar-visible')).toBe(false);
-        expect(handle.getAttribute('aria-expanded')).toBe('false');
-    });
 });

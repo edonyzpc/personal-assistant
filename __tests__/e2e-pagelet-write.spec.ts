@@ -288,6 +288,7 @@ describe("E2E · Pagelet review write (Track C · C2)", () => {
         // freshly-written file, and (b) the framework's pre-execute
         // `markSelfWrite` call landed in our external registry snapshot.
         expect(runtime.isRecentSelfWrite(expectedPath)).toBe(true);
+        expect(runtime.isRecentSelfWrite("notes/unrelated.md")).toBe(false);
         expect(runtime.selfWriteSnapshot()).toContain(expectedPath);
 
         // ── The vault adapter holds the file with frontmatter + body ─────
@@ -424,16 +425,32 @@ describe("E2E · Pagelet review write (Track C · C2)", () => {
     });
 
     it("creates the reviews folder after confirmation when it is missing", async () => {
-        const { runtime, adapter } = buildRuntimeBundle([]);
+        const { runtime, adapter, renderer } = buildRuntimeBundle([]);
         const input = makeInput();
         const expectedPath = runtime.toolProvider.capability.getTargetPath(input);
-
-        const result = await runtime.actionExecutor.execute(
+        let openPreview!: () => void;
+        let confirm!: () => void;
+        const opened = new Promise<void>(resolve => { openPreview = resolve; });
+        const decision = new Promise<PreviewShowResult>(resolve => {
+            confirm = () => resolve({ outcome: "confirmed" });
+        });
+        const show = jest.spyOn(renderer, "show").mockImplementationOnce(() => {
+            openPreview();
+            return decision;
+        });
+        const execution = runtime.actionExecutor.execute(
             runtime.toolProvider.capability,
             input,
             makeContext(),
         );
 
+        await Promise.race([opened, execution]);
+        const writesBeforeConfirmation = adapter.calls.filter(call => call.method === "mkdir" || call.method === "write");
+        confirm();
+        const result = await execution;
+
+        expect(show).toHaveBeenCalledTimes(1);
+        expect(writesBeforeConfirmation).toEqual([]);
         expect(result.status).toBe("ok");
         expect(adapter.folders.has(".pagelet")).toBe(true);
         expect(adapter.files.has(expectedPath)).toBe(true);
@@ -544,36 +561,6 @@ describe("E2E · Pagelet review write (Track C · C2)", () => {
         const persisted = adapter.files.get(expectedPath)!;
         expect(persisted.endsWith("\n")).toBe(true);
         expect(Buffer.byteLength(persisted, "utf8")).toBe(capturedBytes[0]);
-
-        runtime.dispose();
-    });
-
-    it("does not write when the user cancels the preview confirmation", async () => {
-        const adapter = makeAdapter();
-        const observer = recordingObserver();
-        const cancellingRenderer: PreviewRenderer = {
-            show: jest.fn(async (): Promise<PreviewShowResult> => {
-                return { outcome: "cancelled" };
-            }) as unknown as PreviewRenderer["show"],
-        };
-        const runtime = createPaReviewRuntime({
-            app: { vault: { adapter } } as unknown as Parameters<typeof createPaReviewRuntime>[0]["app"],
-            getPageletSettings: () => ({ ...PAGELET_DEFAULTS }),
-            previewRenderer: cancellingRenderer,
-            fsProbe: adapter as unknown as FsProbe,
-            debugObserver: observer,
-        });
-
-        const input = makeInput();
-        const result = await runtime.actionExecutor.execute(
-            runtime.toolProvider.capability,
-            input,
-            makeContext(),
-        );
-
-        expect(result.status).not.toBe("ok");
-        const writeCalls = adapter.calls.filter((c) => c.method === "write");
-        expect(writeCalls).toHaveLength(0);
 
         runtime.dispose();
     });

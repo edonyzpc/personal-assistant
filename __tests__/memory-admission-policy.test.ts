@@ -4,12 +4,9 @@ import {
 } from "../src/pa/memory-admission-policy";
 
 describe("decideMemoryAdmission", () => {
-    it.each(["type_a", "memory_candidate"] as const)(
-        "uses the same complete safety rule for %s",
-        (origin) => {
-            expect(decideMemoryAdmission(createSilentInput({ origin }))).toBe("silent_durable");
-        },
-    );
+    it("admits a Type A record when every silent safety condition is met", () => {
+        expect(decideMemoryAdmission(createSilentInput({ origin: "type_a" }))).toBe("silent_durable");
+    });
 
     it.each([
         ["sourceBacking", "unbacked"],

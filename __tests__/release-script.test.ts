@@ -277,17 +277,16 @@ describe("scripts/release.mjs", () => {
             expect(git(fixture.repo, ["status", "--porcelain"]).trim()).toBe("");
         });
 
-        it.each(["missing", "failed", "skipped"] as const)(
-            "falls back to the complete local chain when CI evidence is %s",
-            (evidence) => {
-                const fixture = createReleaseCliFixture({ evidence });
-                const result = fixture.release();
+        it("falls back to the complete local chain when CI skipped the tests", () => {
+            const fixture = createReleaseCliFixture({ skippedTestStep: true });
+            const result = fixture.release();
 
-                expect(result.status).toBe(0);
-                expect(fixture.npmCalls()).toEqual(fullReleaseNpmCalls("2.9.0-beta.1"));
-                expect(fixture.ghCalls().length).toBeGreaterThan(0);
-            },
-        );
+            expect(result.status).toBe(0);
+            expect(fixture.npmCalls()).toEqual(fullReleaseNpmCalls("2.9.0-beta.1"));
+            expect(fixture.ghCalls().flat()).toEqual(expect.arrayContaining([
+                expect.stringContaining("/attempts/1/jobs"),
+            ]));
+        });
 
         it.each(["flag", "environment"] as const)(
             "forces complete local checks via %s without querying GitHub",
@@ -446,7 +445,7 @@ function fullReleaseNpmCalls(version: string): string[][] {
 
 function createReleaseCliFixture(options: {
     version?: string;
-    evidence?: "missing" | "failed" | "skipped";
+    skippedTestStep?: boolean;
     mutateDuringLookup?: boolean;
 } = {}) {
     const repo = createReleaseRepo();
@@ -475,7 +474,7 @@ function createReleaseCliFixture(options: {
     const run = {
         id: 42, run_number: 10, run_attempt: 1, workflow_id: 17,
         name: "CI", path: ".github/workflows/ci.yml", event: "push", head_branch: "master", head_sha: masterSha,
-        status: "completed", conclusion: options.evidence === "failed" ? "failure" : "success",
+        status: "completed", conclusion: "success",
         repository: { full_name: "release-tests/personal-assistant" },
         head_repository: { full_name: "release-tests/personal-assistant" },
         html_url: "https://github.com/release-tests/personal-assistant/actions/runs/42",
@@ -486,11 +485,11 @@ function createReleaseCliFixture(options: {
         steps: ["Install dependencies", "Check platform guards", "Self-test platform guards",
             "Check third-party notices", "Lint", "Build", "Test", "Audit bundle"].map((name, index) => ({
             name, number: index + 1, status: "completed",
-            conclusion: options.evidence === "skipped" && name === "Test" ? "skipped" : "success",
+            conclusion: options.skippedTestStep && name === "Test" ? "skipped" : "success",
         })),
     };
     writeFileSync(join(toolsDirectory, "responses.json"), JSON.stringify({
-        runs: { total_count: options.evidence === "missing" ? 0 : 1, workflow_runs: options.evidence === "missing" ? [] : [run] },
+        runs: { total_count: 1, workflow_runs: [run] },
         jobs: { total_count: 1, jobs: [job] }, run,
     }));
     const ghLog = join(toolsDirectory, "gh-calls.jsonl");

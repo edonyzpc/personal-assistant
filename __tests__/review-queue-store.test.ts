@@ -95,31 +95,7 @@ describe("ReviewQueueStore", () => {
         });
     });
 
-    it("allows a reserved item to move to failed when the durable action fails", async () => {
-        const { store } = makeStore();
-        await store.create({
-            type: "memory_candidate",
-            title: "Memory candidate",
-            claim: "Prefers concise planning notes.",
-            scope: { kind: "current_note", paths: ["notes/source.md"] },
-            sourceRefs: [sourceRef],
-            originSurface: "pagelet",
-            dataBoundarySnapshotId: "boundary-test",
-            admissionReason: "memory_confirmation_required",
-            metadata: { memoryType: "preference", sensitivity: "low" },
-        });
-
-        await expect(store.updateStatus("rq-test", "accepted")).resolves.toMatchObject({
-            ok: true,
-            value: expect.objectContaining({ status: "accepted" }),
-        });
-        await expect(store.updateStatus("rq-test", "failed")).resolves.toMatchObject({
-            ok: true,
-            value: expect.objectContaining({ status: "failed" }),
-        });
-    });
-
-    it("keeps direct accepted-to-suggested rollback out of the generic state machine", async () => {
+    it("keeps a reserved item accepted after an invalid rollback and lets the durable action fail", async () => {
         const { store } = makeStore();
         await store.create({
             type: "memory_candidate",
@@ -140,6 +116,11 @@ describe("ReviewQueueStore", () => {
         await expect(store.updateStatus("rq-test", "suggested")).resolves.toEqual({
             ok: false,
             reason: "invalid_transition_accepted_to_suggested",
+        });
+        expect(store.list({ statuses: ["accepted"] })).toEqual([expect.objectContaining({ id: "rq-test" })]);
+        await expect(store.updateStatus("rq-test", "failed")).resolves.toMatchObject({
+            ok: true,
+            value: expect.objectContaining({ status: "failed" }),
         });
     });
 
