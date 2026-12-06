@@ -1252,8 +1252,7 @@ export class LLMView extends ItemView {
         contextUsageButton.setAttribute('aria-haspopup', 'dialog');
         contextUsageButton.setAttribute('aria-controls', contextUsageMenuId);
         let closeComposerMenuForContextUsage: () => void = () => undefined;
-        // Assigned only after the shared idle-menu helper is declared later in this render pass.
-        // eslint-disable-next-line prefer-const
+        // eslint-disable-next-line prefer-const -- Assigned only after the shared idle-menu helper is declared later in this render pass.
         let contextUsageMenuAutoClose: {
             clear: () => void;
             close: () => void;
