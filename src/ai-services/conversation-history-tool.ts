@@ -81,9 +81,9 @@ export function createConversationHistorySearchTool(): ChatToolDefinition<
 > {
     return {
         name: CONVERSATION_HISTORY_SEARCH_TOOL_NAME,
-        description: "Search retained same-vault Chat conversations on demand. Results include short snippets, roles, exact message identities, and nearby messages.",
+        description: "Search same-vault retained Chats for earlier discussion that can fill important missing context. Results include short snippets, roles, exact message identities, and nearby messages.",
         plannerGuidance: [
-            "Use when earlier work can explain a current decision, continuation, or a recurring project observation. You may check a concrete shared project clue without waiting for the user to ask you to remember.",
+            "You may look up a concrete clue from earlier chats without an explicit request to recall them when the missing context matters to the answer.",
             "Use a topic, date range or conversation clue to search. Use recent mode when the user only asks to continue.",
             "If matches are ambiguous, inspect the returned neighbors and ask only when the work cannot be uniquely identified.",
             "No result is not permission to infer private history. State what could not be confirmed.",

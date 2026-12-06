@@ -1,6 +1,6 @@
 # PA Agent Current Architecture
 
-Updated: 2026-12-03
+Updated: 2026-12-06
 
 Status: Current runtime contract. The pre-v2 migration plan is archived at [pa-agent-architecture-plan-pre-v2-closeout.md](../archive/pa-agent-architecture-plan-pre-v2-closeout.md).
 
@@ -346,6 +346,35 @@ the host binds current images, conversation/message identity and the explicit im
 budget. Its accepted result starts a durable image task, not a completed image or
 an arbitrary vault write. Shared connection, version, recovery and export contracts
 are defined in [Chat Image Generation Architecture](./chat-image-generation-architecture.md).
+
+### How Chat chooses sources
+
+When a request points to a likely source, the Agent checks what that source
+establishes before searching elsewhere. A title can be resolved with
+`search_vault_metadata` and the passage checked with `read_note`. For a
+decision made in an earlier discussion, `search_conversations` can recover the
+agreement from retained Chat messages. Missing details, ambiguous evidence or
+a request to compare sources can justify a broader search.
+
+For cross-note questions, `search_memory` can find sourced passages about the
+same mechanism even when the notes use different words. If the user asks where
+the pattern breaks down and the passages only show similarities, the Agent
+looks for a counterexample. A sourced passage may suffice for the answer.
+`read_note` can supply exact wording or surrounding context when needed.
+
+In the 2026-12-06 test vault, each model answered the named-note and
+earlier-agreement questions once in separate ordinary Chats.
+`gpt-6.1-terra` located and read the named note, and loaded and used history
+search for the agreement. `deepseek-v4.1-flash` answered both correctly and
+also searched note text in both cases. Only the earlier Chat supplied the
+agreed quantity and identifying detail.
+
+In a separate cross-note question about a station sign, `gpt-6.1-terra` used
+two `search_memory` calls. The returned passages supported both analogies
+(comparing two bakes and replaying two voice takes) and the counterexample
+(testing a delivery route could not supply the key needed to use it). The
+answer cited all four notes directly. Source ordering remains an Agent decision
+within the Host's permitted scope.
 
 ### Memory retrieval and projection
 

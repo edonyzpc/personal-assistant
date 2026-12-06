@@ -229,9 +229,11 @@ export function createSearchMemoryTool(
 ): ChatToolDefinition<SearchMemoryInput, MemorySearchResult> {
     return {
         name: "search_memory",
-        description: "Search Memory prepared from the user's notes.",
+        description: "Discover related notes by meaning in prepared Memory and return passages with their sources.",
         plannerGuidance: [
-            "Use for questions that need the user's prepared Memory or historical note context beyond currently supplied context.",
+            "Use when relevant notes are still unknown, even if the user names one example. Search for the relationship or mechanism that other experiences might share across different wording.",
+            "If the user asks where a pattern breaks down and the evidence only shows similarities, look for counterexamples.",
+            "For a question confined to one named note, locating and reading that note is usually sufficient without a parallel Memory search.",
             "Do not use for general knowledge, pure rewriting, or agent-control requests.",
             "Use a concise query that preserves the user's important terms.",
             "Omit temporal when the auxiliary query rewriter should decide. Use temporal none when the main Agent explicitly wants all history; use a closed recent value or valid date range only when the current request establishes it.",
@@ -878,9 +880,10 @@ export function createReadNoteTool(
     const identities = new ReadNoteFileIdentityRegistry(`read-note-instance-${++nextReadNoteToolInstance}`);
     return withTaskSourceReadBoundary({
         name: "read_note",
-        description: "Read saved Markdown note body text or raw frontmatter properties with bounded paging.",
+        description: "Read saved Markdown body text or raw frontmatter at an exact note path, with bounded paging.",
         plannerGuidance: [
-            "Use when an exact Markdown note path is known and the answer needs saved note content.",
+            "Use a known note path to check its contents. When only a title is known, use search_vault_metadata to locate the note.",
+            "Use a targeted read for exact wording, surrounding context, or missing details. When a sourced passage already supports the answer, you can cite it directly.",
             "Use the SDK readText method for raw files, version-bound reads, or script composition.",
             "Reuse the same source version and range when sufficient. Reread for a new fact, range, or refresh.",
             "Use properties for raw YAML evidence and body for Markdown content; a date in properties is not body evidence.",
