@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [3.1.2](https://github.com/edonyzpc/personal-assistant/compare/3.1.1...3.1.2) (2026-12-06)
+
+### Fix
+- chat: guide semantic note retrieval and source selection
+
 ## [3.1.1](https://github.com/edonyzpc/personal-assistant/compare/3.1.0...3.1.1) (2026-12-06)
 
 ### Fix
