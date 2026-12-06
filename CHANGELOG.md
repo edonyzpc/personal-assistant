@@ -2,6 +2,58 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [3.1.0](https://github.com/edonyzpc/personal-assistant/compare/3.0.7...3.1.0) (2026-12-06)
+
+### Features
+- memory: learn and recall scoped insights from chat
+- chat: manage model context windows and show request usage
+
+### Fix
+- share-card: bound parser depth for embedded paper textures
+- architecture: detect synchronous CommonJS cycles
+- docs: recognize closed trigger receipts in terminal archives
+
+### Improvements
+- context: remove the synchronous serialization import cycle
+- agent: centralize preflight-only result classification
+- chat: reuse the persisted turn memory projection
+- memory: share profile snapshot copying across consumers
+- statistics: define device record freshness once
+- ghost: share physical source line scanning
+- release: share generated packaging paths within local tooling
+- settings: derive connection purposes from a canonical tuple
+- tooling: share runtime lockfile traversal for notices
+- graph: share interruptible stable merge sorting
+- identity: reuse stable hashes for existing domain identifiers
+- pagelet: share routed review cards between detail sections
+- storage: centralize vault identity inputs and preserve legacy database names
+- agent: share capability argument repair metadata
+- chat: share persisted context trace copying across history views
+- pagelet: centralize disclosure restoration for shared layouts
+- pagelet: share review folder creation between write paths
+- ghost: share text digest encoding for publication identities
+- statistics: share sync snapshot copying and vault read diagnostics
+- memory: consolidate governance projections and undo invalidation
+- settings: isolate legacy provider presets from the settings view
+- settings: retire private persistence state bridges
+- memory: separate governance contracts from settings and Pagelet views
+- architecture: prevent service imports of the settings view
+- agent: reduce foreground context and note retrieval overhead
+
+### Docs
+- governance: align B-115 agent handoff and validation guidance
+- architecture: map module ownership and convergence decisions
+- architecture: reconcile storage and write ownership with source
+- architecture: catalogue duplicate rules and parallel change boundaries
+- architecture: record canonical interfaces and frozen source evidence
+- architecture: close convergence with verified evidence and remaining decisions
+- governance: retain current TypeScript build for B-105
+- roadmap: link to authoritative version records
+
+### Tests
+- architecture: reject synchronous source import cycles
+- streamline suites and preserve retrieval and memory safeguards
+
 ## [3.0.7](https://github.com/edonyzpc/personal-assistant/compare/3.0.6...3.0.7) (2026-11-16)
 
 ### Fix
