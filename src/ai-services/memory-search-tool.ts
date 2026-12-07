@@ -1826,7 +1826,7 @@ export class MemorySearchTool {
         }
         let cancelRequestedInRequest = 0;
         let diagnosticsCancellationInvoked = false;
-        let queueReleaseProbePromise: Promise<void> | null = null;
+        let queueReleaseProbePromise: Promise<void> | undefined;
         const activeRequest = this.beginGraphRankRequest(control, input.signal);
         if (!activeRequest) {
             safeRecordDiagnostic(input.record, {

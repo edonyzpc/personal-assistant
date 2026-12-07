@@ -1,12 +1,12 @@
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import {
-    createFixtureVaultOptions,
-    loadEvalCasesFromDirectory,
     parseEvalCase,
     runEvalCase,
     runEvalCases,
     type EvalCase,
+    type EvalRunnerOptions,
 } from "../src/pa/eval";
 
 const repoRoot = join(__dirname, "..");
@@ -14,6 +14,22 @@ const fixtureVaultRoot = join(repoRoot, "__fixtures__/pa-eval-vault");
 const casesDir = join(repoRoot, "__fixtures__/pa-eval/cases");
 const negativeCasesDir = join(repoRoot, "__fixtures__/pa-eval/negative-cases");
 const runnerOptions = createFixtureVaultOptions(fixtureVaultRoot);
+
+function loadEvalCasesFromDirectory(casesDir: string): EvalCase[] {
+    return readdirSync(casesDir)
+        .filter((fileName) => fileName.endsWith(".json"))
+        .sort()
+        .map((fileName) => {
+            const raw = readFileSync(join(casesDir, fileName), "utf8");
+            return parseEvalCase(JSON.parse(raw));
+        });
+}
+
+function createFixtureVaultOptions(vaultRoot: string): EvalRunnerOptions {
+    return {
+        sourceExists: (path: string) => existsSync(join(vaultRoot, path)),
+    };
+}
 
 describe("PA eval harness", () => {
     it("parses a minimal retrieval case and rejects cases without assertions", () => {

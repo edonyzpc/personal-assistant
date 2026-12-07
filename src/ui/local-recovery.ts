@@ -66,7 +66,7 @@ export function deleteConversationRecovery(app: App, conversationId: string): vo
 /** Persistence projection only: ComposerDraft remains the edit/consume/revision owner. */
 export class LocalRecovery<T> {
     readonly route: RecoveryRoute;
-    private timer: unknown | null = null;
+    private timer: unknown = null;
     private readonly timerScope = getPlatformRuntimeTimerScope();
     private dirty = false;
     private closed = false;

@@ -50,7 +50,7 @@ export interface CreatePageletNativeModelOptions {
     createChatModel(
         temperature: number,
         options: Record<string, unknown>,
-    ): unknown | PromiseLike<unknown>;
+    ): unknown;
     allowedToolNames: ReadonlySet<string>;
     schemas?: readonly ChatToolProviderSchema[];
     toolDefinitions?: readonly ChatToolRegistryDefinition[];

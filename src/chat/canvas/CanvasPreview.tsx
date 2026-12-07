@@ -47,7 +47,7 @@ interface ViewBox {
 }
 
 function canvasT(key: string, locale: PluginLocale, params?: Record<string, string | number>): string {
-    return pluginT(key as never, locale, params);
+    return pluginT(key, locale, params);
 }
 
 function nodeTitle(node: CanvasNode, locale: PluginLocale): string {

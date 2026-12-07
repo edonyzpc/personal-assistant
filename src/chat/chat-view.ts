@@ -1714,7 +1714,7 @@ export class LLMView extends ItemView {
         let historyViews = new WeakMap<HistoryTurnEntry, HistoryTurnView>();
         type HistoryRenderTask = {
             entry: HistoryTurnEntry;
-            run: () => Promise<unknown> | unknown;
+            run: () => unknown;
         };
         type HistoryRenderEpoch = {
             conversationId: string | null;
@@ -3342,7 +3342,7 @@ export class LLMView extends ItemView {
             openSettingsButton.onclick = () => {
                 closeMemoryMenu();
                 if (this.host.openMemorySettings) {
-                    this.host.openMemorySettings?.();
+                    void this.host.openMemorySettings?.();
                     return;
                 }
                 const appWithSettings = this.app as typeof this.app & {
@@ -5390,7 +5390,7 @@ export class LLMView extends ItemView {
             epoch.inFlight.set(tracked, entry);
         };
         const runHistoryRenderTask = (task: HistoryRenderTask) => {
-            const result = task.run() as Record<string, Promise<unknown> | unknown> | undefined;
+            const result = task.run() as Record<string, unknown> | undefined;
             for (const value of Object.values(result ?? {})) {
                 if (value instanceof Promise) trackHistoryRenderPromise(historyRenderEpoch!, task.entry, value);
             }
@@ -6284,7 +6284,7 @@ export class LLMView extends ItemView {
                         text: thinkingT("plugin.chat.thinking.savedUnderstanding"),
                     });
                     target.setAttr('type', 'button');
-                    target.addEventListener('click', () => this.host.openMemorySettings?.(item.memoryClaimId));
+                    target.addEventListener('click', () => { void this.host.openMemorySettings?.(item.memoryClaimId); });
                 } else {
                     row.createDiv({ cls: 'thinking-status-context-label', text: item.label });
                 }

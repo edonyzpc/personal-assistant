@@ -366,8 +366,9 @@ function* iterateTargets(input: ResolvedLinkTargets): Iterable<string> {
         for (const target of input) yield target;
         return;
     }
-    for (const target in input) {
-        if (Object.prototype.hasOwnProperty.call(input, target)) yield target;
+    const record = input as Readonly<Record<string, unknown>>;
+    for (const target in record) {
+        if (Object.prototype.hasOwnProperty.call(record, target)) yield target;
     }
 }
 

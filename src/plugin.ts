@@ -2064,7 +2064,7 @@ export class PluginManager extends Plugin {
                         onForget: (record) => this.forgetMemoryFromPagelet(record),
                         onUndoRecentChange: (change) => this.undoMemoryFromPagelet(change),
                         onOpenSource: (path) => { void this.openMemorySource(path); },
-                        onOpenMemorySettings: (targetId) => this.openMemorySettings(targetId),
+                        onOpenMemorySettings: (targetId) => { void this.openMemorySettings(targetId); },
                         resolveContextualMemory: () => this.getMemoryGovernancePanelState(),
                     },
                     (view) => this.handlePageletDetailViewClosed(view),
@@ -5442,7 +5442,7 @@ export class PluginManager extends Plugin {
                 await this.app.vault.delete(folder as unknown as TAbstractFile, false);
             } } : {}),
             renameFile: async (file, targetPath) => {
-                await this.app.fileManager.renameFile(file as unknown as TFile, targetPath);
+                await this.app.fileManager.renameFile(file as unknown as TAbstractFile, targetPath);
             },
             isOperationsAgentEnabled: () => this.isOperationsAgentEnabled,
             isPathAllowed: (path) => this.isDataBoundaryAllowedPath(path),
@@ -10019,7 +10019,7 @@ export class PluginManager extends Plugin {
                         });
                         button.addEventListener("click", () => {
                             this.close();
-                            openMemorySettings(target.claimId);
+                            void openMemorySettings(target.claimId);
                         });
                     }
                 }
@@ -10030,7 +10030,7 @@ export class PluginManager extends Plugin {
                     });
                     button.addEventListener("click", () => {
                         this.close();
-                        openMemorySettings();
+                        void openMemorySettings();
                     });
                 }
             }

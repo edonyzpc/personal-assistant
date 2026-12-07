@@ -9,7 +9,7 @@ function ownData(value: object, key: string): unknown {
     return descriptor && 'value' in descriptor ? descriptor.value : undefined;
 }
 
-const CAPACITY = Symbol('debug projection capacity');
+const CAPACITY = new Error('debug projection capacity');
 interface ProjectionBudget { bytes: number; nodes: number; }
 function charge(budget: ProjectionBudget, value: string | number): void {
     if (typeof value === 'string') {

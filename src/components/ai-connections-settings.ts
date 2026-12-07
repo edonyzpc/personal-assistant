@@ -674,21 +674,14 @@ export class AIConnectionsSettingsView {
     }
 
     private decorateSummary(summary: HTMLElement, label: string, detail?: string): void {
-        const document = summary.ownerDocument ?? this.root.ownerDocument ?? globalThis.document;
-        const icon = document.win.createSpan();
-        icon.className = 'pa-settings-disclosure-icon';
-        icon.setAttribute('aria-hidden', 'true');
-        summary.appendChild(icon);
+        const icon = summary.createSpan({
+            cls: 'pa-settings-disclosure-icon',
+            attr: { 'aria-hidden': 'true' },
+        });
         setIcon(icon, 'chevron-right');
-        const text = document.win.createSpan();
-        text.className = 'pa-settings-disclosure-label';
-        text.textContent = label;
-        summary.appendChild(text);
+        summary.createSpan({ cls: 'pa-settings-disclosure-label', text: label });
         if (detail === undefined) return;
-        const detailElement = document.win.createSpan();
-        detailElement.className = 'pa-settings-disclosure-label';
-        detailElement.textContent = detail;
-        summary.appendChild(detailElement);
+        summary.createSpan({ cls: 'pa-settings-disclosure-label', text: detail });
     }
 
     private renderMemoryStatus(version: number): void {
@@ -1337,7 +1330,7 @@ export class AIConnectionsSettingsView {
                 const contextWindow = this.contextWindowPatch(submittedContextWindow);
                 const patch: AIConnectionPatch = baseline
                     ? { ...this.changedFields(draft as AIConnection, baseline), ...(contextWindow ? { contextWindow } : {}) }
-                    : { ...draft, ...(contextWindow ? { contextWindow } : {}) } as AIConnectionPatch;
+                    : { ...draft, ...(contextWindow ? { contextWindow } : {}) };
                 try {
                     await this.saveEditor(
                         draftId,

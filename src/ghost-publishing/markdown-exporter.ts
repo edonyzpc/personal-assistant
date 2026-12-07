@@ -712,9 +712,7 @@ function taskListHtml(
     line: number,
 ): string {
     const rule = tokens.slice(start, end).find(token => token.type === "hr");
-    if (rule) {
-        throw unsupportedHorizontalRule(context, lineForToken(rule), "task list");
-    }
+    if (rule) unsupportedHorizontalRule(context, lineForToken(rule), "task list");
     return renderListHtml(tokens, start, end, context, line, true);
 }
 

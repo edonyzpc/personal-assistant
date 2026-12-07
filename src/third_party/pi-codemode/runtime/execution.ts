@@ -406,7 +406,7 @@ class Execution {
 			this.resolveResult(result);
 			return;
 		}
-		this.channel
+		void this.channel
 			.stop()
 			.catch(() => undefined)
 			.then(() => this.resolveResult(result));

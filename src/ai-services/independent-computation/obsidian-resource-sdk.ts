@@ -649,7 +649,7 @@ async function links(host: ObsidianSdkHost, input: Record<string, unknown>): Pro
 function leaves(host: ObsidianSdkHost): SdkLeaf[] {
     const result: SdkLeaf[] = [];
     host.host.app.workspace.iterateAllLeaves(leaf => {
-        result.push(leaf as unknown as SdkLeaf);
+        result.push(leaf);
     });
     return result;
 }
@@ -887,9 +887,10 @@ export function resolveObsidianSdkReadPlan(host: ObsidianSdkHost, name: string, 
         }
         else if (typeof input.to === "string") {
             const source = resolve(host, input.source as ResourceTarget);
+            const target = input.to;
             // Native folder moves affect every descendant, including attachments.
             // Admit the corresponding future paths before the original guard exists.
-            outputTargetPaths = [...paths].map(path => input.to + path.slice(source.path.length));
+            outputTargetPaths = [...paths].map(path => target + path.slice(source.path.length));
         }
         const newOutput = name === "obsidian.vault.createText" || name === "obsidian.vault.mkdir" || name === "vault_create_folder";
         if (outputTargetPaths?.some(path => !host.sourceRun.isResourceOutputPathAllowed(path, newOutput)))

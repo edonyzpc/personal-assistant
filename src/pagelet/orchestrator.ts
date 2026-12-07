@@ -306,7 +306,7 @@ export class PageletOrchestrator {
             app: this.host.app,
             getLocale: () => getPageletUiLanguage(),
             callbacks: {
-                onExpandToTab: () => this.expandPanelToTab(),
+                onExpandToTab: () => { void this.expandPanelToTab(); },
                 onClose: () => {
                     this.clearPanelSession();
                     this.host.log("Panel closed");

@@ -1,5 +1,5 @@
 /* Copyright 2023 edonyzpc */
-import { Platform, type TAbstractFile, type TFile } from 'obsidian';
+import { Platform, type TAbstractFile } from 'obsidian';
 import {
     AIUtils,
     DASHSCOPE_INTL_COMPATIBLE_BASE_URL,
@@ -178,7 +178,7 @@ export class ChatService {
                 await host.app.fileManager.trashFile(file as unknown as TAbstractFile);
             },
             renameFile: async (file, targetPath) => {
-                await host.app.fileManager.renameFile(file as unknown as TFile, targetPath);
+                await host.app.fileManager.renameFile(file as unknown as TAbstractFile, targetPath);
             },
             isOperationsAgentEnabled: () => host.isOperationsAgentEnabled,
             ...(host.isDataBoundaryAllowedPath

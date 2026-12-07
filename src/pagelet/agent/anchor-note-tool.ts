@@ -9,7 +9,7 @@ import {
     type ReadNoteInput,
     type ReadNoteOutput,
 } from "../../ai-services/chat-tools";
-import type { TFile } from "obsidian";
+import { TFile } from "obsidian";
 import type { AiServiceHost } from "../../ai-services/AiServiceHost";
 import { validateCurrentNoteContextInput } from "../../ai-services/chat-tool-guards";
 import { throwIfAborted } from "../../ai-services/chat-utils";
@@ -217,11 +217,11 @@ function createFrozenAnchorHost(
             },
             metadataCache: {
                 ...host.app.metadataCache,
-                getFileCache: (file: unknown) => (
-                    (file as TFile).path === anchor.path
-                        ? null
-                        : host.app.metadataCache.getFileCache?.(file as TFile) ?? null
-                ),
+                getFileCache: (file: unknown) => {
+                    if ((file as { path?: unknown }).path === anchor.path) return null;
+                    if (!(file instanceof TFile)) return null;
+                    return host.app.metadataCache.getFileCache?.(file) ?? null;
+                },
             },
         },
     } as AiServiceHost;

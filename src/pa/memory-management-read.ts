@@ -200,7 +200,7 @@ export function createMemoryManagementReadPort(
                         memoryEnabled: settings.memoryEnabled,
                     };
                 }
-                const content = await queryPrepared(loaded.state, request);
+                const content = queryPrepared(loaded.state, request);
                 const projectedContent = content.available
                     ? content
                     : queryRetainedContent(loaded.state, request, expected.items ?? []);

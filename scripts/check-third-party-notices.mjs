@@ -186,13 +186,13 @@ const PI_CODEMODE_COMMIT = "c5f5b3282d5e4203c085e59837ba17aeaf2829b5";
 const PI_CODEMODE_SHA256_BY_PATH = new Map([
   ["identifier.ts", "c920a297e79186edc61348906950b639e8d67602122f165fb98012fd32be2f11"],
   ["LICENSE", "0457f5bcec3b3b211605dfb5d1a49042fd638f3686a410fe099c24a25af13c48"],
-  ["runtime/execution.ts", "c410aab04544070b7efd7b9f8664678417b218e650e5b25966906c8e80fee8ff"],
+  ["runtime/execution.ts", "ddad740327e8aa28e3596d343790617225e18eccf9107f07df63037e0ad82a42"],
   ["runtime/inline.ts", "d51850277ea4eea07a65cc6f6fc81797eb686e86d2b096b71e0e921dae079722"],
   ["runtime/prelude-source.ts", "c5f676d8f37dfeec9c50aed0fdf2416676ee11cb0aa490989c1b43f0bc72c8d2"],
   ["runtime/protocol.ts", "bd4472822ae10ff8821047b7e68ba7609c12a66f4b45166c4c71529b0fa63f69"],
-  ["runtime/vm.ts", "e69944ee039aa6bd36c2909b8bbac160728a9be8969ebf8af3e418ae1866b3ea"],
+  ["runtime/vm.ts", "5c7461f3ad1239b20b901fff2678cb6c99e778be07258286bead3ea5b4d1edac"],
   ["symbol-dispose.d.ts", "488d6a41eef2aba05fab4f8655d04c6859ed66b6614f19bb890cd7d32e7f71dd"],
-  ["types.ts", "27a71ea55f318a62ae28d76e1f2cf10e8b8b849c48f92277325ee23a320555d3"],
+  ["types.ts", "27276454fb7276c176a4523349981ab51a131ec471c382b7a61cfb12224c99e9"],
   ["wasm.ts", "c0c079e6e8693dfd3b0c2eac28a8a00efbee54fca718053457e6bdc438a82881"],
 ]);
 const QUICKJS_WASM_BYTES = 637_405;

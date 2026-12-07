@@ -691,10 +691,8 @@ export class PageletReviewModel {
         now: () => number,
         deadline: PageletReviewDeadline,
     ): Promise<PageletReviewOutcome | null> {
-        // Cast through unknown so we don't lock into a specific zod->Runnable
-        // overload signature that may shift between LangChain releases.
         const structured = model.withStructuredOutput!<unknown>(
-            PageletStructuredReviewResultSchema as unknown,
+            PageletStructuredReviewResultSchema,
             { name: "pagelet_review", method: "jsonSchema", strict: true, includeRaw: true },
         );
 

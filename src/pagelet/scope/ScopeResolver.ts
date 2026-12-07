@@ -2,7 +2,7 @@
 
 import type { TFile } from "obsidian";
 
-import { getVaultConfigDir } from "../../obsidian-paths";
+import { getVaultConfigDir, LEGACY_CONFIG_DIR } from "../../obsidian-paths";
 import type { ExclusionReason, ScopeCandidate, ScopeConfig, ScopeResult } from "./types";
 
 export const DEFAULT_MAX_FILE_SIZE_BYTES = 100 * 1024;
@@ -36,7 +36,7 @@ export function classifyScopeExclusion(input: ScopeExclusionInput): ExclusionRea
 
     if (hasHiddenSegment(path)) return "hidden-folder";
 
-    const configDir = normalizeFolder(input.configDir ?? ".obsidian");
+    const configDir = normalizeFolder(input.configDir ?? LEGACY_CONFIG_DIR);
     if ((configDir && isUnderFolder(path, configDir)) || path.startsWith("node_modules/")) {
         return "plugin-generated";
     }

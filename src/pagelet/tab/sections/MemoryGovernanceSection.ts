@@ -868,13 +868,12 @@ export class MemoryGovernanceSection implements TabSectionRenderer {
             return !state || (state.status !== "confirmed" && state.status !== "confirming" && state.status !== "dismissed");
         });
         if (pending.length === 0) return;
+        if (!this.section.confirmAction) return;
         const message = pageletT("pagelet.tab.memory.confirmAllPrompt", this.locale, { count: pending.length });
-        const confirmed = this.section.confirmAction
-            ? await this.section.confirmAction({
-                title: pageletT("pagelet.tab.memory.confirmAllTitle", this.locale),
-                message,
-            })
-            : confirm(message);
+        const confirmed = await this.section.confirmAction({
+            title: pageletT("pagelet.tab.memory.confirmAllTitle", this.locale),
+            message,
+        });
         if (!confirmed || !this.canCommitActionState()) return;
         for (const item of pending) {
             await this.confirmCandidate(item, false);

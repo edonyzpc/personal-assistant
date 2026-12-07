@@ -1,7 +1,3 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-
-import { parseEvalCase } from "./schema";
 import { runAssertion } from "./assertions";
 import type { EvalCase, EvalCaseResult, EvalRunResult, EvalRunnerOptions } from "./types";
 
@@ -21,21 +17,5 @@ export function runEvalCases(evalCases: EvalCase[], options: EvalRunnerOptions):
     return {
         ok: results.every((result) => result.ok),
         results,
-    };
-}
-
-export function loadEvalCasesFromDirectory(casesDir: string): EvalCase[] {
-    return readdirSync(casesDir)
-        .filter((fileName) => fileName.endsWith(".json"))
-        .sort()
-        .map((fileName) => {
-            const raw = readFileSync(join(casesDir, fileName), "utf8");
-            return parseEvalCase(JSON.parse(raw));
-        });
-}
-
-export function createFixtureVaultOptions(vaultRoot: string): EvalRunnerOptions {
-    return {
-        sourceExists: (path: string) => existsSync(join(vaultRoot, path)),
     };
 }

@@ -380,7 +380,7 @@ export class RetrievalDiagnosticsController {
             || typeof cancel !== "function"
         ) return false;
         active.cancellationProbeState = "consumed";
-        Promise.resolve()
+        void Promise.resolve()
             .then(() => undefined)
             .then(() => {
                 if (this.active !== active || active.cancellationProbeState !== "consumed") return;

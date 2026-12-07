@@ -1,4 +1,5 @@
 import { normalizeVaultPath, normalizeTag } from "../helpers";
+import { LEGACY_CONFIG_DIR } from "../../obsidian-paths";
 
 export const GENERATED_NOTE_POLICIES = ["exclude-generated", "include-generated", "ask"] as const;
 export type GeneratedNotePolicy = typeof GENERATED_NOTE_POLICIES[number];
@@ -89,7 +90,7 @@ export interface DataBoundaryDecision {
 }
 
 export const DEFAULT_DATA_BOUNDARY_POLICY: Readonly<DataBoundaryPolicy> = Object.freeze({
-    excludedFolders: [".obsidian"],
+    excludedFolders: [LEGACY_CONFIG_DIR],
     excludedTags: [],
     generatedNotePolicy: "exclude-generated",
 });

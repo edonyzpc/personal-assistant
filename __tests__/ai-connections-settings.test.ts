@@ -122,6 +122,7 @@ function installNativeHelpers(window: NativeTestWindow): void {
             return el;
         },
         createDiv(this: HTMLElement, options: NativeCreationOptions) { return this.createEl('div', options); },
+        createSpan(this: HTMLElement, options: NativeCreationOptions) { return this.createEl('span', options); },
     });
     installObsidianDocumentHelpers(window.document);
 }

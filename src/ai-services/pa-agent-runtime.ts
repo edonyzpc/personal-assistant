@@ -3628,7 +3628,7 @@ export class PaAgentRuntime {
                 // this parse-error field for source preflight; dispatch, raw input,
                 // duplicate IDs, read plans, guards, checkpoints and Debug remain original.
                 const toolCalls = input.toolCalls.map(call => isCurrentLoaderParseError(call)
-                    ? ({ ...call, parseError: undefined } as typeof call)
+                    ? { ...call, parseError: undefined }
                     : call);
                 return sourceConstrainedToolExecutor.preflightBatch?.({ ...input, toolCalls });
             },
@@ -4750,7 +4750,7 @@ export async function* streamWithInvokeFallback(args: {
     /** Preserve original identity for the opt-in native output admission path. */
     captureToolIdentity?: boolean;
     onFallback?: (reason: StreamWithInvokeFallbackReason, error: unknown) => void;
-    prepareInvokeInput?: () => unknown | PromiseLike<unknown>;
+    prepareInvokeInput?: () => unknown;
     /** Emitted for each attempted request, never for preliminary projections. */
     requestDiagnostics?: (input: unknown) => Array<Record<string, unknown>>;
     debugCall?: AgentDebugCallScope;

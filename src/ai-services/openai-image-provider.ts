@@ -40,7 +40,7 @@ export class OpenAIImageProvider {
         this.baseURL = resolveOpenAIImageBaseURL(input.baseURL);
         this.apiKey = input.apiKey.trim();
         if (!this.apiKey) throw new OpenAIImageProviderError('invalid_input');
-        this.request = input.request ?? globalThis.fetch.bind(globalThis);
+        this.request = input.request ?? window.fetch.bind(window);
     }
 
     async submit(input: OpenAIImageSubmitInput): Promise<CompletedImageSubmission> {
@@ -73,7 +73,7 @@ export class OpenAIImageProvider {
                 if (!item || typeof item !== 'object' || !('b64_json' in item) || typeof item.b64_json !== 'string'
                     || item.b64_json.length > Math.ceil(MAX_IMAGE_BYTES / 3) * 4
                     || !/^[A-Za-z0-9+/]+={0,2}$/.test(item.b64_json)) throw new Error('invalid image');
-                const decoded = globalThis.atob(item.b64_json);
+                const decoded = atob(item.b64_json);
                 if (decoded.length > MAX_IMAGE_BYTES) throw new Error('image too large');
                 const bytes = Uint8Array.from(decoded, character => character.charCodeAt(0)).buffer;
                 if (!['image/png', 'image/jpeg', 'image/webp'].includes(inspectImage(bytes).mime)) throw new Error('invalid format');

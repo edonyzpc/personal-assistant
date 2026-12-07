@@ -2706,8 +2706,8 @@ describe("Pagelet panel and tab view regressions", () => {
     it("allows low-burden batch confirmation for visible Memory candidates", async () => {
         const container = new FakeElement("div");
         container.isConnected = true;
-        const confirmPrompt = jest.fn((_message?: string) => true);
-        globalRecord.confirm = confirmPrompt;
+        const app = {} as never;
+        const confirmPrompt = jest.spyOn(confirmation, "confirmUserAction").mockResolvedValue(true);
         const firstCandidate = makeReviewQueueItem({
             id: "rq-memory-first",
             type: "memory_candidate",
@@ -2729,6 +2729,7 @@ describe("Pagelet panel and tab view regressions", () => {
             message: "Confirmed",
         }));
         const tab = new TabView("en", {
+            app,
             onConfirmMemoryCandidate: confirmCandidate,
         });
 
@@ -2754,10 +2755,17 @@ describe("Pagelet panel and tab view regressions", () => {
             await Promise.resolve();
         }
 
-        expect(confirmPrompt).toHaveBeenCalledWith(expect.stringContaining("2 visible Memory suggestions"));
-        expect(confirmCandidate).toHaveBeenCalledTimes(2);
-        expect(confirmCandidate).toHaveBeenNthCalledWith(1, firstCandidate);
-        expect(confirmCandidate).toHaveBeenNthCalledWith(2, secondCandidate);
+        try {
+            expect(confirmPrompt).toHaveBeenCalledWith(app, {
+                title: "Confirm Memory Suggestions",
+                message: expect.stringContaining("2 visible Memory suggestions"),
+            });
+            expect(confirmCandidate).toHaveBeenCalledTimes(2);
+            expect(confirmCandidate).toHaveBeenNthCalledWith(1, firstCandidate);
+            expect(confirmCandidate).toHaveBeenNthCalledWith(2, secondCandidate);
+        } finally {
+            confirmPrompt.mockRestore();
+        }
     });
 
     it.each(["current", "destroyed", "replaced"] as const)(

@@ -1,4 +1,3 @@
-import type { ToolExecutionOutcome, TurnEndStatus } from '../ai-services/chat-types';
 import type { ThinkingActivityRecord, UiTurn } from './types';
 
 export type ThinkingExecutionStepKind =
@@ -20,7 +19,7 @@ export interface ThinkingExecutionStep {
     toolName?: string;
     sourceRecordKeys?: string[];
     operationId?: string;
-    outcome?: ToolExecutionOutcome | TurnEndStatus | string;
+    outcome?: string;
 }
 
 export interface ThinkingDebugNodeRef {

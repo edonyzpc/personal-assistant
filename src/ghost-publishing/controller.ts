@@ -8,7 +8,7 @@ import { GhostPublishingService, type GhostActionContext } from "./service";
 import { GhostPreviewStore, ghostDatabaseName } from "./state-store";
 import type { GhostLocalOperation, GhostOperationFacts } from "./state-schema";
 import type { GhostNoteSelection } from "./binding";
-import type { GhostPublishingSourceGuard } from "./types";
+import type { GhostPublishingSourceGuard, GhostPublishingSourceFile } from "./types";
 import { ghostMetadataFailureReason, type GhostMetadataFailureReason } from "../ai-services/ghost-tool-receipt";
 
 export interface GhostActionAuthority {
@@ -170,20 +170,24 @@ export class GhostPublishingController {
                 captureSourceValidity: () => () => isCurrent() && authority.sourceValidity(),
             };
             if (!isCurrent() || !authority.sourceValidity()) throw failure("source-revoked");
+            const asTFile = (file: GhostPublishingSourceFile): TFile => {
+                if (!(file instanceof TFile)) throw failure("source-revoked");
+                return file;
+            };
             const host: GhostActionHost = {
                 vault: {
                     getAbstractFileByPath: path => { const file = app.vault.getAbstractFileByPath(path); return file instanceof TFile ? file : null; },
                     getMarkdownFiles: () => app.vault.getMarkdownFiles(),
                     read: async file => {
-                        const markdown = await app.vault.read(file as TFile);
+                        const markdown = await app.vault.read(asTFile(file));
                         if (!isCurrent() || !this.options.isContentAllowed(file.path, markdown)) throw failure("source-revoked");
                         return markdown;
                     },
-                    readBinary: file => app.vault.readBinary(file as TFile),
+                    readBinary: file => app.vault.readBinary(asTFile(file)),
                 },
-                metadataCache: { getFileCache: file => app.metadataCache.getFileCache(file as TFile),
+                metadataCache: { getFileCache: file => app.metadataCache.getFileCache(asTFile(file)),
                     getFirstLinkpathDest: (link, path) => app.metadataCache.getFirstLinkpathDest(link, path) },
-                fileManager: { processFrontMatter: (file, change) => app.fileManager.processFrontMatter(file as TFile, change) },
+                fileManager: { processFrontMatter: (file, change) => app.fileManager.processFrontMatter(asTFile(file), change) },
                 getFrontMatterInfo, parseYaml, resolveSubpath: (cache, subpath) => resolveSubpath(cache as CachedMetadata, subpath),
             };
             const created = await createGhostActionContext({ selection, host, client: runtime.client,

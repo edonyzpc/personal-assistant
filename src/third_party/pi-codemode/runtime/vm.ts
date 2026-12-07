@@ -43,8 +43,8 @@ export interface StartVmOptions {
 	 * (512 KiB), which fits the 4 MB stack of a Node worker thread but not a 1 MB main thread.
 	 */
 	maxStackSize?: number;
-	post(message: WorkerToHostMessage): void;
-	shouldInterrupt(): boolean;
+	post(this: void, message: WorkerToHostMessage): void;
+	shouldInterrupt(this: void): boolean;
 }
 
 /**

@@ -1069,8 +1069,8 @@ function resolveVaultFile(
 ): TFile {
     const { linkpath, subpath } = splitVaultReference(reference);
     if (!linkpath && subpath && basePath) {
-        const current = app.vault.getAbstractFileByPath(basePath);
-        if (current && "extension" in current) return current as TFile;
+        const current = app.vault.getFileByPath(basePath);
+        if (current) return current;
     }
     if (!linkpath) {
         throw new ShareCardResourceError("invalid-reference", "Vault image linkpath is empty.");

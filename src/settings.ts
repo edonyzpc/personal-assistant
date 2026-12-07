@@ -1808,7 +1808,7 @@ export class SettingTab extends PluginSettingTab {
             const summaryInfo = summary.createSpan({ cls: "pa-settings-group-summary__info" });
             summaryInfo.createSpan({
                 cls: "pa-settings-group-summary__name",
-                text: this.t(group.labelKey as never),
+                text: this.t(group.labelKey),
             });
             summaryInfo.createSpan({
                 cls: "pa-settings-group-summary__desc",
@@ -2856,9 +2856,9 @@ export class SettingTab extends PluginSettingTab {
             .addButton((button) => {
                 const control = button
                     .setButtonText(this.t("plugin.settings.detail.open"))
-                    .onClick(() => this.openSettingsDetail(id, control.buttonEl as HTMLElement));
-                this.settingsDetailTriggers.set(id, control.buttonEl as HTMLElement);
-                this.decorateOpenButton(control.buttonEl as HTMLElement);
+                    .onClick(() => this.openSettingsDetail(id, control.buttonEl));
+                this.settingsDetailTriggers.set(id, control.buttonEl);
+                this.decorateOpenButton(control.buttonEl);
                 return control;
             });
     }

@@ -42,12 +42,7 @@ export function isPageletNoInsightTerminal(value: string): boolean {
     return false;
 }
 
-export type PageletDeepDiscoverTriggerReason =
-    | "leave-note"
-    | "edit-idle"
-    | "open-changed-note"
-    | "explicit"
-    | string;
+export type PageletDeepDiscoverTriggerReason = string;
 
 export interface PageletAnchorSnapshot {
     path: string;
