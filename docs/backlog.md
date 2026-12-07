@@ -1,6 +1,6 @@
 # Project Backlog
 
-Updated: 2026-12-03
+Updated: 2026-12-07
 
 这里是被用户明确要求持久记录，或达到产品决策、版本候选、跨会话研究/执行条件，但尚未开始或仍未完成的项目事项清单；随口 PA idea 留在当前对话，不自动制造低信号条目。已完成的版本、feature、SDD 和验证记录不在此重复；需要历史依据时进入 [Archive](./archive/README.md)。需要跨会话研究或讨论时先创建 [Discovery Brief](./development/discovery/README.md)；获批进入开发后按 [Documentation Workflow](./development/documentation-workflow.md) 建立活跃开发包。
 
@@ -17,6 +17,7 @@ Updated: 2026-12-03
 
 | ID | 事项 | 重新启动条件 / 决策边界 | 依据 |
 | --- | --- | --- | --- |
+| B-202 | Pagelet 冷却提示跨窗后按时展示 | 提示在独窗等待冷却时，Pet 移至主窗并关闭原窗，会失去原定唤醒。维护者将此项排入 Pagelet 修复时，只处理重挂后的计时器归属，并按原截止时刻核对提示。 | [B-201 验收](./archive/2026/b201-community-warning-compatibility-validation.md) · [提示调度](../src/pagelet/BubbleCoordinator.ts) |
 | B-182 | Pagelet 跨关闭/重启的阅读恢复范围 | 承接 B-181/F-12（审查 P2-1）；目前仅保留实例内阅读状态。Owner 2026-10-20 明确先不改；后续选择恢复该方向时先确认列表/详情的持久范围、身份及最小上下文，不将现状记为已实现原恢复目标 | [DEC-071](./product/decisions/dec-071-pa-ui-state-rendering.md#deferred-scope)、[B-181 验证](./archive/2026/b181-ui-state-rendering-validation.md) |
 | B-183 | Chat 异步恢复期间新滚动的优先策略 | 承接 B-181/F-13（审查 P2-2）；附件/父版本核验等待期间的新滚动仍可能被随后旧快照覆盖。Owner 2026-10-20 明确先不改；重启时先决定阅读与草稿恢复各自的取消/优先规则，再补真实等待窗口回归，不扩大恢复框架 | [DEC-071](./product/decisions/dec-071-pa-ui-state-rendering.md#deferred-scope)、[B-181 验证](./archive/2026/b181-ui-state-rendering-validation.md) |
 | B-126 | First-run 后续宽方向 | 已交付 silent Memory、bounded inline setup 与 first-Settings focus 见最终验证；仅 Fresh Custom、wizard、Test Connection、progressive build、provider/model 性能、PA Cloud 与更宽 rollout 尚未批准。Owner 选择具体后续方向后再定义范围，不重开已合入 PR #378 的验证 | [Discovery](./development/discovery/first-run-and-platform-robustness.md), [B-126 最终验证](./archive/2026/b126-first-run-memory-validation.md) |

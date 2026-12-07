@@ -1,13 +1,14 @@
 # Product Decision Index
 
 Document status: Current
-Updated: 2026-12-05
+Updated: 2026-12-06
 Authority: 需要完整 rationale 的 repo-local PA Decision Record 索引。
 
 [Active Decision Register](../active-decisions.md) 提供跨 feature 摘要；本目录保存重要决定的 Context、Options、Decision、Consequences 与 Revisit trigger。新建记录使用 [Decision template](../../development/templates/decision.md)。
 
 | ID | Decision | Status | Scope | Record |
 | --- | --- | --- | --- | --- |
+| DEC-084 | 社区告警修复兼容性 | Accepted | 分批修复 175 处，保留 20 处标签配色 `:has()` 和 2 处分享卡冻结动效的 `!important` | [Record](./dec-084-community-warning-compatibility.md) |
 | DEC-083 | Chat 自动管理模型窗口 | Accepted | 模型规格跨重启复用、200k 兜底、手填与恢复、主请求发出时估算及成功后校正 | [Record](./dec-083-chat-model-context-window.md) |
 | DEC-082 | PA 从历史中形成可修正的洞察 | Accepted | 同一工作自然接续、跨任务参考与默认的区别、独立删除聊天与记忆 | [Record](./dec-082-pa-agent-insight-memory.md) |
 | DEC-081 | 按任务交付衡量 PA Agent 前台性能 | Accepted | 通用计时与质量、按需查询原句，以及提前交付获接纳引文的适用边界 | [Record](./dec-081-pa-agent-foreground-performance.md) |
