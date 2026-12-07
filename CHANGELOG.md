@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [3.1.4](https://github.com/edonyzpc/personal-assistant/compare/3.1.3...3.1.4) (2026-12-07)
+
+### Fix
+- compat: reduce Obsidian community warnings for B-203
+
+### Docs
+- compat: close B-203 and track community release verification
+
 ## [3.1.3](https://github.com/edonyzpc/personal-assistant/compare/3.1.2...3.1.3) (2026-12-07)
 
 ### Fix
