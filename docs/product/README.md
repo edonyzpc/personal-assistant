@@ -89,6 +89,7 @@
 ## Shared Product Infrastructure
 
 - [社区告警修复的行为与验收边界](./specs/pa-community-warning-compatibility-product-spec.md) — B-201 的宿主界面、定时器和错误处理兼容性。
+- [第二轮社区复查目标](./specs/pa-community-review-warning-target-product-spec.md) — B-203 的正式版告警、Review 评级与功能验收。
 
 - [PA Tag Appearance](./specs/pa-tag-appearance-product-spec.md) — B-166：默认关闭的标签外观、完整名称固定九色与当前主题恢复边界。
 - [Plugin Shell Refactor](./specs/pa-plugin-shell-refactor-product-spec.md) — 保持现有功能、限定生命周期修复与模块所有权边界。
