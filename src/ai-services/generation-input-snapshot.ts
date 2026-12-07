@@ -105,7 +105,7 @@ const shortText = z.string().min(1).max(4096);
 const sourcePath = shortText.refine(path => validateSourceRefPathShape({ path }).ok, 'Invalid source path');
 const revisionId = z.string().min(1).max(256);
 const sha256 = z.string().regex(/^[a-f0-9]{64}$/);
-const webUrl = z.string().url().max(8192).refine(value => {
+const webUrl = z.url().max(8192).refine(value => {
     try {
         const protocol = new URL(value).protocol;
         return protocol === 'http:' || protocol === 'https:';
@@ -124,7 +124,7 @@ const taskSourceSchemaV1 = z.object({
     ...taskSourceFields,
     revision: z.discriminatedUnion('state', [
         z.object({ state: z.literal('identified'), scope: z.literal('current_process'), path: sourcePath,
-            mtime: z.number().finite().nonnegative(), size: z.number().finite().nonnegative() }).strict(),
+            mtime: z.number().nonnegative(), size: z.number().nonnegative() }).strict(),
         z.object({ state: z.literal('unknown'), path: sourcePath.optional(), url: webUrl.optional() }).strict(),
     ]),
 }).strict().superRefine(validateTaskSourceBoundary);
@@ -135,8 +135,8 @@ const observedRevisionSchema = z.discriminatedUnion('state', [
             scope: z.enum(['whole_file', 'editor_projection', 'metadata_projection', 'body_partition',
                 'properties_partition', 'snippet_projection']),
             value: z.string().regex(/^[a-f0-9]{40}$/) }).strict(),
-        stat: z.object({ mtime: z.number().finite().nonnegative(),
-            size: z.number().finite().nonnegative() }).strict().optional() }).strict(),
+        stat: z.object({ mtime: z.number().nonnegative(),
+            size: z.number().nonnegative() }).strict().optional() }).strict(),
     z.object({ state: z.literal('unknown'), reason: z.enum(['not_captured', 'legacy', 'unstable_read']) }).strict(),
 ]).superRefine((revision, context) => {
     if (revision.state !== 'identified') return;
@@ -144,7 +144,7 @@ const observedRevisionSchema = z.discriminatedUnion('state', [
         ? ['whole_file', 'body_partition', 'properties_partition', 'snippet_projection'].includes(revision.digest.scope)
         : revision.basis === 'editor_snapshot' ? revision.digest.scope === 'editor_projection'
             : revision.digest.scope === 'metadata_projection';
-    if (!valid) context.addIssue({ code: z.ZodIssueCode.custom, message: 'Inconsistent revision scope' });
+    if (!valid) context.addIssue({ code: 'custom', message: 'Inconsistent revision scope' });
 });
 export function parseObservedSourceRevision(value: unknown): ObservedSourceRevision | undefined {
     const parsed = observedRevisionSchema.safeParse(value);
@@ -161,7 +161,7 @@ const taskSourceSchemaV2 = z.object({
 }).strict().superRefine((source, context) => {
     validateTaskSourceBoundary(source, context);
     if (source.revision.state === 'identified' && (!source.path || source.kind === 'web-source')) {
-        context.addIssue({ code: z.ZodIssueCode.custom, message: 'Identified source needs a verifiable note path' });
+        context.addIssue({ code: 'custom', message: 'Identified source needs a verifiable note path' });
     }
 });
 
@@ -172,7 +172,7 @@ function validateTaskSourceBoundary(source: { kind: string; boundary: string }, 
                 : source.boundary === 'current-note' || source.boundary === 'read-only-tool'
                     || source.boundary === 'vault';
     if (!validBoundary) {
-        context.addIssue({ code: z.ZodIssueCode.custom, message: 'Inconsistent task source boundary' });
+        context.addIssue({ code: 'custom', message: 'Inconsistent task source boundary' });
     }
 }
 const personalSchema = z.discriminatedUnion('state', [
@@ -196,7 +196,7 @@ const parentSchema = z.discriminatedUnion('state', [
         textHash: z.object({ algorithm: z.literal('sha256'), value: sha256 }).strict() }).strict(),
 ]);
 const pageletRevisionSchema = z.object({ path: sourcePath,
-    mtime: z.number().finite().nonnegative(), size: z.number().finite().nonnegative(),
+    mtime: z.number().nonnegative(), size: z.number().nonnegative(),
     contentHash: z.object({ algorithm: z.literal('unspecified'), value: shortText }).strict() }).strict();
 const legacyPageletSchema = z.discriminatedUnion('state', [
     z.object({ state: z.literal('none') }).strict(),
@@ -219,7 +219,7 @@ function validateTaskIdentity(task: { state: GenerationInputIdentityState;
     const valid = task.state === 'none' ? task.sources.length === 0
         : task.state === 'identified' ? task.sources.length > 0
             && task.sources.every(source => source.revision.state === 'identified') : true;
-    if (!valid) context.addIssue({ code: z.ZodIssueCode.custom, message: 'Inconsistent task source identity' });
+    if (!valid) context.addIssue({ code: 'custom', message: 'Inconsistent task source identity' });
 }
 const commonSnapshotFields = {
     inputPurpose: z.literal('writing'),

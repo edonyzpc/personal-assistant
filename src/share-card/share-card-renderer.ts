@@ -1562,7 +1562,6 @@ function removeLiteralBoundarySentinel(
         anchor.remove();
         return { node: parent, offset };
     } finally {
-        range.detach();
         anchor.remove();
     }
 }
@@ -1808,8 +1807,6 @@ export function appendShareCardStaticDomRange(
         return true;
     } catch {
         return false;
-    } finally {
-        range.detach();
     }
 }
 
@@ -2286,7 +2283,6 @@ function measureTableContentBounds(table: HTMLElement): Pick<DOMRect, "left" | "
     const range = table.ownerDocument.createRange();
     range.selectNodeContents(table);
     rectangles.push(range.getBoundingClientRect());
-    range.detach();
     const visible = rectangles.filter((rectangle) => rectangle.width > 0 || rectangle.height > 0);
     const bounds = visible.length > 0 ? visible : rectangles.slice(0, 1);
     return {

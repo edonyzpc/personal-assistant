@@ -4,6 +4,8 @@ import {
     ChatOpenAIResponses,
     type ChatOpenAICallOptions,
     type ChatOpenAIFields,
+    convertCompletionsDeltaToBaseMessageChunk,
+    convertCompletionsMessageToBaseMessage,
 } from '@langchain/openai';
 import type { BaseMessage, BaseMessageChunk } from '@langchain/core/messages';
 import type OpenAI from 'openai';
@@ -118,7 +120,12 @@ class PaChatOpenAICompletions extends ChatOpenAICompletions {
         defaultRole?: OpenAI.Chat.ChatCompletionRole,
     ): BaseMessageChunk {
         return preserveRefusal(
-            super._convertCompletionsDeltaToBaseMessageChunk(delta, rawResponse, defaultRole),
+            convertCompletionsDeltaToBaseMessageChunk({
+                delta,
+                rawResponse,
+                includeRawResponse: this.__includeRawResponse,
+                defaultRole,
+            }),
             delta.refusal,
         ) as BaseMessageChunk;
     }
@@ -127,7 +134,14 @@ class PaChatOpenAICompletions extends ChatOpenAICompletions {
         message: OpenAI.Chat.ChatCompletionMessage,
         rawResponse: OpenAI.Chat.ChatCompletion,
     ): BaseMessage {
-        return preserveRefusal(super._convertCompletionsMessageToBaseMessage(message, rawResponse), message.refusal);
+        return preserveRefusal(
+            convertCompletionsMessageToBaseMessage({
+                message,
+                rawResponse,
+                includeRawResponse: this.__includeRawResponse,
+            }),
+            message.refusal,
+        );
     }
 }
 

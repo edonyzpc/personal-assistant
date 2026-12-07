@@ -2052,7 +2052,6 @@ export class PluginManager extends Plugin {
                     (actionId) => this.undoMaintenanceMove(actionId),
                     (item) => this.confirmMemoryCandidateFromQueueItem(item),
                     (item) => this.dismissMemoryCandidateFromQueueItem(item),
-                    (record) => this.forgetConfirmedMemory(record),
                     {
                         onCorrect: (record, summary) => this.runPageletGovernedMemoryAction(
                             "correct",

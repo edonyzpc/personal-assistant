@@ -1,7 +1,7 @@
 # PA Tag Appearance Architecture
 
 Document status: Current
-Updated: 2026-10-09
+Updated: 2026-12-07
 Work item: B-166
 Authority: 已实现的标签身份、表面准入、设置提交与资源生命周期契约。
 Product contract: [PA Tag Appearance Product Spec](../product/specs/pa-tag-appearance-product-spec.md)
@@ -109,6 +109,7 @@ Properties 标签没有本功能可用的稳定公开 renderer hook，因此 DOM
 
 浅色值来自 [Product Spec palette](../product/specs/pa-tag-appearance-product-spec.md#light-palette-reference)。
 深色使用对应色系的暗底浅字，具体值由 CSS 与配色回归承接。
+`.theme-dark` 提供九组 PA 私有深色前景与背景变量。每个色系使用同一套匹配规则，并在未继承深色变量时使用原浅色值。
 `.pa-tag-appearance` 和 `data-pa-tag-color` 是外观作用的门；`--tag-*` / `--pill-*`
 只声明在已标记节点或拥有直接标记子节点的 native 片段，不在 body 无条件覆盖。
 默认与 hover 使用相同色对；采用约 3px 圆角、2px 6px 内边距、无阴影及装饰边框，

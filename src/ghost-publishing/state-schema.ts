@@ -4,10 +4,10 @@ export const GHOST_RECORD_LIMIT = 16 * 1024 * 1024;
 const identity = z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/);
 const digest = z.string().regex(/^[a-f0-9]{8}$/);
 const sha256Digest = z.string().regex(/^[a-f0-9]{64}$/);
-const date = z.string().datetime({ offset: true });
+const date = z.iso.datetime({ offset: true });
 const notePath = z.string().min(1).max(4096).refine((value) =>
     !value.startsWith("/") && !value.includes("\\") && !value.split("/").some((part) => part === ".." || part === "."));
-const webUrl = z.string().url().refine((value) => {
+const webUrl = z.url().refine((value) => {
     const url = new URL(value);
     return ["http:", "https:"].includes(url.protocol) && !url.username && !url.password;
 });
@@ -53,7 +53,7 @@ const sourceSchema = z.object({
     dependencies: z.array(z.object({
         path: notePath, kind: z.enum(["main", "embed"]), subpath: z.enum(["", "heading", "block"]),
         subpathValue: z.string().optional(), contentHash: sha256Digest,
-        mtime: z.number().finite().nonnegative().optional(), size: z.number().int().nonnegative().optional(),
+        mtime: z.number().nonnegative().optional(), size: z.number().int().nonnegative().optional(),
     }).strict()).min(1).max(1000),
 }).strict().refine((value) => value.dependencies[0].kind === "main" && value.dependencies[0].path === value.targetPath);
 

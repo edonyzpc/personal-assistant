@@ -1,4 +1,5 @@
 import type { Component } from 'obsidian';
+import { getPlatformRuntimeTimerScope } from '../platform-dom';
 
 export type NativeMarkdownRenderPhase = 'primary' | 'fallback' | 'error';
 
@@ -84,11 +85,10 @@ function schedulerFor(document: Document | null): NativeMarkdownScheduler {
             now: () => ownerWindow.performance.now(),
         };
     }
-    const globalScope = globalThis as typeof globalThis & { performance?: { now(): number } };
     return {
-        setTimeout: (callback, milliseconds) => globalThis.setTimeout(callback, milliseconds),
-        clearTimeout: timer => globalThis.clearTimeout(timer as number),
-        now: () => globalScope.performance?.now() ?? Date.now(),
+        setTimeout: (callback, milliseconds) => getPlatformRuntimeTimerScope().setTimeout(callback, milliseconds),
+        clearTimeout: timer => getPlatformRuntimeTimerScope().clearTimeout(timer),
+        now: () => (typeof performance === 'undefined' ? undefined : performance?.now()) ?? Date.now(),
     };
 }
 

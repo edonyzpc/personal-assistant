@@ -1,4 +1,4 @@
-import { useId, useMemo, useRef, useState } from 'react';
+import { Fragment, useId, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import type { DebugContent, DebugEvent, DebugSessionDetail, DebugUsage } from '../types';
 import { DebugIcon } from './DebugIcon';
@@ -126,7 +126,9 @@ export function NodeInspector({ event, contents, session, loading, failed, durat
                         <dt>{t('plugin.agentDebug.endTime')}</dt><dd>{debugDuration(endMs)}</dd>
                         <dt>{t('plugin.agentDebug.duration')}</dt><dd>{debugDuration(durationMs)}</dd>
                         <dt>{t('plugin.agentDebug.time')}</dt><dd>{time(event.timestamp)}</dd>
-                        {timing.map(([key, value]) => <div className="pa-agent-debug-fact-row" key={key}><dt>{label('field', key)}</dt><dd>{String(value)}</dd></div>)}
+                        {timing.map(([key, value]) => <Fragment key={key}>
+                            <dt>{label('field', key)}</dt><dd>{String(value)}</dd>
+                        </Fragment>)}
                     </dl>
                 </section>
                 <section className="pa-agent-debug-content-group"><h4 className="pa-agent-debug-content-heading">{t('plugin.agentDebug.usage')}</h4>
@@ -139,9 +141,9 @@ export function NodeInspector({ event, contents, session, loading, failed, durat
                 </section>
                 {parameters.length > 0 && <details className="pa-agent-debug-content-group">
                     <summary className="pa-agent-debug-content-heading">{t('plugin.agentDebug.parameters')}</summary>
-                    <dl className="pa-agent-debug-facts">{parameters.map(([key, value]) => <div className="pa-agent-debug-fact-row" key={key}>
+                    <dl className="pa-agent-debug-facts">{parameters.map(([key, value]) => <Fragment key={key}>
                         <dt>{label('field', key)}</dt><dd>{key === 'purpose' ? label('purpose', String(value)) : String(value)}</dd>
-                    </div>)}</dl>
+                    </Fragment>)}</dl>
                 </details>}
             </section>
         </div>

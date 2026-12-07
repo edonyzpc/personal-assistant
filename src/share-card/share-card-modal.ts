@@ -447,8 +447,6 @@ export class ShareCardModal extends Modal {
         fieldsEl.classList.add("pa-share-card-fields");
         controlsEl.appendChild(fieldsEl);
 
-        const appearanceRow = ownerDocument.win.createDiv();
-        appearanceRow.classList.add("pa-share-card-appearance-row");
         const appearanceLabel = ownerDocument.win.createEl("label");
         appearanceLabel.classList.add("pa-share-card-appearance-label");
         appearanceLabel.textContent = t("plugin.shareCard.appearance");
@@ -471,13 +469,10 @@ export class ShareCardModal extends Modal {
         appearanceSelect.addEventListener("change", () => {
             void this.changeAppearance(appearanceSelect.value as ShareCardAppearanceChoice);
         });
-        appearanceRow.appendChild(appearanceLabel);
-        appearanceRow.appendChild(appearanceSelect);
-        fieldsEl.appendChild(appearanceRow);
+        fieldsEl.appendChild(appearanceLabel);
+        fieldsEl.appendChild(appearanceSelect);
         this.appearanceSelectEl = appearanceSelect;
 
-        const sharerRow = ownerDocument.win.createDiv();
-        sharerRow.classList.add("pa-share-card-sharer-row");
         const sharerLabel = ownerDocument.win.createEl("label");
         sharerLabel.classList.add("pa-share-card-sharer-label");
         const sharerLabelText = ownerDocument.win.createSpan();
@@ -490,7 +485,6 @@ export class ShareCardModal extends Modal {
         const sharerInput = ownerDocument.win.createEl("input");
         const sharerInputId = `${titleId}-sharer-name`;
         sharerLabel.setAttribute("for", sharerInputId);
-        sharerRow.appendChild(sharerLabel);
         sharerInput.type = "text";
         sharerInput.id = sharerInputId;
         sharerInput.classList.add("pa-share-card-sharer-input");
@@ -501,19 +495,16 @@ export class ShareCardModal extends Modal {
         sharerInput.addEventListener("input", () => {
             this.updateSharerName(sharerInput.value);
         });
-        sharerRow.appendChild(sharerInput);
+        fieldsEl.appendChild(sharerLabel);
+        fieldsEl.appendChild(sharerInput);
         this.sharerNameInputEl = sharerInput;
-        fieldsEl.appendChild(sharerRow);
 
-        const folderRow = ownerDocument.win.createDiv();
-        folderRow.classList.add("pa-share-card-folder-row");
         const folderLabel = ownerDocument.win.createEl("label");
         folderLabel.classList.add("pa-share-card-folder-label");
         folderLabel.textContent = t("plugin.shareCard.saveFolder");
         const folderInput = ownerDocument.win.createEl("input");
         const folderInputId = `${titleId}-save-folder`;
         folderLabel.setAttribute("for", folderInputId);
-        folderRow.appendChild(folderLabel);
         const folderField = ownerDocument.win.createDiv();
         folderField.classList.add("pa-share-card-folder-field");
         const folderIcon = ownerDocument.win.createSpan();
@@ -541,9 +532,9 @@ export class ShareCardModal extends Modal {
         };
         folderInput.addEventListener("input", updateFolderDescription);
         updateFolderDescription();
-        folderRow.appendChild(folderField);
+        fieldsEl.appendChild(folderLabel);
+        fieldsEl.appendChild(folderField);
         this.folderInputEl = folderInput;
-        fieldsEl.appendChild(folderRow);
         this.folderSuggest = attachFolderSuggest(this.app, folderInput);
 
         const actionsEl = ownerDocument.win.createDiv();

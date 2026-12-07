@@ -10,7 +10,7 @@ const librarySchema = z.object({
 }).strict();
 const settingsSchema = z.object({
     siteUrl: z.string().max(2048), defaultVisibility: z.enum(["public", "members", "paid"]),
-    maxUploadBytes: z.number().int().positive().safe().optional(),
+    maxUploadBytes: z.number().int().positive().optional(),
     profile: z.object({ prism: librarySchema.optional(), mermaid: librarySchema.optional(), katex: librarySchema.optional() }).strict(),
 }).strict();
 export type GhostPublishingSettings = z.infer<typeof settingsSchema>;

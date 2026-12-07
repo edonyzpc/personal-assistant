@@ -615,7 +615,6 @@ function configureSqliteLogging(): void {
                 console.error(...args);
             }
         },
-        log: (...args: unknown[]) => console.log(...args),
         debug: (...args: unknown[]) => console.debug(...args),
     };
 }

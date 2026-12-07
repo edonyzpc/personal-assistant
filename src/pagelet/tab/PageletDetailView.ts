@@ -144,25 +144,6 @@ function clonePageletDetailPayload(payload: PageletDetailPayload): PageletDetail
         copy.extra = {};
         if (payload.extra.connections) copy.extra.connections = [...payload.extra.connections];
         if (typeof payload.extra.markdown === "string") copy.extra.markdown = payload.extra.markdown;
-        if (payload.extra.reviewQueue) {
-            copy.extra.reviewQueue = {
-                totalCount: payload.extra.reviewQueue.totalCount,
-                items: payload.extra.reviewQueue.items.map((item) => ({
-                    ...item,
-                    scope: {
-                        ...item.scope,
-                        paths: item.scope.paths ? [...item.scope.paths] : undefined,
-                        tags: item.scope.tags ? [...item.scope.tags] : undefined,
-                    },
-                    sourceRefs: item.sourceRefs.map((ref) => ({
-                        ...ref,
-                        whyShown: ref.whyShown ? [...ref.whyShown] : undefined,
-                    })),
-                    whyShown: [...item.whyShown],
-                    metadata: item.metadata ? { ...item.metadata } : undefined,
-                })),
-            };
-        }
         if (payload.extra.contextPager) {
             copy.extra.contextPager = {
                 ...payload.extra.contextPager,
@@ -341,11 +322,6 @@ export class PageletDetailView extends ItemView {
     private readonly onUndoMaintenanceAction?: (actionId: string) => Promise<MaintenanceMoveUndoResult>;
     private readonly onConfirmMemoryCandidate?: (item: ReviewQueueItem) => Promise<{ ok: boolean; message: string }>;
     private readonly onDismissMemoryCandidate?: (item: ReviewQueueItem) => Promise<{ ok: boolean; message: string }>;
-    private readonly onForgetConfirmedMemory?: (record: ConfirmedMemoryRecord) => Promise<{
-        ok: boolean;
-        message: string;
-        record?: ConfirmedMemoryRecord;
-    }>;
     private readonly memoryCallbacks: PageletMemoryLifecycleCallbacks;
     private renderer: TabView | null = null;
     private title: string;
@@ -366,11 +342,6 @@ export class PageletDetailView extends ItemView {
         onUndoMaintenanceAction?: (actionId: string) => Promise<MaintenanceMoveUndoResult>,
         onConfirmMemoryCandidate?: (item: ReviewQueueItem) => Promise<{ ok: boolean; message: string }>,
         onDismissMemoryCandidate?: (item: ReviewQueueItem) => Promise<{ ok: boolean; message: string }>,
-        onForgetConfirmedMemory?: (record: ConfirmedMemoryRecord) => Promise<{
-            ok: boolean;
-            message: string;
-            record?: ConfirmedMemoryRecord;
-        }>,
         memoryCallbacks: PageletMemoryLifecycleCallbacks = {},
         onViewClosed?: (view: PageletDetailView) => void,
     ) {
@@ -381,7 +352,6 @@ export class PageletDetailView extends ItemView {
         this.onUndoMaintenanceAction = onUndoMaintenanceAction;
         this.onConfirmMemoryCandidate = onConfirmMemoryCandidate;
         this.onDismissMemoryCandidate = onDismissMemoryCandidate;
-        this.onForgetConfirmedMemory = onForgetConfirmedMemory;
         this.memoryCallbacks = memoryCallbacks;
         this.onViewClosed = onViewClosed;
         this.locale = getLocale();
@@ -443,7 +413,7 @@ export class PageletDetailView extends ItemView {
             onResumeUse: this.memoryCallbacks.onResumeUse
                 ? (record) => this.resumeConfirmedMemory(record)
                 : undefined,
-            onForget: (this.memoryCallbacks.onForget || this.onForgetConfirmedMemory)
+            onForget: this.memoryCallbacks.onForget
                 ? (record) => this.forgetConfirmedMemory(record)
                 : undefined,
             onUndoRecentChange: this.memoryCallbacks.onUndoRecentChange
@@ -703,7 +673,7 @@ export class PageletDetailView extends ItemView {
     }
 
     private async forgetConfirmedMemory(record: ConfirmedMemoryRecord): Promise<MemoryRecordActionResult> {
-        const callback = this.memoryCallbacks.onForget ?? this.onForgetConfirmedMemory;
+        const callback = this.memoryCallbacks.onForget;
         if (!callback) return this.memoryActionUnavailable();
         return this.applyMemoryActionResult(await callback(record));
     }

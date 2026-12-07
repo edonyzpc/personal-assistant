@@ -85,8 +85,6 @@ export interface TabViewOptions {
     onUndoRecentChange?: (change: PanelMemoryRecentChange) => Promise<MemoryRecordActionResult>;
     onOpenSource?: (path: string) => void;
     onOpenMemorySettings?: (targetId?: string) => void;
-    /** @deprecated Use onForget. Kept while the plugin host migrates. */
-    onForgetConfirmedMemory?: (record: ConfirmedMemoryRecord) => Promise<MemoryCandidateActionResult>;
 }
 
 type TabOpenOptions = Pick<PageletDetailPayload, "layoutType" | "extra" | "sourcePath" | "summarySaveNote" | "restoredFromState" | "entryReason" | "deliveryTarget" | "reading">;
@@ -564,7 +562,7 @@ export class TabView {
                         onCorrect: this.options.onCorrect,
                         onPauseUse: this.options.onPauseUse,
                         onResumeUse: this.options.onResumeUse,
-                        onForget: this.options.onForget ?? this.options.onForgetConfirmedMemory,
+                        onForget: this.options.onForget,
                         onUndoRecentChange: this.options.onUndoRecentChange,
                         onOpenSource: this.options.onOpenSource,
                         onOpenMemorySettings: this.options.onOpenMemorySettings,
@@ -581,7 +579,7 @@ export class TabView {
                         onCorrect: this.options.onCorrect,
                         onPauseUse: this.options.onPauseUse,
                         onResumeUse: this.options.onResumeUse,
-                        onForget: this.options.onForget ?? this.options.onForgetConfirmedMemory,
+                        onForget: this.options.onForget,
                         onUndoRecentChange: this.options.onUndoRecentChange,
                         onOpenSource: this.options.onOpenSource,
                         onOpenMemorySettings: this.options.onOpenMemorySettings,
@@ -620,7 +618,7 @@ export class TabView {
                     onCorrect: this.options.onCorrect,
                     onPauseUse: this.options.onPauseUse,
                     onResumeUse: this.options.onResumeUse,
-                    onForget: this.options.onForget ?? this.options.onForgetConfirmedMemory,
+                    onForget: this.options.onForget,
                     onUndoRecentChange: this.options.onUndoRecentChange,
                     onOpenSource: this.options.onOpenSource,
                     onOpenMemorySettings: this.options.onOpenMemorySettings,
@@ -1323,7 +1321,7 @@ export class TabView {
             onCorrect: this.options.onCorrect,
             onPauseUse: this.options.onPauseUse,
             onResumeUse: this.options.onResumeUse,
-            onForget: this.options.onForget ?? this.options.onForgetConfirmedMemory,
+            onForget: this.options.onForget,
             onUndoRecentChange: this.options.onUndoRecentChange,
             onOpenSource: this.options.onOpenSource,
             onOpenMemorySettings: this.options.onOpenMemorySettings,

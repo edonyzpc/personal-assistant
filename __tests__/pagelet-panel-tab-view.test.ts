@@ -1342,7 +1342,6 @@ describe("Pagelet panel and tab view regressions", () => {
             undefined,
             undefined,
             undefined,
-            undefined,
             {},
             closedView => {
                 closed.push(closedView.getNoteAnchorPath() ?? "none");
@@ -1622,8 +1621,8 @@ describe("Pagelet panel and tab view regressions", () => {
         const confirmPrompt = jest.fn((_message?: string) => true);
         globalRecord.confirm = confirmPrompt;
         const tab = new TabView("en", {
-            onForgetConfirmedMemory: forgetMemory,
-        } as never);
+            onForget: forgetMemory,
+        });
 
         tab.mount(container as unknown as HTMLElement);
         tab.open("Pagelet — Detail View", [], {
@@ -1931,7 +1930,6 @@ describe("Pagelet panel and tab view regressions", () => {
             undefined,
             undefined,
             undefined,
-            undefined,
             callbacks,
         );
         const first = createView();
@@ -2031,7 +2029,6 @@ describe("Pagelet panel and tab view regressions", () => {
             undefined,
             undefined,
             undefined,
-            undefined,
             { resolveContextualMemory, onOpenMemorySettings: jest.fn() },
         );
         await view.onOpen();
@@ -2102,7 +2099,7 @@ describe("Pagelet panel and tab view regressions", () => {
         else delete state.payload.contextualMemory;
 
         const restored = new PageletDetailView({} as never, () => "en", undefined, undefined,
-            undefined, undefined, undefined, undefined, {
+            undefined, undefined, undefined, {
                 resolveContextualMemory: () => ({
                     governanceMode: "effect_based",
                     records: [record],
@@ -2291,7 +2288,7 @@ describe("Pagelet panel and tab view regressions", () => {
             const state = first.getState();
 
             const restored = new PageletDetailView({} as never, () => "en", undefined,
-                undefined, undefined, undefined, undefined, undefined,
+                undefined, undefined, undefined, undefined,
                 {
                     resolveContextualMemory: () => {
                         if (outcome === "throws") throw new Error("repository unavailable");
@@ -2339,7 +2336,6 @@ describe("Pagelet panel and tab view regressions", () => {
             undefined,
             undefined,
             undefined,
-            undefined,
             { onPauseUse, onResumeUse },
         );
         await view.onOpen();
@@ -2379,7 +2375,6 @@ describe("Pagelet panel and tab view regressions", () => {
         const view = new PageletDetailView(
             {} as never,
             () => "en",
-            undefined,
             undefined,
             undefined,
             undefined,
@@ -3504,7 +3499,7 @@ describe("Pagelet panel and tab view regressions", () => {
             undefined,
             undefined,
             undefined,
-            onForget,
+            { onForget },
         );
 
         await view.onOpen();

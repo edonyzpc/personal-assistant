@@ -20,4 +20,4 @@ Work item: B-203
 
 ## 托管复查
 
-B-203/AC-01 待正式版实测。约 50 条及去掉 Caution 两个目标分别核验，预计值 68 条仍高于数量目标。正式版发布后以对应 Release 评分卡记录版本、提交、Warnings、Other、Disclosures、Error 和公开 Review。需要进一步优化时，以实际评分卡定位有收益的候选。[T-019](../../backlog.md#触发型评估)
+2026-12-07，正式版 3.1.4 的 Release 审核对应提交 `082f3a67a57ee7ebf8537b254b253340fada6291`，状态 `Completed`。维护页与公开目录均显示当前版本 3.1.4，未显示 Error。公开评分卡由 134 条 Warnings 降至 68 条，实际减少 66 条。Other 35、Disclosures 11、Passed 6。公开 Review 仍为 `Caution`，显示 103 个扫描问题。约 50 条与移除 `Caution` 的目标均未达成，继续优化以本次托管报告为基线。[发行审核](https://community.obsidian.md/account/plugins/personal-assistant) · [公开评分卡](https://community.obsidian.md/plugins/personal-assistant#scorecard) · [T-019](../../backlog.md#触发型评估)
