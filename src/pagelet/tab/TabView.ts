@@ -406,7 +406,7 @@ export class TabView {
     private scrollTabNavTarget(target: Element): void {
         this.readingPosition?.cancelRestore();
         this.ui.getState().setSavedInsightRestoreTargetId(null);
-        const details = target.closest(".pa-pagelet-tab-context-pager-details") as HTMLDetailsElement | null;
+        const details = target.closest<HTMLDetailsElement>(".pa-pagelet-tab-context-pager-details");
         if (details) {
             details.open = true;
             details.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -983,7 +983,7 @@ export class TabView {
         button.setAttribute("type", "button");
         button.addEventListener("click", () => {
             if (this.reading !== reading || latest.length === 0) return;
-            void this.selectReading(latest[0]!, latest);
+            void this.selectReading(latest[0], latest);
         });
         button.classList.add("pa-pagelet-reading-candidate--new");
         updateEl.appendChild(button);

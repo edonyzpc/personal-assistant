@@ -2385,6 +2385,10 @@ export class SettingTab extends PluginSettingTab {
                 )
             ));
             primaryFields.forEach((control) => control.classList.add("pa-setting-form-input"));
+            for (const control of controls) {
+                if (!control.matches("button")) continue;
+                control.classList.toggle("pa-setting-text-button", !control.querySelector("svg"));
+            }
             let layoutClass = "pa-setting-layout--compact";
             if (skillPicker || controls.some((control) => control.matches("textarea"))) {
                 layoutClass = "pa-setting-layout--stacked";

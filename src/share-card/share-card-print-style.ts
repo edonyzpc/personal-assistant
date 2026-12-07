@@ -117,7 +117,7 @@ function createElement(
     for (const [name, value] of Object.entries(attributes)) {
         element.setAttribute(name, value);
     }
-    return element as SVGElement;
+    return element;
 }
 
 function appendFilterDefinition(
@@ -132,10 +132,6 @@ function appendFilterDefinition(
         "width": "0",
     });
     svg.classList.add("pa-share-card-print-defs");
-    svg.style.setProperty("position", "absolute");
-    svg.style.setProperty("width", "0");
-    svg.style.setProperty("height", "0");
-    svg.style.setProperty("pointer-events", "none");
 
     const defs = createElement(cardEl.ownerDocument, "defs", {});
     const filter = createElement(cardEl.ownerDocument, "filter", {

@@ -1,4 +1,4 @@
-import { getPlatformCrypto } from "../../platform-dom";
+import { getPlatformCrypto, getPlatformRuntimeTimerScope } from "../../platform-dom";
 import {
     OperationsValidationError,
     isCoreWriteToolName,
@@ -154,7 +154,8 @@ export class OperationsIntentController {
     private readonly contextUndone = new Map<string, Set<string>>();
     private readonly contextUndoResults = new Map<string, UndoResult[]>();
     private readonly expiredIntentIds = new Map<string, string>();
-    private readonly expirationTimers = new Map<string, ReturnType<typeof setTimeout>>();
+    private readonly expirationTimers = new Map<string, unknown>();
+    private readonly timerScope = getPlatformRuntimeTimerScope();
     private disposed = false;
     private lifecycleEpoch = 0;
     /**
@@ -1136,7 +1137,7 @@ export class OperationsIntentController {
         if (this.disposed) return;
         this.disposed = true;
         this.lifecycleEpoch += 1;
-        for (const timer of this.expirationTimers.values()) clearTimeout(timer);
+        for (const timer of this.expirationTimers.values()) this.timerScope.clearTimeout(timer);
         this.expirationTimers.clear();
         this.intents.clear();
         this.terminalStates.clear();
@@ -1913,8 +1914,8 @@ export class OperationsIntentController {
     }
 
     private scheduleExpiration(intent: OperationsIntent): void {
-        const timer = setTimeout(() => this.expireIntent(intent.id), Math.max(0, intent.expiresAt - this.now()));
-        if (typeof timer === "object" && "unref" in timer && typeof timer.unref === "function") timer.unref();
+        const timer = this.timerScope.setTimeout(() => this.expireIntent(intent.id), Math.max(0, intent.expiresAt - this.now()));
+        if (timer !== null && typeof timer === "object" && "unref" in timer && typeof timer.unref === "function") timer.unref();
         this.expirationTimers.set(intent.id, timer);
     }
 
@@ -1937,7 +1938,7 @@ export class OperationsIntentController {
 
     private clearExpiration(intentId: string): void {
         const timer = this.expirationTimers.get(intentId);
-        if (timer !== undefined) clearTimeout(timer);
+        if (timer !== undefined) this.timerScope.clearTimeout(timer);
         this.expirationTimers.delete(intentId);
     }
 

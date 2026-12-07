@@ -224,7 +224,7 @@ export function getDeviceId(): string {
 }
 
 export function createDeviceId(): string {
-    const cryptoApi = getPlatformCrypto() as (Crypto & { randomUUID?: () => string }) | undefined;
+    const cryptoApi = getPlatformCrypto();
     if (cryptoApi && typeof cryptoApi.randomUUID === "function") {
         return cryptoApi.randomUUID();
     }

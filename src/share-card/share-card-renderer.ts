@@ -28,6 +28,7 @@ import {
 import { SHARE_CARD_FONT_FAMILY } from "./share-card-font";
 import { ensurePaperReady, getPaperDataUri } from "./share-card-paper";
 import { normalizeShareCardCssForAudit } from "./share-card-resources";
+import { getPlatformRuntimeTimerScope } from "../platform-dom";
 
 const HARD_REMOVED_SELECTOR = ["script", "style", "link", "base", "meta"].join(",");
 const PLACEHOLDER_SELECTOR = [
@@ -325,6 +326,7 @@ export class ShareCardRenderer {
     private preparedFinalPageUsedPlainTextFallback = false;
     private readonly constrainedPreparedPages = new Set<string>();
     private readonly waitForFrame: (ownerDocument: Document) => Promise<void>;
+    private readonly ownerWindow: Window | null;
     private readonly createComponent: () => Component;
     private readonly readinessTimeoutMs: number;
     private readonly lifecycleController = new AbortController();
@@ -337,6 +339,7 @@ export class ShareCardRenderer {
         private readonly ownerDocument: Document,
         options: ShareCardRendererOptions = {},
     ) {
+        this.ownerWindow = ownerDocument.defaultView;
         this.waitForFrame = options.waitForFrame ?? waitForOwnerDocumentFrame;
         this.createComponent = options.createComponent ?? (() => new Component());
         this.readinessTimeoutMs = options.readinessTimeoutMs ?? DEFAULT_READINESS_TIMEOUT_MS;
@@ -843,9 +846,16 @@ export class ShareCardRenderer {
         const remaining = deadline - Date.now();
         if (remaining <= 0) throw new ShareCardRenderReadinessError();
 
-        let timer: ReturnType<typeof setTimeout> | undefined;
+        const ownerWindow = this.ownerWindow;
+        const timerScope = ownerWindow
+            ? {
+                setTimeout: (callback: TimerHandler, milliseconds?: number) => ownerWindow.setTimeout(callback, milliseconds),
+                clearTimeout: (timer: unknown) => ownerWindow.clearTimeout(timer as number),
+            }
+            : getPlatformRuntimeTimerScope();
+        let timer: unknown;
         const timedOut = new Promise<"timeout">((resolve) => {
-            timer = setTimeout(() => resolve("timeout"), remaining);
+            timer = timerScope.setTimeout(() => resolve("timeout"), remaining);
         });
         try {
             const result = await Promise.race([
@@ -857,7 +867,7 @@ export class ShareCardRenderer {
             if (result.type === "timeout") throw new ShareCardRenderReadinessError();
             return result.value;
         } finally {
-            if (timer !== undefined) clearTimeout(timer);
+            if (timer !== undefined) timerScope.clearTimeout(timer);
         }
     }
 

@@ -1,3 +1,5 @@
+import { getPlatformRuntimeTimerScope } from "../platform-dom";
+
 export type InterruptibleMacrotaskOutcome = "yielded" | "aborted" | "deadline";
 
 export interface InterruptibleMacrotaskOptions {
@@ -46,93 +48,78 @@ export async function runInterruptibleParallelGroup<T extends readonly unknown[]
  * Yields through a real macrotask without allowing a throttled scheduler to
  * hide work after the parent invocation or absolute deadline has ended.
  */
-export function waitForInterruptibleMacrotask(
+export async function waitForInterruptibleMacrotask(
     options: InterruptibleMacrotaskOptions,
 ): Promise<InterruptibleMacrotaskOutcome> {
     const yieldMacrotask = options.yieldMacrotask ?? defaultMacrotask;
-    return new Promise<InterruptibleMacrotaskOutcome>((resolve, reject) => {
-        let settled = false;
-        let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
+    if (options.signal?.aborted) return "aborted";
+    if (options.absoluteDeadlineMs !== undefined && options.now() >= options.absoluteDeadlineMs) {
+        return "deadline";
+    }
 
-        const cleanup = () => {
-            if (deadlineTimer !== undefined) clearTimeout(deadlineTimer);
-            options.signal?.removeEventListener("abort", onAbort);
-        };
-        const settle = (outcome: InterruptibleMacrotaskOutcome) => {
-            if (settled) return;
-            settled = true;
-            cleanup();
-            resolve(outcome);
-        };
-        const fail = (error: unknown) => {
-            if (settled) return;
-            settled = true;
-            cleanup();
-            reject(error);
-        };
-        const onAbort = () => settle("aborted");
+    let deadlineTimer: unknown;
+    const timerScope = getPlatformRuntimeTimerScope();
+    let removeAbortListener = (): void => undefined;
+    const cleanup = () => {
+        if (deadlineTimer !== undefined) timerScope.clearTimeout(deadlineTimer);
+        removeAbortListener();
+    };
+    const interruption = new Promise<InterruptibleMacrotaskOutcome>(resolve => {
+        const onAbort = () => resolve("aborted");
+        removeAbortListener = () => options.signal?.removeEventListener("abort", onAbort);
+        options.signal?.addEventListener("abort", onAbort, { once: true });
+        // Close the check-to-listen race if the signal aborted synchronously.
+        if (options.signal?.aborted) {
+            resolve("aborted");
+            return;
+        }
         const scheduleDeadline = () => {
             if (options.absoluteDeadlineMs === undefined) return;
             const remainingMs = options.absoluteDeadlineMs - options.now();
             if (remainingMs <= 0) {
-                settle("deadline");
+                resolve("deadline");
                 return;
             }
             if (!Number.isFinite(remainingMs)) return;
             // Clamp only exceptionally distant deadlines; recheck the injected
             // clock before settling so clock adjustments retain absolute-time
             // semantics.
-            deadlineTimer = setTimeout(() => {
+            deadlineTimer = timerScope.setTimeout(() => {
                 deadlineTimer = undefined;
                 if (
                     options.absoluteDeadlineMs !== undefined
                     && options.now() >= options.absoluteDeadlineMs
-                ) settle("deadline");
+                ) resolve("deadline");
                 else scheduleDeadline();
             }, Math.min(remainingMs, 0x7fffffff));
         };
-
-        if (options.signal?.aborted) {
-            settle("aborted");
-            return;
-        }
-        if (
-            options.absoluteDeadlineMs !== undefined
-            && options.now() >= options.absoluteDeadlineMs
-        ) {
-            settle("deadline");
-            return;
-        }
-        options.signal?.addEventListener("abort", onAbort, { once: true });
-        // Close the check-to-listen race if the signal aborted synchronously.
-        if (options.signal?.aborted) {
-            settle("aborted");
-            return;
-        }
         scheduleDeadline();
-
-        try {
-            void yieldMacrotask().then(
-                () => settle("yielded"),
-                (error) => fail(error),
-            );
-        } catch (error) {
-            fail(error);
-        }
     });
+    try {
+        return await Promise.race([
+            yieldMacrotask().then(() => "yielded" as const),
+            interruption,
+        ]);
+    } finally {
+        cleanup();
+    }
 }
 
 function defaultMacrotask(): Promise<void> {
-    const taskScheduler = (self as typeof self & {
+    type SchedulerGlobal = typeof self & {
         scheduler?: {
             postTask?: (
                 callback: () => void,
                 options?: { priority?: "user-blocking" | "user-visible" | "background" },
             ) => Promise<void>;
         };
-    }).scheduler;
-    if (typeof taskScheduler?.postTask === "function") {
-        return taskScheduler.postTask(() => undefined, { priority: "user-visible" });
+    };
+    if (typeof self !== "undefined") {
+        const schedulerGlobal: SchedulerGlobal = self;
+        const taskScheduler = schedulerGlobal.scheduler;
+        if (typeof taskScheduler?.postTask === "function") {
+            return taskScheduler.postTask(() => undefined, { priority: "user-visible" });
+        }
     }
     if (typeof MessageChannel !== "undefined") {
         return new Promise((resolve) => {
@@ -145,5 +132,6 @@ function defaultMacrotask(): Promise<void> {
             channel.port2.postMessage(undefined);
         });
     }
-    return new Promise((resolve) => setTimeout(resolve, 0));
+    const timerScope = getPlatformRuntimeTimerScope();
+    return new Promise((resolve) => { timerScope.setTimeout(resolve, 0); });
 }

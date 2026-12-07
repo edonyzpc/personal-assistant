@@ -8,6 +8,7 @@ import type {
     PageletDeepDiscoverControllerResult,
     PageletAgentRuntimeCompletion,
 } from "./types";
+import { getPlatformRuntimeTimerScope } from "../../platform-dom";
 
 export interface PageletDeepDiscoverActivity {
     readonly phase: "idle" | "queued" | "preparing" | "running";
@@ -73,8 +74,9 @@ export class PageletDeepDiscoverScheduler {
 
     constructor(private readonly options: PageletDeepDiscoverSchedulerOptions) {
         this.delayMs = Math.max(0, options.delayMs ?? 5_000);
-        this.setTimer = options.setTimer ?? ((callback, delayMs) => setTimeout(callback, delayMs));
-        this.clearTimer = options.clearTimer ?? ((timer) => clearTimeout(timer));
+        const timerScope = getPlatformRuntimeTimerScope();
+        this.setTimer = options.setTimer ?? ((callback, delayMs) => timerScope.setTimeout(callback, delayMs) as ReturnType<typeof setTimeout>);
+        this.clearTimer = options.clearTimer ?? ((timer) => timerScope.clearTimeout(timer));
     }
 
     schedule(

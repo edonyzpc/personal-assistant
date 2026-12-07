@@ -303,32 +303,29 @@ const withLocalAbort = async <T>(
         throw createAbortError();
     }
 
-    return await new Promise<T>((resolve, reject) => {
-        let settled = false;
-        const cleanup = () => signal.removeEventListener('abort', onAbort);
+    let cleanup = (): void => undefined;
+    const aborted = new Promise<never>((_, reject) => {
         const onAbort = () => {
-            if (settled) return;
-            settled = true;
             cleanup();
             onDetached();
             reject(createAbortError());
         };
+        cleanup = () => signal.removeEventListener('abort', onAbort);
         signal.addEventListener('abort', onAbort, { once: true });
+    });
+    return await Promise.race([
         promise.then(
             (value) => {
-                if (settled) return;
-                settled = true;
                 cleanup();
-                resolve(value);
+                return value;
             },
             (error) => {
-                if (settled) return;
-                settled = true;
                 cleanup();
-                reject(error);
+                throw error;
             },
-        );
-    });
+        ),
+        aborted,
+    ]);
 };
 
 const copyArrayBufferView = (view: ArrayBufferView): ArrayBuffer => {

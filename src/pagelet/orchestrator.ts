@@ -17,6 +17,7 @@ import type { WorkspaceLeaf } from "obsidian";
 
 import { getPageletUiLanguage, pageletT } from "../locales/pagelet";
 import {
+    getPlatformRuntimeTimerScope,
     clearPlatformTimeout,
     getPlatformDocument,
     setPlatformTimeout,
@@ -160,7 +161,8 @@ export class PageletOrchestrator {
     private foregroundRouteToken = 0;
     private backgroundDiscoveryEnabled: boolean;
     private backgroundDiscoveryEpoch = 0;
-    private readonly activeForegroundTimers = new Set<ReturnType<typeof setTimeout>>();
+    private readonly activeForegroundTimers = new Set<unknown>();
+    private readonly foregroundTimerScope = getPlatformRuntimeTimerScope();
     private destroyed = false;
 
     // ---- Constants --------------------------------------------------------
@@ -404,7 +406,7 @@ export class PageletOrchestrator {
 
         this.clearIdleTimer();
         this.clearActivityDebounce();
-        for (const timer of this.activeForegroundTimers) clearTimeout(timer);
+        for (const timer of this.activeForegroundTimers) this.foregroundTimerScope.clearTimeout(timer);
         this.activeForegroundTimers.clear();
         this.escapeListenerDocument?.removeEventListener("keydown", this.handleEscape, true);
         this.escapeListenerDocument = null;
@@ -1347,12 +1349,12 @@ export class PageletOrchestrator {
     }
 
     private withForegroundTimeout<T>(promise: Promise<T>): Promise<T> {
-        let timer: ReturnType<typeof setTimeout>;
-        const cleanup = (): void => { clearTimeout(timer); this.activeForegroundTimers.delete(timer); };
+        let timer: unknown;
+        const cleanup = (): void => { this.foregroundTimerScope.clearTimeout(timer); this.activeForegroundTimers.delete(timer); };
         return Promise.race([
             promise.finally(cleanup),
             new Promise<never>((_, reject) => {
-                timer = setTimeout(() => { cleanup(); reject(new Error("Foreground LLM call timed out")); },
+                timer = this.foregroundTimerScope.setTimeout(() => { cleanup(); reject(new Error("Foreground LLM call timed out")); },
                     PageletOrchestrator.FOREGROUND_TIMEOUT_MS);
                 this.activeForegroundTimers.add(timer);
             }),

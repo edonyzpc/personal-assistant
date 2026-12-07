@@ -1,5 +1,5 @@
 import type { App } from 'obsidian';
-import { getPlatformCrypto } from '../platform-dom';
+import { getPlatformCrypto, getPlatformRuntimeTimerScope } from '../platform-dom';
 import type { ReadingSnapshot } from './reading-position';
 
 export const UI_RECOVERY_KEY = 'personal-assistant:ui-recovery:v1';
@@ -66,7 +66,8 @@ export function deleteConversationRecovery(app: App, conversationId: string): vo
 /** Persistence projection only: ComposerDraft remains the edit/consume/revision owner. */
 export class LocalRecovery<T> {
     readonly route: RecoveryRoute;
-    private timer: ReturnType<typeof setTimeout> | null = null;
+    private timer: unknown | null = null;
+    private readonly timerScope = getPlatformRuntimeTimerScope();
     private dirty = false;
     private closed = false;
     private protectedRecord = false;
@@ -219,10 +220,10 @@ export class LocalRecovery<T> {
     private schedule(): void {
         this.dirty = true;
         this.cancelTimer();
-        this.timer = setTimeout(() => { this.timer = null; this.flush(); }, 250);
+        this.timer = this.timerScope.setTimeout(() => { this.timer = null; this.flush(); }, 250);
     }
     private cancelTimer(): void {
-        if (this.timer !== null) clearTimeout(this.timer);
+        if (this.timer !== null) this.timerScope.clearTimeout(this.timer);
         this.timer = null;
     }
 }

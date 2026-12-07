@@ -1,5 +1,5 @@
 import type { App } from 'obsidian';
-import { getPlatformDocument } from '../platform-dom';
+import { getPlatformDocument, getPlatformRuntimeTimerScope } from '../platform-dom';
 import { assertNewChatImageSupported, assertSafeEncodedJpeg, inspectImage, type ChatImageMime } from './image-format';
 import { checkImageDimensions, checkImageOperation, IMAGE_POLICY, imagePolicyFingerprint, ImageProcessingError,
     imageSourceHash, PROCESSOR_VERSION, type ImagePurpose } from './image-policy';
@@ -32,6 +32,10 @@ interface ImageTask {
     finish: (error?: unknown, value?: ProcessedImage) => void;
 }
 
+type ImageTaskOutcome =
+    | { ok: true; value: ProcessedImage }
+    | { ok: false; error: unknown };
+
 /** One owner/queue per asset service; all operations leave original bytes untouched. */
 export class ImageProcessor {
     private tail: Promise<void> = Promise.resolve();
@@ -40,42 +44,49 @@ export class ImageProcessor {
 
     constructor(_app: Pick<App, 'vault'>) {}
 
-    process(bytes: ArrayBuffer, options: ProcessImageOptions): Promise<ProcessedImage> {
-        if (this.disposed) return Promise.reject(new ImageProcessingError('disposed'));
-        if (bytes.byteLength > IMAGE_POLICY.maxOriginalBytes) return Promise.reject(new ImageProcessingError('original-byte-limit'));
-        if (!['preview', 'provider', 'note'].includes(options.purpose)) return Promise.reject(new ImageProcessingError('unsupported'));
-        if (this.tasks.size >= IMAGE_POLICY.maxImagesPerTurn) return Promise.reject(new ImageProcessingError('queue-full'));
-        try { checkImageOperation(options.signal, options.isCurrent); } catch (error) { return Promise.reject(error); }
+    async process(bytes: ArrayBuffer, options: ProcessImageOptions): Promise<ProcessedImage> {
+        if (this.disposed) throw new ImageProcessingError('disposed');
+        if (bytes.byteLength > IMAGE_POLICY.maxOriginalBytes) throw new ImageProcessingError('original-byte-limit');
+        if (!['preview', 'provider', 'note'].includes(options.purpose)) throw new ImageProcessingError('unsupported');
+        if (this.tasks.size >= IMAGE_POLICY.maxImagesPerTurn) throw new ImageProcessingError('queue-full');
+        checkImageOperation(options.signal, options.isCurrent);
         let snapshot: ArrayBuffer;
-        try { snapshot = bytes.slice(0); } catch { return Promise.reject(new ImageProcessingError('malformed')); }
+        try { snapshot = bytes.slice(0); } catch { throw new ImageProcessingError('malformed'); }
         const controller = new AbortController();
         let task: ImageTask;
-        const result = new Promise<ProcessedImage>((resolve, reject) => {
-            const relayAbort = (): void => controller.abort(new ImageProcessingError('cancelled'));
-            const queuedAbort = (): void => {
-                if (!task.started) task.finish(controller.signal.reason ?? new ImageProcessingError('cancelled'));
-            };
-            task = { controller, bytes: snapshot, started: false, settled: false, finish: (error, value) => {
-                if (task.settled) return;
-                task.settled = true; task.bytes = undefined; this.tasks.delete(task);
-                controller.signal.removeEventListener('abort', queuedAbort); options.signal?.removeEventListener('abort', relayAbort);
-                if (error) reject(error); else if (value) resolve(value); else reject(new ImageProcessingError('decode-failed'));
-            } };
-            this.tasks.add(task);
-            controller.signal.addEventListener('abort', queuedAbort, { once: true });
-            options.signal?.addEventListener('abort', relayAbort, { once: true });
-            if (options.signal?.aborted) relayAbort();
-        });
+        const result = (async (): Promise<ProcessedImage> => {
+            const outcome = await new Promise<ImageTaskOutcome>(resolve => {
+                const relayAbort = (): void => controller.abort(new ImageProcessingError('cancelled'));
+                const queuedAbort = (): void => {
+                    if (!task.started) task.finish(controller.signal.reason ?? new ImageProcessingError('cancelled'));
+                };
+                task = { controller, bytes: snapshot, started: false, settled: false, finish: (error, value) => {
+                    if (task.settled) return;
+                    task.settled = true; task.bytes = undefined; this.tasks.delete(task);
+                    controller.signal.removeEventListener('abort', queuedAbort); options.signal?.removeEventListener('abort', relayAbort);
+                    if (error) resolve({ ok: false, error });
+                    else if (value) resolve({ ok: true, value });
+                    else resolve({ ok: false, error: new ImageProcessingError('decode-failed') });
+                } };
+                this.tasks.add(task);
+                controller.signal.addEventListener('abort', queuedAbort, { once: true });
+                options.signal?.addEventListener('abort', relayAbort, { once: true });
+                if (options.signal?.aborted) relayAbort();
+            });
+            if (!outcome.ok) throw outcome.error;
+            return outcome.value;
+        })();
         this.tail = this.tail.then(async () => {
             if (task.settled) return;
             task.started = true;
-            const timer = setTimeout(() => controller.abort(new ImageProcessingError('timeout')), IMAGE_POLICY.processingTimeoutMs);
+            const timerScope = getPlatformRuntimeTimerScope();
+            const timer = timerScope.setTimeout(() => controller.abort(new ImageProcessingError('timeout')), IMAGE_POLICY.processingTimeoutMs);
             try {
                 checkImageOperation(controller.signal, options.isCurrent);
                 if (!task.bytes) throw new ImageProcessingError('cancelled');
                 task.finish(undefined, await this.run(task.bytes, options, controller.signal));
             } catch (error) { task.finish(error); }
-            finally { clearTimeout(timer); }
+            finally { timerScope.clearTimeout(timer); }
         });
         return result;
     }
@@ -105,18 +116,24 @@ export class ImageProcessor {
         } catch (error) { release(); throw error; }
     }
 
-    private wait<T>(start: (resolve: (value: T) => void, reject: (error: unknown) => void) => void, signal: AbortSignal): Promise<T> {
-        return new Promise<T>((resolve, reject) => {
+    private async wait<T>(start: (resolve: (value: T) => void, reject: (error: unknown) => void) => void, signal: AbortSignal): Promise<T> {
+        type WaitOutcome<TValue> =
+            | { ok: true; value: TValue }
+            | { ok: false; error: unknown };
+        const outcome = await new Promise<WaitOutcome<T>>(resolve => {
             let settled = false;
             const finish = (error?: unknown, value?: T): void => {
                 if (settled) return; settled = true; signal.removeEventListener('abort', abort);
-                if (error) reject(error); else resolve(value as T);
+                if (error) resolve({ ok: false, error });
+                else resolve({ ok: true, value: value as T });
             };
             const abort = (): void => { try { checkImageOperation(signal); } catch (error) { finish(error); } };
             signal.addEventListener('abort', abort, { once: true });
             if (signal.aborted) { abort(); return; }
             try { start((value) => finish(undefined, value), (error) => finish(error)); } catch (error) { finish(error); }
         });
+        if (!outcome.ok) throw outcome.error;
+        return outcome.value;
     }
 
     private async run(bytes: ArrayBuffer, options: ProcessImageOptions, signal: AbortSignal): Promise<ProcessedImage> {

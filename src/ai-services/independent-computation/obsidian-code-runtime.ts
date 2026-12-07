@@ -24,6 +24,7 @@ import {
 } from "../input-lineage";
 import type { CodemodeCallResourceLimits, CodemodeTool } from "../../third_party/pi-codemode/types";
 import type { VmLauncher } from "../../third_party/pi-codemode/runtime/execution";
+import { getPlatformRuntimeTimerScope } from "../../platform-dom";
 import { runIndependentCode } from "./browser-launcher";
 import {
     EXECUTE_OBSIDIAN_CODE_TIMEOUT_MS,
@@ -490,9 +491,10 @@ export function createExecuteObsidianCodeRuntime(host: ObsidianCodeRuntimeHost):
             record.ownerPending = false;
         }));
         let timedOut = false;
-        let timer: ReturnType<typeof setTimeout> | undefined;
+        let timer: unknown;
+        const timerScope = getPlatformRuntimeTimerScope();
         const timeoutPromise = new Promise<"timeout">(resolve => {
-            timer = setTimeout(() => {
+            timer = timerScope.setTimeout(() => {
                 timedOut = true;
                 controller.abort();
                 resolve("timeout");
@@ -552,7 +554,7 @@ export function createExecuteObsidianCodeRuntime(host: ObsidianCodeRuntimeHost):
             };
             return finishChild(record, unknownResult);
         } finally {
-            if (timer !== undefined) clearTimeout(timer);
+            if (timer !== undefined) timerScope.clearTimeout(timer);
             signal?.removeEventListener("abort", abortParent);
             if (!timedOut) ownerPromise.catch(() => undefined);
         }
@@ -621,18 +623,19 @@ export function createExecuteObsidianCodeRuntime(host: ObsidianCodeRuntimeHost):
 
 async function waitForOwners(owners: readonly Promise<void>[], signal: AbortSignal | undefined,
     deadlineAt: number): Promise<"aborted" | "timeout" | undefined> {
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let timer: unknown;
+    const timerScope = getPlatformRuntimeTimerScope();
     let onAbort: (() => void) | undefined;
     const interrupted = new Promise<"aborted" | "timeout">(resolve => {
         onAbort = () => resolve("aborted");
         signal?.addEventListener("abort", onAbort, { once: true });
         if (signal?.aborted) onAbort();
-        timer = setTimeout(() => resolve("timeout"), Math.max(0, deadlineAt - Date.now()));
+            timer = timerScope.setTimeout(() => resolve("timeout"), Math.max(0, deadlineAt - Date.now()));
     });
     try {
         return await Promise.race([Promise.allSettled(owners).then(() => undefined), interrupted]);
     } finally {
-        if (timer !== undefined) clearTimeout(timer);
+        if (timer !== undefined) timerScope.clearTimeout(timer);
         if (onAbort) signal?.removeEventListener("abort", onAbort);
     }
 }

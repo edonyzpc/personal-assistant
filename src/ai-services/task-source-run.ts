@@ -987,7 +987,7 @@ export class TaskSourceRun {
         const restoredId = binding ? `rehydrated:${binding.conversationId}:${binding.turnIndex}` : undefined;
         const restored = !!canonical && !!binding && binding.conversationId === this.conversationId
             && canonical.runId === restoredId && canonical.turnId === restoredId && canonical.messages.length === 0;
-        const originRunId = restored ? binding!.runId : canonical?.runId;
+        const originRunId = restored ? binding.runId : canonical?.runId;
         const userId = this.historicalActionUser(message, history);
         const lineageKey = JSON.stringify(lineage);
         if (!canonical || canonical.status !== 'completed' || !originRunId || !userId

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type MutableRefObject } from 'react';
+import { getPlatformRuntimeTimerScope } from '../../platform-dom';
 import type { AgentDebugViewHost } from '../view';
 import type { DebugEvent, DebugRun } from '../types';
 import { TraceAccumulator } from '../trace-model';
@@ -11,16 +12,38 @@ export interface TraceLoad {
     reason?: string;
 }
 
+interface TraceYield {
+    timer: unknown;
+    timerSource: AgentDebugTimerSource;
+    resume: () => void;
+}
+
+export interface AgentDebugTimerSource {
+    setTimeout(callback: () => void, milliseconds: number): unknown;
+    clearTimeout(timer: unknown): void;
+}
+
+export function agentDebugTimerSourceFor(ownerWindow: Window | null | undefined): AgentDebugTimerSource {
+    if (ownerWindow && typeof ownerWindow.setTimeout === 'function' && typeof ownerWindow.clearTimeout === 'function') {
+        return {
+            setTimeout: (callback, milliseconds) => ownerWindow.setTimeout(callback, milliseconds),
+            clearTimeout: timer => ownerWindow.clearTimeout(timer as number),
+        };
+    }
+    return getPlatformRuntimeTimerScope();
+}
+
 /** One viewer owns one accumulator. Notifications coalesce without cancelling a page chain. */
 export function useTracePages(host: AgentDebugViewHost, captureId: string | undefined, revision: number,
-    epoch: MutableRefObject<number>, visible: MutableRefObject<boolean>) {
+    epoch: MutableRefObject<number>, visible: MutableRefObject<boolean>, rootRef: MutableRefObject<HTMLDivElement | null>) {
     const cache = useRef(new TraceAccumulator());
     const job = useRef({ captureId: undefined as string | undefined, token: 0, running: false, requested: false });
-    const yielding = useRef<{ timer: ReturnType<typeof setTimeout>; resume: () => void }>();
+    const yielding = useRef<TraceYield>();
     const [load, setLoad] = useState<TraceLoad>({ events: [], state: 'ready' });
     const cancelYield = () => {
         if (!yielding.current) return;
-        clearTimeout(yielding.current.timer); yielding.current.resume(); yielding.current = undefined;
+        yielding.current.timerSource.clearTimeout(yielding.current.timer);
+        yielding.current.resume(); yielding.current = undefined;
     };
     const invalidate = () => {
         job.current.token++; job.current.running = false; job.current.requested = false;
@@ -39,6 +62,7 @@ export function useTracePages(host: AgentDebugViewHost, captureId: string | unde
         const token = job.current.token;
         const generation = epoch.current;
         const isCurrent = () => token === job.current.token && generation === epoch.current && visible.current;
+        const timerSource = agentDebugTimerSourceFor(rootRef.current?.ownerDocument?.defaultView);
         const read = async () => {
             job.current.running = true;
             do {
@@ -63,8 +87,15 @@ export function useTracePages(host: AgentDebugViewHost, captureId: string | unde
                         if (!page.hasMore) break;
                         through = page.through; after = page.nextAfter;
                         await new Promise<void>(resolve => {
-                            const timer = setTimeout(() => { yielding.current = undefined; resolve(); }, 0);
-                            yielding.current = { timer, resume: resolve };
+                            const resume = () => resolve();
+                            const timer = timerSource.setTimeout(() => {
+                                yielding.current = undefined; resume();
+                            }, 0);
+                            yielding.current = {
+                                timer,
+                                timerSource,
+                                resume,
+                            };
                         });
                     }
                 } catch {

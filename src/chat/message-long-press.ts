@@ -21,7 +21,7 @@ export function registerMessageLongPress(
         pending = null;
     };
     const pressTarget = (element: HTMLElement) => {
-        const message = element.closest('.llm-message') as HTMLElement | null;
+        const message = element.closest<HTMLDivElement>('.llm-message');
         const target = message ? resolve(message) : undefined;
         if (!message || !target || element.closest('button')) return undefined;
         if (element !== message && !target.roleEl.contains(element)) return undefined;

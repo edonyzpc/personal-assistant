@@ -2,6 +2,7 @@ import type { AgentCapability, AgentCapabilityResult } from "../../ai-services/c
 import type { ChatToolContext, ChatToolName } from "../../ai-services/chat-tools";
 import type { SearchMemoryInput } from "../../ai-services/chat-tool-types";
 import type { ChatToolUnavailableReason, MemorySearchResult } from "../../ai-services/chat-types";
+import { getPlatformRuntimeTimerScope } from "../../platform-dom";
 import {
     MEMORY_RECOVERY_PROJECTION_MARGIN_MS,
     mergeMemorySearchResults,
@@ -554,7 +555,8 @@ export class PageletRecoveryCoordinator {
         } else {
             parentSignal?.addEventListener("abort", abortFromParent, { once: true });
         }
-        const timer = setTimeout(
+        const timerScope = getPlatformRuntimeTimerScope();
+        const timer = timerScope.setTimeout(
             () => controller.abort(),
             Math.max(0, absoluteDeadlineMs - this.options.now()),
         );
@@ -568,12 +570,9 @@ export class PageletRecoveryCoordinator {
         } else {
             controller.signal.addEventListener("abort", onChildAbort, { once: true });
         }
-        let taskPromise: Promise<T>;
-        try {
-            taskPromise = task(controller.signal, absoluteDeadlineMs);
-        } catch (error) {
-            taskPromise = Promise.reject(error);
-        }
+        const taskPromise = new Promise<T>((resolve) => {
+            resolve(task(controller.signal, absoluteDeadlineMs));
+        });
         const taskOutcome = taskPromise.then(
             (value) => ({ kind: "completed" as const, value }),
             (error: unknown) => ({ kind: "failed" as const, error }),
@@ -594,7 +593,7 @@ export class PageletRecoveryCoordinator {
             if (outcome.kind === "failed") throw outcome.error;
             return outcome.value;
         } finally {
-            clearTimeout(timer);
+            timerScope.clearTimeout(timer);
             parentSignal?.removeEventListener("abort", abortFromParent);
             controller.signal.removeEventListener("abort", onChildAbort);
             this.activeChildControllers.delete(controller);

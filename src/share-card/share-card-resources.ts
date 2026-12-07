@@ -8,6 +8,7 @@ import {
     type RequestUrlParam,
     type TFile,
 } from "obsidian";
+import { getPlatformRuntimeTimerScope } from "../platform-dom";
 
 export const DEFAULT_MAX_SHARE_CARD_RESOURCES = 32;
 export const DEFAULT_MAX_SHARE_CARD_RESOURCE_BYTES = 6 * 1024 * 1024;
@@ -374,15 +375,16 @@ export class ShareCardResourceCache {
         this.manifestKeys.add(manifestKey);
     }
 
-    private reserve(cacheKey: string, limits: ShareCardResourceLimits): void {
-        if (this.reservedKeys.has(cacheKey)) return;
+    private reserve(cacheKey: string, limits: ShareCardResourceLimits): ShareCardResourceError | undefined {
+        if (this.reservedKeys.has(cacheKey)) return undefined;
         if (this.reservedKeys.size >= limits.maxResourceCount) {
-            throw new ShareCardResourceError(
+            return new ShareCardResourceError(
                 "resource-count-limit",
                 `Share Card resource count exceeds ${limits.maxResourceCount}.`,
             );
         }
         this.reservedKeys.add(cacheKey);
+        return undefined;
     }
 
     resolve(
@@ -393,11 +395,8 @@ export class ShareCardResourceCache {
     ): Promise<ResolvedResource> {
         const cached = this.entries.get(cacheKey);
         if (cached) return cached;
-        try {
-            this.reserve(cacheKey, limits);
-        } catch (error) {
-            return Promise.reject(error);
-        }
+        const reservationError = this.reserve(cacheKey, limits);
+        if (reservationError) return Promise.reject(reservationError);
 
         const reservation = normalizedKnownByteLength(knownByteLength);
         if (reservation > limits.maxSingleResourceBytes) {
@@ -463,11 +462,8 @@ export class ShareCardResourceCache {
     ): Promise<string> {
         const cached = this.markdownEntries.get(cacheKey);
         if (cached) return cached;
-        try {
-            this.reserve(cacheKey, limits);
-        } catch (error) {
-            return Promise.reject(error);
-        }
+        const reservationError = this.reserve(cacheKey, limits);
+        if (reservationError) return Promise.reject(reservationError);
 
         const reservation = normalizedKnownByteLength(knownByteLength);
         if (
@@ -527,12 +523,8 @@ class ShareCardResourceScheduler {
     ) {}
 
     run<T>(task: () => Promise<T>): Promise<T> {
-        try {
-            this.assertActive();
-        } catch (error) {
-            return Promise.reject(error);
-        }
         return new Promise<T>((resolve, reject) => {
+            this.assertActive();
             this.queue.push({
                 task,
                 resolve: resolve as (value: unknown) => void,
@@ -552,12 +544,9 @@ class ShareCardResourceScheduler {
                 continue;
             }
             this.active += 1;
-            let pending: Promise<unknown>;
-            try {
-                pending = next.task();
-            } catch (error) {
-                pending = Promise.reject(error);
-            }
+            const pending = new Promise<unknown>((resolve) => {
+                resolve(next.task());
+            });
             void pending
                 .then(next.resolve, (error: unknown) => {
                     if (error instanceof ShareCardResourceError && error.reason === "timeout") {
@@ -632,34 +621,51 @@ function remainingOperationTimeout(session: ShareCardResourceSession): number {
         : remaining;
 }
 
-function withTimeoutAndAbort<T>(
+async function withTimeoutAndAbort<T>(
     pending: Promise<T>,
     signal: AbortSignal | undefined,
     timeoutMs: number,
 ): Promise<T> {
     throwIfAborted(signal);
-    return new Promise<T>((resolve, reject) => {
+    type TimeoutAbortOutcome<TValue> =
+        | { kind: "value"; value: TValue }
+        | { kind: "error"; error: unknown }
+        | { kind: "timeout" }
+        | { kind: "aborted" };
+    let timer: unknown;
+    const timerScope = getPlatformRuntimeTimerScope();
+    let removeAbortListener = (): void => undefined;
+    const outcome = await new Promise<TimeoutAbortOutcome<T>>(resolve => {
         let settled = false;
-        const finish = (callback: () => void): void => {
+        const finish = (next: TimeoutAbortOutcome<T>): void => {
             if (settled) return;
             settled = true;
-            if (timer !== undefined) clearTimeout(timer);
-            signal?.removeEventListener("abort", onAbort);
-            callback();
+            if (timer !== undefined) timerScope.clearTimeout(timer);
+            removeAbortListener();
+            resolve(next);
         };
-        const onAbort = (): void => finish(() => reject(new ShareCardResourceAbortedError()));
-        const timer = timeoutMs > 0
-            ? setTimeout(() => finish(() => reject(new ShareCardResourceError(
-                "timeout",
-                `Share Card resource did not resolve within ${timeoutMs} ms.`,
-            ))), timeoutMs)
+        const onAbort = (): void => finish({ kind: "aborted" });
+        removeAbortListener = () => signal?.removeEventListener("abort", onAbort);
+        timer = timeoutMs > 0
+            ? timerScope.setTimeout(() => finish({
+                kind: "timeout",
+            }), timeoutMs)
             : undefined;
         signal?.addEventListener("abort", onAbort, { once: true });
         pending.then(
-            (value) => finish(() => resolve(value)),
-            (error: unknown) => finish(() => reject(error)),
+            (value) => finish({ kind: "value", value }),
+            (error: unknown) => finish({ kind: "error", error }),
         );
     });
+    if (outcome.kind === "aborted") throw new ShareCardResourceAbortedError();
+    if (outcome.kind === "timeout") {
+        throw new ShareCardResourceError(
+            "timeout",
+            `Share Card resource did not resolve within ${timeoutMs} ms.`,
+        );
+    }
+    if (outcome.kind === "error") throw outcome.error;
+    return outcome.value;
 }
 
 function contentType(headers: Record<string, string>): string | undefined {

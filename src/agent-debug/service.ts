@@ -26,6 +26,10 @@ interface RunState {
     finished?: boolean;
 }
 
+type BroadcastChannelWindow = Window & {
+    BroadcastChannel?: typeof BroadcastChannel;
+};
+
 export interface AgentDebugServiceOptions extends AgentDebugStoreOptions {
     enabled: () => boolean;
     store?: AgentDebugStore;
@@ -73,7 +77,8 @@ export class AgentDebugService implements AgentDebugPort {
         this.monotonicNow = options.monotonicNow ?? agentDebugNow;
         this.recoveryReady = options.recoveryReady ?? false;
         this.lastEnabled = options.enabled();
-        const Channel = (getOptionalPlatformWindow() as (Window & { BroadcastChannel?: typeof BroadcastChannel }) | undefined)?.BroadcastChannel;
+        const platformWindow: BroadcastChannelWindow | undefined = getOptionalPlatformWindow();
+        const Channel = platformWindow?.BroadcastChannel;
         if (Channel) {
             try {
                 this.channel = new Channel('personal-assistant-agent-debug-control');

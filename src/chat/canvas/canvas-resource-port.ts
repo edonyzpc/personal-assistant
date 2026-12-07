@@ -120,7 +120,7 @@ function rawTagRange(markdown: string, occurrence: ResourceOccurrence): { start:
         const stack: Array<{ tag: string; start: number }> = [];
         for (const match of markdown.slice(0, start).matchAll(/<\s*(\/?)\s*(audio|video|picture)\b[^>]*>/gi)) {
             if (match[1]) stack.pop();
-            else stack.push({ tag: match[2].toLowerCase(), start: match.index! });
+            else stack.push({ tag: match[2].toLowerCase(), start: match.index });
         }
         const parent = stack[stack.length - 1];
         if (parent) ({ start, tag } = parent);

@@ -2041,13 +2041,16 @@ export class IndexedDbMemoryGovernanceRepository implements MemoryGovernanceRepo
     ): Promise<boolean> {
         const db = await this.getDatabase();
         this.assertActive();
-        return new Promise<boolean>((resolve, reject) => {
+        type CompareAndSwapOutcome =
+            | { ok: true; value: boolean }
+            | { ok: false; error: unknown };
+        const outcome = await new Promise<CompareAndSwapOutcome>(resolve => {
             let transaction: IDBTransaction;
             try {
                 transaction = db.transaction([...ALL_INDEXED_DB_STORES], "readwrite");
             } catch {
                 this.invalidateDatabase(db);
-                reject(new MemoryGovernancePersistenceError("database_write_failed"));
+                resolve({ ok: false, error: new MemoryGovernancePersistenceError("database_write_failed") });
                 return;
             }
             this.activeTransactions.add(transaction);
@@ -2068,7 +2071,7 @@ export class IndexedDbMemoryGovernanceRepository implements MemoryGovernanceRepo
                     if (assertCurrent?.signal?.aborted) throw new MemoryGovernancePersistenceError("commit_conflict");
                     assertCurrent?.();
                 } catch (error) {
-                    reject(error);
+                    resolve({ ok: false, error });
                     transaction.abort();
                     return;
                 }
@@ -2088,23 +2091,25 @@ export class IndexedDbMemoryGovernanceRepository implements MemoryGovernanceRepo
                     }
                 }
             };
-            request.onerror = () => reject(new MemoryGovernancePersistenceError("database_read_failed"));
+            request.onerror = () => resolve({ ok: false, error: new MemoryGovernancePersistenceError("database_read_failed") });
             transaction.oncomplete = () => {
                 detachGuard();
                 this.activeTransactions.delete(transaction);
-                resolve(committed);
+                resolve({ ok: true, value: committed });
             };
             transaction.onerror = () => {
                 detachGuard();
                 this.activeTransactions.delete(transaction);
-                reject(new MemoryGovernancePersistenceError("database_write_failed"));
+                resolve({ ok: false, error: new MemoryGovernancePersistenceError("database_write_failed") });
             };
             transaction.onabort = () => {
                 detachGuard();
                 this.activeTransactions.delete(transaction);
-                reject(new MemoryGovernancePersistenceError("database_write_failed"));
+                resolve({ ok: false, error: new MemoryGovernancePersistenceError("database_write_failed") });
             };
         });
+        if (!outcome.ok) throw outcome.error;
+        return outcome.value;
     }
 
     private getDatabase(): Promise<IDBDatabase> {
@@ -2345,9 +2350,11 @@ function getBroadcastChannelName(dbName: string): string {
 }
 
 function getDefaultBroadcastChannelFactory(): MemoryGovernanceBroadcastChannelFactory | null {
-    const ctor = (self as typeof self & {
+    type BroadcastChannelGlobal = typeof self & {
         BroadcastChannel?: new (name: string) => MemoryGovernanceBroadcastChannel;
-    }).BroadcastChannel;
+    };
+    const globalScope: BroadcastChannelGlobal = self;
+    const ctor = globalScope.BroadcastChannel;
     return typeof ctor === "function" ? (name) => new ctor(name) : null;
 }
 

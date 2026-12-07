@@ -35,10 +35,10 @@ function searchParameters(input: Omit<RetrievalSearchRuntimeParameters, "profile
         profileVersion: PROFILE_VERSION,
         provisional: true as const,
         ...input,
-        bm25Weights: Object.freeze([...input.bm25Weights]) as RetrievalBm25Weights,
+        bm25Weights: Object.freeze<RetrievalBm25Weights>([...input.bm25Weights]),
         rrf: Object.freeze({
             ...input.rrf,
-            sourceWeights: Object.freeze([...input.rrf.sourceWeights]) as RetrievalRrfSourceWeights,
+            sourceWeights: Object.freeze<RetrievalRrfSourceWeights>([...input.rrf.sourceWeights]),
         }),
     });
 }

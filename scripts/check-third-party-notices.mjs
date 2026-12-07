@@ -186,7 +186,7 @@ const PI_CODEMODE_COMMIT = "c5f5b3282d5e4203c085e59837ba17aeaf2829b5";
 const PI_CODEMODE_SHA256_BY_PATH = new Map([
   ["identifier.ts", "c920a297e79186edc61348906950b639e8d67602122f165fb98012fd32be2f11"],
   ["LICENSE", "0457f5bcec3b3b211605dfb5d1a49042fd638f3686a410fe099c24a25af13c48"],
-  ["runtime/execution.ts", "2f3eead03a8fe095737efe19539ab2024eec335013e1dafbd1b91940f5194aba"],
+  ["runtime/execution.ts", "c410aab04544070b7efd7b9f8664678417b218e650e5b25966906c8e80fee8ff"],
   ["runtime/inline.ts", "d51850277ea4eea07a65cc6f6fc81797eb686e86d2b096b71e0e921dae079722"],
   ["runtime/prelude-source.ts", "c5f676d8f37dfeec9c50aed0fdf2416676ee11cb0aa490989c1b43f0bc72c8d2"],
   ["runtime/protocol.ts", "bd4472822ae10ff8821047b7e68ba7609c12a66f4b45166c4c71529b0fa63f69"],

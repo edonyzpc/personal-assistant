@@ -1,6 +1,5 @@
 import {
-    clearPlatformTimeout,
-    setPlatformTimeout,
+    getPlatformRuntimeTimerScope,
 } from "../platform-dom";
 
 export const MEMORY_EXTERNAL_OPERATION_TIMEOUT_MS = 10_000;
@@ -23,19 +22,13 @@ export function withMemoryExternalOperationTimeout<T>(
     timeoutMs = MEMORY_EXTERNAL_OPERATION_TIMEOUT_MS,
 ): Promise<T> {
     const boundedTimeoutMs = Math.max(1, timeoutMs);
-    return new Promise<T>((resolve, reject) => {
-        const timer = setPlatformTimeout(() => {
+    const timerSource = getPlatformRuntimeTimerScope();
+    let timer: ReturnType<typeof timerSource.setTimeout>;
+    const timedOut = new Promise<never>((_, reject) => {
+        timer = timerSource.setTimeout(() => {
             reject(new MemoryExternalOperationTimeoutError(operation, boundedTimeoutMs));
         }, boundedTimeoutMs);
-        Promise.resolve().then(task).then(
-            (value) => {
-                clearPlatformTimeout(timer);
-                resolve(value);
-            },
-            (error) => {
-                clearPlatformTimeout(timer);
-                reject(error);
-            },
-        );
     });
+    return Promise.race([Promise.resolve().then(task), timedOut])
+        .finally(() => timerSource.clearTimeout(timer));
 }

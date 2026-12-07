@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { caretRectFromMirror, clampTypeaheadPosition, intersectRects, measureTextAreaCaret } from '../src/chat/typeahead-position';
 
 describe('Chat textarea caret measurement', () => {
@@ -65,7 +67,9 @@ describe('Chat textarea caret measurement', () => {
         expect(ownerDocument.createTextNode).toHaveBeenCalledWith('hello');
         expect(mirror.append).toHaveBeenCalledWith({ textContent: 'hello' }, marker);
         expect(styleValues.get('width')).toBe('280px');
-        expect(styleValues.get('visibility')).toBe('hidden');
+        expect(mirror.className).toBe('pa-chat-caret-measure');
+        expect(readFileSync(resolve(process.cwd(), 'styles.css'), 'utf8'))
+            .toMatch(/\.pa-chat-caret-measure\{[^}]*visibility:\s*hidden/);
         expect(parent.appendChild).toHaveBeenCalledWith(mirror);
         expect(mirror.remove).toHaveBeenCalledTimes(1);
     });

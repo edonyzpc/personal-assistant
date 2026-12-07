@@ -289,7 +289,7 @@ export class AgentDebugStore {
             const range = this.ranges!.bound([this.vaultKey, 0, ''], [this.vaultKey, query.before ?? Number.MAX_SAFE_INTEGER, '\uffff']);
             const cursor = tx.objectStore('runs').index('started').openCursor(range, 'prev');
             await new Promise<void>((resolve, reject) => {
-                cursor.onerror = () => reject(cursor.error);
+                cursor.onerror = () => reject(cursor.error ?? new Error('Debug storage request failed'));
                 cursor.onsuccess = () => {
                     const entry = cursor.result;
                     if (!entry || result.length >= Math.min(100, Math.max(1, query.limit ?? 50))) { resolve(); return; }

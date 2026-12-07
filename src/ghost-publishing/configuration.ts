@@ -135,15 +135,13 @@ export class GhostPublishingConfiguration {
     }
 
     /** Called only by manual Settings UI. Omitted key preserves this desktop's secret. */
-    save(input: GhostPublishingSettings, adminKey?: string): Promise<void> {
-        if (!this.dependencies.isDesktop()) return Promise.reject(new GhostConfigurationError("desktop-required"));
+    async save(input: GhostPublishingSettings, adminKey?: string): Promise<void> {
+        if (!this.dependencies.isDesktop()) throw new GhostConfigurationError("desktop-required");
         const parsed = settingsSchema.safeParse(input);
-        if (!parsed.success) return Promise.reject(new GhostConfigurationError("invalid-settings"));
-        let settings: GhostPublishingSettings;
-        try { settings = { ...parsed.data, siteUrl: canonicalGhostSite(parsed.data.siteUrl) }; }
-        catch (error) { return Promise.reject(error); }
+        if (!parsed.success) throw new GhostConfigurationError("invalid-settings");
+        const settings: GhostPublishingSettings = { ...parsed.data, siteUrl: canonicalGhostSite(parsed.data.siteUrl) };
         if (adminKey !== undefined && adminKey !== "" && !GHOST_ADMIN_KEY_PATTERN.test(adminKey)) {
-            return Promise.reject(new GhostConfigurationError("invalid-key"));
+            throw new GhostConfigurationError("invalid-key");
         }
         this.revision++;
         this.changing++;

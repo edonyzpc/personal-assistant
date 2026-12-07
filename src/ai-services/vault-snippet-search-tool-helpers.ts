@@ -265,9 +265,9 @@ export async function executeVaultSnippetSearch(
                 if (!sentence) break;
 
                 let start = startSentence.index;
-                while (start < localStart && isSentenceWhitespace(partView.text[start]!)) start++;
+                while (start < localStart && isSentenceWhitespace(partView.text[start])) start++;
                 let end = sentence.index + sentence.segment.length;
-                while (end > localEnd && end > start && isSentenceWhitespace(partView.text[end - 1]!)) end--;
+                while (end > localEnd && end > start && isSentenceWhitespace(partView.text[end - 1])) end--;
                 if (quoteStart === start && quoteEnd === end) continue;
                 quoteStart = start;
                 quoteEnd = end;

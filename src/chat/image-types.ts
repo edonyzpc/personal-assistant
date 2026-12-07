@@ -118,12 +118,12 @@ export function cloneImageAsset(value: unknown): ImageAsset {
         || !["preserving", "available", "missing", "changed"].includes(String(asset.state))) throw new Error("Invalid image asset state.");
     if (asset.anchorKind !== 'logical_root' && asset.anchorKind !== 'existing_note') throw new Error('Invalid image anchor kind.');
     if (!Array.isArray(asset.owners) || asset.owners.length > 10000) throw new Error("Invalid image owner list.");
-    const owners = asset.owners.map((input) => {
+    const owners: ImageAssetOwner[] = asset.owners.map((input) => {
         const owner = object(input);
         if (owner.kind !== "turn" && owner.kind !== "writing" && owner.kind !== "save") throw new Error("Invalid image owner.");
         const id = string(owner.id, 1024);
         if (!id) throw new Error("Invalid image owner.");
-        return { kind: owner.kind, id } as ImageAssetOwner;
+        return { kind: owner.kind, id };
     });
     const mime = string(asset.detectedMime, 128);
     if (!/^(image\/[a-z0-9.+-]+|application\/octet-stream)$/.test(mime)) throw new Error("Invalid image MIME.");

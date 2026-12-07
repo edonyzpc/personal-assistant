@@ -180,34 +180,31 @@ function awaitChatOperation<T>(
         void operation.catch(() => undefined);
         return Promise.resolve({ aborted: true });
     }
-    return new Promise<ChatOperationResult<T>>((resolve, reject) => {
-        let settled = false;
-        const cleanup = () => signal.removeEventListener("abort", onAbort);
+    let cleanup = (): void => undefined;
+    const aborted = new Promise<ChatOperationResult<T>>(resolve => {
         const onAbort = () => {
-            if (settled) return;
-            settled = true;
             cleanup();
             resolve({ aborted: true });
         };
+        cleanup = () => signal.removeEventListener("abort", onAbort);
         signal.addEventListener("abort", onAbort, { once: true });
         if (signal.aborted) {
             onAbort();
         }
-        void operation.then(
+    });
+    return Promise.race([
+        operation.then(
             (value) => {
-                if (settled) return;
-                settled = true;
                 cleanup();
-                resolve({ aborted: false, value });
+                return { aborted: false, value };
             },
             (error) => {
-                if (settled) return;
-                settled = true;
                 cleanup();
-                reject(error);
+                throw error;
             },
-        );
-    });
+        ),
+        aborted,
+    ]);
 }
 
 export const MEMORY_USER_FORBIDDEN_TERMS = [
@@ -720,16 +717,23 @@ export class MemoryManager {
                 this.host.log("Memory preparation source changed after first-use admission", error);
                 return { decision: 'answer-now' };
             }
-            void this.startChatPreparation(plan, effectivePreparationOwnerSignal, options, true).then((result) => {
-                if (result === null) return;
-                if (!this.isLifecycleCurrent(prepareLifecycle)) return;
-                if (!result.ok) {
-                    this.host.log("Background memory prepare did not succeed", result.message);
+            try {
+                void this.startChatPreparation(plan, effectivePreparationOwnerSignal, options, true).then((result) => {
+                    if (result === null) return;
+                    if (!this.isLifecycleCurrent(prepareLifecycle)) return;
+                    if (!result.ok) {
+                        this.host.log("Background memory prepare did not succeed", result.message);
+                    }
+                }).catch((error) => {
+                    if (this.isLifecycleCurrent(prepareLifecycle)) {
+                        this.host.log("Background memory prepare failed", error);
+                    }
+                });
+            } catch (error) {
+                if (this.isLifecycleCurrent(prepareLifecycle)) {
+                    this.host.log("Background memory prepare failed", error);
                 }
-            }).catch((error) => {
-                if (!this.isLifecycleCurrent(prepareLifecycle)) return;
-                this.host.log("Background memory prepare failed", error);
-            });
+            }
             if (signal?.aborted) {
                 return { decision: "cancel" };
             }
@@ -792,9 +796,13 @@ export class MemoryManager {
         }
 
         if (backgroundPreparation) {
-            void this.startChatPreparation(plan, preparationOwnerSignal, options, backgroundPreparation).catch((error) => {
+            try {
+                void this.startChatPreparation(plan, preparationOwnerSignal, options, backgroundPreparation).catch((error) => {
+                    this.host.log("Background memory prepare failed", error);
+                });
+            } catch (error) {
                 this.host.log("Background memory prepare failed", error);
-            });
+            }
             const useExistingMemory = canUseExistingMemory();
             return {
                 decision: useExistingMemory ? "use-memory" : "answer-now",
@@ -911,14 +919,7 @@ export class MemoryManager {
             lifecycleVersion: this.lifecycleVersion,
             controller: new AbortController(),
         };
-        try {
-            chatOptions?.beforePreparation?.();
-        } catch (error) {
-            return {
-                promise: Promise.reject(error),
-                run: null,
-            };
-        }
+        chatOptions?.beforePreparation?.();
         const embeddingConfigurationIdentity = this.vss.getEmbeddingConfigurationIdentity();
         const promise = this.trackActiveOperation(
             Promise.resolve().then(() => this.runPreparation(plan, activeIdentity)),
@@ -945,45 +946,35 @@ export class MemoryManager {
     ): Promise<MemoryPrepareResult | null> {
         const consumerId = this.nextChatPreparationConsumerId++;
         run.chatConsumers.add(consumerId);
-        return new Promise<MemoryPrepareResult | null>((resolve, reject) => {
-            let settled = false;
-            const cleanup = (aborted: boolean) => {
+        let cleanup = (aborted: boolean): void => undefined;
+        const aborted = new Promise<MemoryPrepareResult | null>(resolve => {
+            const onAbort = () => {
+                cleanup(true);
+                resolve(null);
+            };
+            cleanup = (aborted: boolean) => {
                 run.chatConsumers.delete(consumerId);
                 signal?.removeEventListener("abort", onAbort);
                 if (aborted) {
                     this.abortUnsharedChatPreparation(run);
                 }
             };
-            const settle = (
-                result: MemoryPrepareResult | null,
-                error?: unknown,
-                aborted = false,
-            ) => {
-                if (settled) return;
-                settled = true;
-                cleanup(aborted);
-                if (error !== undefined) {
-                    reject(error);
-                } else {
-                    resolve(result);
-                }
-            };
-            const onAbort = () => settle(null, undefined, true);
-
-            if (signal?.aborted) {
-                onAbort();
-                return;
-            }
             signal?.addEventListener("abort", onAbort, { once: true });
-            if (signal?.aborted) {
-                onAbort();
-                return;
-            }
-            void run.promise.then(
-                (result) => settle(result),
-                (error) => settle(null, error),
-            );
+            if (signal?.aborted) onAbort();
         });
+        return Promise.race([
+            run.promise.then(
+                (result) => {
+                    cleanup(false);
+                    return result;
+                },
+                (error) => {
+                    cleanup(false);
+                    throw error;
+                },
+            ),
+            aborted,
+        ]);
     }
 
     private abortUnsharedChatPreparation(run: ActivePreparationRun): void {

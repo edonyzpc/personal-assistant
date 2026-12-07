@@ -528,7 +528,7 @@ function ImageTaskCard(props: ImageTaskCardProps): ReactNode {
                 open={detailsOpen}
                 onToggle={event => store.getState().setTaskDetailsOpen(
                     task.taskId,
-                    (event.currentTarget as HTMLDetailsElement).open,
+                    event.currentTarget.open,
                 )}
             >
                 <summary>{imageTaskText('plugin.chat.createImage.details')}</summary>

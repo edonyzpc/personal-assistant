@@ -151,10 +151,10 @@ export async function prepareResourceOperation(host: ResourceEffectHost, input: 
     } else if (action === "editor") {
         const binding = context?.resolveWorkspaceSnapshot(args.snapshotId!, host.guard, host.signal);
         if (!binding || !binding.isLive() || binding.readBuffer() !== binding.before) fail("stale_target", "The original editor snapshot is no longer current.");
-        path = binding!.path; host.assertAllowed(path);
-        before = binding!.before;
+        path = binding.path; host.assertAllowed(path);
+        before = binding.before;
         const edits = validateSnapshotEdits(before, args.edits!); after = edits.after;
-        resource = { action, binding: binding!, before, after, edits: edits.edits };
+        resource = { action, binding, before, after, edits: edits.edits };
     } else if (action === "undo") {
         const lookup = host.undoStore.get(args.receiptId!);
         if (!lookup.ok) fail("undo_unavailable", "The receipt is unavailable in this Operations session.");
@@ -166,14 +166,14 @@ export async function prepareResourceOperation(host: ResourceEffectHost, input: 
         const resolved = context ? await context.resolveTarget(target, host.guard, host.signal)
             : "path" in target ? (() => { const file = host.vault.getAbstractFileByPath(target.path!); return file ? { file, path: file.path } : undefined; })() : undefined;
         if (!resolved) fail("target_missing", "The original resource is unavailable.");
-        path = validateResourceVaultPath(resolved!.path); const file = resolved!.file as OperationsVaultFile;
+        path = validateResourceVaultPath(resolved.path); const file = resolved.file as OperationsVaultFile;
         host.assertAllowed(path);
         if (!live(host, file, path)) fail("stale_target", "The target object changed.");
         if (action === "replace") {
             if (isFolder(file) || !isObsidianTextPath(path)) fail("path_rejected", "Only text files can be replaced.");
             const snapshot = await context?.getReadSnapshot(args.expectedVersion!, target, host.guard, host.signal);
             if (!snapshot || snapshot.file !== file || snapshot.path !== path) fail("stale_target", "The expected version does not identify this object.");
-            before = snapshot!.before;
+            before = snapshot.before;
             if (await readText(host, file) !== before || !live(host, file, path)) fail("stale_target", "The saved text changed after reading.");
             after = args.text!; resource = { action, file, before, text: after };
         } else if (action === "move") {
@@ -185,7 +185,7 @@ export async function prepareResourceOperation(host: ResourceEffectHost, input: 
             const entries = await tree(host, file, false);
             for (const entry of entries) host.assertAllowed(to + entry.path.slice(path.length), true);
             resource = { action, file, to, tree: entries,
-                ...("resourceRef" in resolved! ? { resourceRef: resolved.resourceRef } : {}) };
+                ...("resourceRef" in resolved ? { resourceRef: resolved.resourceRef } : {}) };
         } else if (action === "trash") {
             if (isFolder(file) && (file.children as unknown[]).length && !args.recursive) fail("schema_invalid", "A nonempty folder requires recursive:true.");
             if (!host.trashResource) fail("undo_unavailable", "Safe native resource trash is unavailable.");
@@ -193,7 +193,7 @@ export async function prepareResourceOperation(host: ResourceEffectHost, input: 
             resource = { action, tree: await tree(host, file, false) };
         } else {
             if (isFolder(file) || !context) fail("target_missing", "Only live files can be opened.");
-            resource = { action: "open", context: context!, target, ...(args.position ? { position: args.position } : {}) };
+            resource = { action: "open", context, target, ...(args.position ? { position: args.position } : {}) };
         }
     }
     host.assertAllowed(path, action === "create" || action === "mkdir" || action === "undo");
@@ -273,7 +273,7 @@ export async function executeResourceOperation(host: ResourceEffectHost, intent:
                 host.assertAllowed(path, true);
                 if (host.vault.getAbstractFileByPath(path)) fail("target_collision", "A requested folder path became occupied.");
                 assertParent(host, path); attempted = true;
-                const folder = await host.vault.createFolder!(path);
+                const folder = await host.vault.createFolder(path);
                 if (!live(host, folder, path) || !isFolder(folder)) fail("unknown", "The created folder cannot be verified.");
                 created.push(path);
                 createdFolders.push({ path, file: folder });
@@ -295,7 +295,7 @@ export async function executeResourceOperation(host: ResourceEffectHost, intent:
             assertParent(host, p.to);
             if (!host.renameFile) fail("fs_error", "Native rename is unavailable.");
             attempted = true; host.markSelfWrite?.(operation.path); host.markSelfWrite?.(p.to);
-            try { await host.renameFile!(p.file, p.to); }
+            try { await host.renameFile(p.file, p.to); }
             catch (error) { if (!live(host, p.file, p.to)) throw error; }
             if (!live(host, p.file, p.to) || host.vault.getAbstractFileByPath(operation.path)) fail("unknown", "Native move completion cannot be verified.");
             const after = await tree(host, p.file, false);
@@ -308,7 +308,7 @@ export async function executeResourceOperation(host: ResourceEffectHost, intent:
             if (!recovery || !host.trashResource) fail("undo_unavailable", "Safe native trash preparation is unavailable; nothing was trashed.");
             await assertTree(host, recovery.kind === "snapshot" ? recovery.tree : p.tree); host.assertAllowed(operation.path);
             attempted = true; host.markSelfWrite?.(operation.path);
-            try { await host.trashResource!(p.tree[0].file); }
+            try { await host.trashResource(p.tree[0].file); }
             catch (error) { if (p.tree.some(entry => host.vault.getAbstractFileByPath(entry.path))) throw error; }
             if (host.vault.getAbstractFileByPath(operation.path)) fail("unknown", "The resource's removal cannot be verified.");
             if (recovery.kind === "capacity_exceeded") return { ...base, status: "succeeded", undoAvailable: false,
@@ -341,7 +341,7 @@ export async function executeResourceOperation(host: ResourceEffectHost, intent:
                     ...(value?.position ? { position: value.position } : {}) } };
         }
         if (!host.undo) fail("undo_unavailable", "Guarded session Undo is unavailable.");
-        attempted = true; const undone = await host.undo!(p.receiptId);
+        attempted = true; const undone = await host.undo(p.receiptId);
         return { ...base, path: undone.path ?? base.path,
             status: undone.status === "undone" ? "succeeded" : undone.status === "stale" ? "stale" : undone.status === "unknown" ? "unknown" : "failed",
             message: undone.message, failureCategory: undone.failureCategory, undoAvailable: false, resourceEffect: { kind: "undo", undoStatus: undone.status } };
@@ -385,7 +385,7 @@ export async function undoResourceOperation(host: ResourceEffectHost, receipt: U
                 if (!host.trashResource) fail("undo_unavailable", "Safe native trash is unavailable.");
                 host.assertAllowed(receipt.path);
                 if (!live(host, resource.file, receipt.path)) fail("stale_target", "The original created file changed during Undo verification.");
-                attempted = true; await host.trashResource!(resource.file);
+                attempted = true; await host.trashResource(resource.file);
                 if (host.vault.getAbstractFileByPath(receipt.path)) fail("unknown", "The created file's removal cannot be verified.");
             } else {
                 await host.vault.process(resource.file, current => {
@@ -408,7 +408,7 @@ export async function undoResourceOperation(host: ResourceEffectHost, receipt: U
                 host.assertAllowed(folder.path);
                 if (!live(host, folder.file, folder.path) || (folder.file.children as unknown[]).length) fail("stale_target", "The created folder is no longer empty.");
                 attempted = true;
-                try { await host.removeEmptyFolder!(folder.file); }
+                try { await host.removeEmptyFolder(folder.file); }
                 catch (error) {
                     if (live(host, folder.file, folder.path)) return { ...base, status: "unavailable", failureCategory: "undo_unavailable",
                         message: error instanceof Error ? error.message : String(error), undoAvailable: true };
@@ -428,7 +428,7 @@ export async function undoResourceOperation(host: ResourceEffectHost, receipt: U
             if (host.vault.getAbstractFileByPath(resource.originalPath)) fail("target_collision", "The original path is now occupied.");
             assertParent(host, resource.originalPath);
             if (!host.renameFile) fail("undo_unavailable", "Native rename is unavailable.");
-            attempted = true; await host.renameFile!(resource.file, resource.originalPath);
+            attempted = true; await host.renameFile(resource.file, resource.originalPath);
             if (!live(host, resource.file, resource.originalPath)) fail("unknown", "The reverse move result cannot be verified.");
         } else {
             // Check every destination before the first restore. Prior completed

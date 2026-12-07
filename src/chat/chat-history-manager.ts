@@ -793,7 +793,7 @@ function cloneRuntimeWarning(warning: ChatRuntimeWarning): ChatRuntimeWarning {
 }
 
 function generateUuid(): string {
-    const cryptoApi = getPlatformCrypto() as (Crypto & { randomUUID?: () => string }) | undefined;
+    const cryptoApi = getPlatformCrypto();
     if (cryptoApi && typeof cryptoApi.randomUUID === "function") {
         try {
             return cryptoApi.randomUUID();

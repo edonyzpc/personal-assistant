@@ -111,7 +111,7 @@ export function captureLegacyMemoryPayload(rawLoadedData: unknown): LegacyMemory
         reviewQueue: raw.reviewQueue,
         confirmedMemoryCount: raw.confirmedMemoryCount,
         memoryAutoAcceptPaused: raw.memoryAutoAcceptPaused,
-    }) as LegacyMemoryPayload;
+    });
 }
 
 /**
@@ -129,7 +129,7 @@ export function createMigrationOwnedLegacyMemoryPayload(
             reviewQueue: rawPayload.reviewQueue,
             confirmedMemoryCount: rawPayload.confirmedMemoryCount,
             memoryAutoAcceptPaused: rawPayload.memoryAutoAcceptPaused,
-        }) as LegacyMemoryPayload;
+        });
     }
     const passthrough = buildLegacyReviewQueuePassthrough(rawPayload.reviewQueue);
     return cloneUnknown({
@@ -666,7 +666,7 @@ function stableSerialize(value: unknown): string {
         if (typeof candidate === "symbol") return "unsupported:symbol";
         if (typeof candidate === "function") return "unsupported:function";
 
-        const object = candidate as object;
+        const object = candidate;
         const priorReference = seen.get(object);
         if (priorReference !== undefined) return `reference:${priorReference}`;
         const referenceId = nextReferenceId++;

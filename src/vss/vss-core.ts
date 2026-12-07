@@ -1822,7 +1822,7 @@ export class VSS {
         const targets = new Map(catalog.entries.map((entry) => [entry.storage.opfsDirectory, entry.storage]));
         targets.set(catalog.legacy.storage.opfsDirectory, catalog.legacy.storage);
         const failures: string[] = [];
-        let updated = this.profileCatalog!;
+        let updated = this.profileCatalog;
         for (const target of [...targets.values()].sort((a, b) => b.opfsDirectory.length - a.opfsDirectory.length)) {
             this.assertMemoryStorageTarget(target);
             if (failures.some((path) => path.startsWith(`${target.opfsDirectory}/`))) {
@@ -3881,54 +3881,64 @@ export class VSS {
         }
     }
 
-    private runExclusive<T>(
+    private async runExclusive<T>(
         operation: () => Promise<T>,
         priority: VSSOperationPriority = "maintenance",
         allowDuringClosing = false,
         signal?: AbortSignal,
     ): Promise<T> {
         if (this.disposed || this.closing && !allowDuringClosing) {
-            return Promise.reject(createVssDisposedError());
+            throw createVssDisposedError();
         }
         if (signal?.aborted) {
-            return Promise.reject(createAbortError());
+            throw createAbortError();
         }
-        return new Promise<T>((resolve, reject) => {
+        type RunExclusiveOutcome<TValue> =
+            | { ok: true; value: TValue }
+            | { ok: false; error: unknown };
+        let removeAbortListener = (): void => undefined;
+        const outcome = await new Promise<RunExclusiveOutcome<T>>(resolve => {
             let callerSettled = false;
-            const settleResolve = (value: T) => {
+            const settle = (next: RunExclusiveOutcome<T>) => {
                 if (callerSettled) return;
                 callerSettled = true;
-                resolve(value);
-            };
-            const settleReject = (error: unknown) => {
-                if (callerSettled) return;
-                callerSettled = true;
-                reject(error);
+                resolve(next);
             };
             const queued: VSSQueuedOperation = {
                 started: false,
-                run: async () => {
+                run: () => {
                     queued.started = true;
                     try {
                         throwIfAborted(signal);
                         this.assertActive(allowDuringClosing);
-                        settleResolve(await operation());
+                        const running = operation();
+                        return running.then(
+                            (value) => {
+                                settle({ ok: true, value });
+                                removeAbortListener();
+                            },
+                            (error) => {
+                                settle({ ok: false, error });
+                                removeAbortListener();
+                            },
+                        );
                     } catch (error) {
-                        settleReject(error);
-                    } finally {
-                        signal?.removeEventListener("abort", onAbort);
+                        settle({ ok: false, error });
+                        removeAbortListener();
+                        return Promise.resolve();
                     }
                 },
             };
             const onAbort = () => {
-                signal?.removeEventListener("abort", onAbort);
+                removeAbortListener();
                 if (!queued.started) {
                     this.removeQueuedOperation(queued);
                 }
                 // An active operation retains queue ownership until its
                 // signal-aware local work rejects or its late result drains.
-                settleReject(createAbortError());
+                settle({ ok: false, error: createAbortError() });
             };
+            removeAbortListener = () => signal?.removeEventListener("abort", onAbort);
             signal?.addEventListener("abort", onAbort, { once: true });
             if (signal?.aborted) {
                 onAbort();
@@ -3941,6 +3951,8 @@ export class VSS {
             }
             this.drainOperationQueue();
         });
+        if (!outcome.ok) throw outcome.error;
+        return outcome.value;
     }
 
     private removeQueuedOperation(operation: VSSQueuedOperation): void {
@@ -5481,7 +5493,7 @@ function createDefaultVSSIndexStateStore(host: MemoryHost): VSSIndexStateStore {
 }
 
 function createIndexId(): string {
-    const cryptoApi = getPlatformCrypto() as (Crypto & { randomUUID?: () => string }) | undefined;
+    const cryptoApi = getPlatformCrypto();
     if (cryptoApi && typeof cryptoApi.randomUUID === "function") {
         return cryptoApi.randomUUID();
     }

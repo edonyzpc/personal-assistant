@@ -64,9 +64,9 @@ export function resolveImageGenerationConnection(
             bindings: { ...config.bindings, image: { mode: 'connection', connectionId } } } : config, 'image');
         if (!resolution.ok) throw new Error(`image_generation:${resolution.issue}`);
         const resolved = resolution.connection;
-        const saved = config!.connections.find(item => item.id === resolved.connectionId)!;
+        const saved = config.connections.find(item => item.id === resolved.connectionId)!;
         const baseURL = resolved.endpoint.replace(/\/+$/, '');
-        const mode = config!.bindings.image.mode === 'inherit' ? 'inherit-chat' : 'dedicated-wan';
+        const mode = config.bindings.image.mode === 'inherit' ? 'inherit-chat' : 'dedicated-wan';
         const endpoints = resolved.adapter === 'openai-image'
             ? { synchronousEndpoint: `${resolveOpenAIImageBaseURL(baseURL)}/images/generations`,
                 asynchronousEndpoint: '', tasksEndpoint: '' }

@@ -295,14 +295,14 @@ export class SourceAccess {
                 this.collectDataBoundaryTag((tag as { tag: string }).tag, tags);
             }
         }
-        const frontmatter = cache?.frontmatter as Record<string, unknown> | undefined;
+        const frontmatter: Record<string, unknown> | undefined = cache?.frontmatter;
         this.collectDataBoundaryTags(frontmatter?.tags, tags);
         this.collectDataBoundaryTags(frontmatter?.tag, tags);
         return [...tags];
     }
 
     isGeneratedDataBoundaryFile(file: TFile): boolean {
-        const frontmatter = this.dependencies.app.metadataCache?.getFileCache?.(file)?.frontmatter as Record<string, unknown> | undefined;
+        const frontmatter: Record<string, unknown> | undefined = this.dependencies.app.metadataCache?.getFileCache?.(file)?.frontmatter;
         const pageletMarker = frontmatter?.pagelet;
         const normalizedPath = normalizePath(file.path).replace(/^\.\//, "");
         return pageletMarker === true
@@ -315,8 +315,8 @@ export class SourceAccess {
     }
 
     private isGhostPublishingSystemDataBoundaryFile(file: TFile): boolean {
-        const frontmatter = this.dependencies.app.metadataCache?.getFileCache?.(file)
-            ?.frontmatter as Record<string, unknown> | undefined;
+        const frontmatter: Record<string, unknown> | undefined = this.dependencies.app.metadataCache?.getFileCache?.(file)
+            ?.frontmatter;
         return frontmatter?.pa_system === "ghost-publishing"
             || isGhostPublishingSystemPath(file.path);
     }

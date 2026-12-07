@@ -148,9 +148,7 @@ export class AIConnectionsSettingsView {
     private openSubpage(mode: typeof this.mode, title: string, render: () => void): void {
         const active = this.root.ownerDocument?.activeElement ?? null;
         const HTMLElementClass = this.root.ownerDocument?.defaultView?.HTMLElement;
-        const activeElement = HTMLElementClass && active instanceof HTMLElementClass
-            ? active as HTMLElement
-            : null;
+        const activeElement = HTMLElementClass && active instanceof HTMLElementClass ? active : null;
         if (activeElement && this.root.contains(activeElement)) {
             this.returnFocusTarget = null;
             if (activeElement.dataset.paConnection) {
@@ -210,7 +208,7 @@ export class AIConnectionsSettingsView {
         const selector = target === 'default'
             ? '[data-pa-selection-target="default"]'
             : `[data-pa-selection-target="${target}"]`;
-        (this.root.querySelector(selector) as HTMLElement | null)?.focus({ preventScroll: true });
+        this.root.querySelector<HTMLSelectElement>(selector)?.focus({ preventScroll: true });
     }
 
     refreshOverview(): void {
@@ -929,7 +927,7 @@ export class AIConnectionsSettingsView {
         const models = Object.fromEntries(Object.entries(draft.models)
             .filter(([key, value]) => baseline.models[key as keyof AIConnection['models']] !== value));
         const chat = Object.fromEntries(Object.entries(draft.options.chat ?? {})
-            .filter(([key, value]) => baseline.options.chat?.[key as keyof NonNullable<AIConnection['options']['chat']>] !== value));
+            .filter(([key, value]) => baseline.options.chat?.[key] !== value));
         return {
             ...(draft.name !== baseline.name ? { name: draft.name } : {}),
             ...(Object.keys(models).length ? { models } : {}),
@@ -1272,9 +1270,9 @@ export class AIConnectionsSettingsView {
                     if (definition?.adapters[purpose] === undefined && connection.models[purpose] === undefined) continue;
                     const row = new Setting(advancedBody).setName(this.text('endpoint', { purpose: this.text(purpose) }))
                         .setDesc(connection.endpoints[purpose]?.trim()
-                            ? connection.endpoints[purpose]!
+                            ? connection.endpoints[purpose]
                             : this.text('unconfigured'));
-                    if (!connection.endpoints[purpose] || !isHttpEndpoint(connection.endpoints[purpose]!)) {
+                    if (!connection.endpoints[purpose] || !isHttpEndpoint(connection.endpoints[purpose])) {
                         row.addButton(button => button.setButtonText(this.text('addConnectionToChangeAddress'))
                             .onClick(() => {
                                 retainDraft();
@@ -1390,13 +1388,11 @@ export class AIConnectionsSettingsView {
                         if (patch.options?.chat) {
                             if (retainedByThisEditor) {
                                 for (const [optionKey, submittedValue] of Object.entries(patch.options.chat)) {
-                                    if (retainedNow.draft.options?.chat?.[optionKey as keyof NonNullable<
-                                        AIConnection['options']['chat']>] === submittedValue) {
+                                    if (retainedNow.draft.options?.chat?.[optionKey] === submittedValue) {
                                         const currentOptions = retainedNow.draft.options ?? {};
                                         currentOptions.chat = {
                                             ...currentOptions.chat,
-                                            [optionKey]: savedCurrent.options.chat?.[optionKey as keyof NonNullable<
-                                                AIConnection['options']['chat']>],
+                                            [optionKey]: savedCurrent.options.chat?.[optionKey],
                                         };
                                         retainedNow.draft.options = currentOptions;
                                     }

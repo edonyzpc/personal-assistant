@@ -171,7 +171,7 @@ export class GhostPublishingService {
 
     private findUnresolvedUnknown(previous: readonly GhostLocalOperation[]): GhostLocalOperation | undefined {
         for (let index = 0; index < previous.length; index += 1) {
-            const candidate = previous[index]!;
+            const candidate = previous[index];
             const target = candidate.state === "outcome_unknown" && candidate.candidate ? this.writeTarget(candidate) : undefined;
             if (!target) continue;
             const superseded = previous.slice(0, index).some(operation => {

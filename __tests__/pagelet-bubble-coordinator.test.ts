@@ -81,7 +81,7 @@ function makePetView(): PetView {
         forceState: jest.fn((state: string) => { stateMachine.state = state; }),
     };
     return {
-        rootEl: {} as HTMLElement,
+        rootEl: { ownerDocument: { defaultView: globalThis } },
         stateMachine,
     } as unknown as PetView;
 }
@@ -93,7 +93,7 @@ function makeNudgePetView(): PetView {
         forceState: jest.fn((state: string) => { stateMachine.state = state; }),
     };
     return {
-        rootEl: {} as HTMLElement,
+        rootEl: { ownerDocument: { defaultView: globalThis } },
         stateMachine,
     } as unknown as PetView;
 }

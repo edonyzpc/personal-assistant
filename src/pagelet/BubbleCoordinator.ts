@@ -137,7 +137,8 @@ export class BubbleCoordinator {
     private pendingNudgeTicket: NudgeTicket | null = null;
     private activeNudgeTicket: NudgeTicket | null = null;
     private readonly presentedNudgeKeys = new Set<string>();
-    private nudgeWakeTimer: ReturnType<typeof setTimeout> | null = null;
+    private nudgeWakeTimer: number | null = null;
+    private nudgeWakeTimerWindow: Window | null | undefined;
     private nudgeWakeAt: number | null = null;
     private lastBubbleView: BubbleView | null = null;
     private lastPetView: PetView | null = null;
@@ -772,17 +773,21 @@ export class BubbleCoordinator {
             return;
         }
         this.clearNudgeWakeTimer();
+        const ownerWindow = this.lastPetView?.rootEl?.ownerDocument.defaultView;
         this.nudgeWakeAt = wakeAt;
-        this.nudgeWakeTimer = setTimeout(() => {
+        this.nudgeWakeTimerWindow = ownerWindow;
+        this.nudgeWakeTimer = ownerWindow?.setTimeout(() => {
             this.nudgeWakeTimer = null;
+            this.nudgeWakeTimerWindow = undefined;
             this.nudgeWakeAt = null;
             this.reconcileNudge(this.lastBubbleView, this.lastPetView);
-        }, Math.max(1, delay));
+        }, Math.max(1, delay)) ?? null;
     }
 
     private clearNudgeWakeTimer(): void {
-        if (this.nudgeWakeTimer !== null) clearTimeout(this.nudgeWakeTimer);
+        if (this.nudgeWakeTimer !== null) this.nudgeWakeTimerWindow?.clearTimeout(this.nudgeWakeTimer);
         this.nudgeWakeTimer = null;
+        this.nudgeWakeTimerWindow = undefined;
         this.nudgeWakeAt = null;
     }
 }

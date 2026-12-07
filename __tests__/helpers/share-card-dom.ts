@@ -513,6 +513,8 @@ export class ShareCardTestDocument {
     readonly defaultView: {
         innerWidth: number;
         innerHeight: number;
+        setTimeout: (...args: Parameters<typeof globalThis.setTimeout>) => ReturnType<typeof globalThis.setTimeout>;
+        clearTimeout: (...args: Parameters<typeof globalThis.clearTimeout>) => void;
         navigator: { clipboard?: { write(items: unknown[]): Promise<void> } };
         ClipboardItem?: new (items: Record<string, Blob | PromiseLike<Blob>>) => ClipboardItem;
         createEl(tagName: string): ShareCardTestElement;
@@ -533,6 +535,8 @@ export class ShareCardTestDocument {
         this.defaultView = {
             innerWidth: 700,
             innerHeight: 850,
+            setTimeout: (...args) => globalThis.setTimeout(...args),
+            clearTimeout: (...args) => globalThis.clearTimeout(...args),
             navigator: {},
             createEl: (tagName) => this.createElement(tagName),
             createDiv: () => this.createElement("div"),

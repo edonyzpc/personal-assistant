@@ -156,7 +156,7 @@ function parseResult(raw: string, needed: PrepareGhostMetadataInput["needed"],
         }
         if (!text.trim()) return invalidResult("empty_field", key);
         if (Array.from(text).length > bounds[key]) return invalidResult("field_too_long", key);
-        result[key as "customExcerpt" | "metaDescription"] = text;
+        result[key] = text;
     }
     return result;
 }

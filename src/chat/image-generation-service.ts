@@ -1,5 +1,5 @@
 import { imageGenerationConnectionIdentity, type ImageGenerationConnection, type LegacyImageConnectionReference } from '../ai-services/image-generation-connection';
-import { getPlatformCrypto } from '../platform-dom';
+import { getPlatformCrypto, getPlatformRuntimeTimerScope } from '../platform-dom';
 import { WanImageProvider, WanImageProviderError, type WanImageTask } from '../ai-services/wan-image-provider';
 import { OpenAIImageProvider, OpenAIImageProviderError, type CompletedImageSubmission } from '../ai-services/openai-image-provider';
 import { inspectImage } from './image-format';
@@ -129,7 +129,8 @@ async function downloadResult(urlText: string): Promise<ArrayBuffer> {
 /** Owns provider work beyond the lifetime of a Chat view; no remote result URL is persisted. */
 export class ImageGenerationService {
     private readonly active = new Set<string>();
-    private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
+    private readonly timers = new Map<string, unknown>();
+    private readonly timerScope = getPlatformRuntimeTimerScope();
     private readonly failures = new Map<string, number>();
     private readonly sourceReceipts = new Map<string, () => boolean>();
     private readonly deliverySuppressedTaskIds = new Set<string>();
@@ -514,7 +515,7 @@ export class ImageGenerationService {
 
     private clearTimer(taskId: string): void {
         const timer = this.timers.get(taskId);
-        if (timer) clearTimeout(timer);
+        if (timer) this.timerScope.clearTimeout(timer);
         this.timers.delete(taskId);
     }
 
@@ -529,7 +530,7 @@ export class ImageGenerationService {
     private schedule(taskId: string, delay = POLL_DELAY_MS): void {
         if (this.disposed) return;
         this.clearTimer(taskId);
-        this.timers.set(taskId, setTimeout(() => { this.timers.delete(taskId); this.launch(taskId); }, delay));
+        this.timers.set(taskId, this.timerScope.setTimeout(() => { this.timers.delete(taskId); this.launch(taskId); }, delay));
     }
 
     private async update(taskId: string, change: (task: ImageGenerationTask) => ImageGenerationTask | null): Promise<ImageGenerationTask | null> {
@@ -927,7 +928,7 @@ export class ImageGenerationService {
         }
         await this.update(taskId, (current) => current.state === 'saving'
             ? { ...current, state: versionsReady ? 'completed' : 'partial', recoveryReason:
-                task!.outputs.length < task!.request.count && task!.outputs.every(output => output.saveState === 'saved')
+                task.outputs.length < task.request.count && task.outputs.every(output => output.saveState === 'saved')
                     ? 'provider_result_incomplete' : undefined } : null);
         if (task.outputs.every(output => output.saveState === 'saved')) this.completedResultBytes.delete(taskId);
     }

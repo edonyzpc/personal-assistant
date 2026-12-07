@@ -34,7 +34,12 @@ import type {
 } from "./sqlite-worker-protocol";
 import { toError } from "../error-utils";
 import { createAbortError } from "../ai-services/chat-utils";
-import { clearPlatformTimeout, decodePlatformBase64, getPlatformLocation, setPlatformTimeout } from "../platform-dom";
+import {
+    clearPlatformTimeout,
+    decodePlatformBase64,
+    getPlatformLocation,
+    setPlatformTimeout,
+} from "../platform-dom";
 import {
     RETRIEVAL_CALIBRATION_PROFILE,
     type RetrievalSearchRuntimeParameters,
@@ -80,7 +85,7 @@ export class SqliteVectorIndex implements VectorIndex {
     private readonly cancelledPathEvidenceRequests = new Set<string>();
     private pending = new Map<number, {
         resolve: (value: unknown) => void;
-        reject: (reason?: unknown) => void;
+        reject: (reason: Error) => void;
     }>();
     private lastInitializePayload: object | null = null;
     private workerInitialized = false;
@@ -675,7 +680,7 @@ export class SqliteVectorIndex implements VectorIndex {
         // Hybrid search has no Worker-side cancel message, so abort rejects the
         // caller immediately while a dispatched request drains in isolation.
         this.queue = run.then(() => undefined, () => undefined);
-        return waitForAbortableQueueResult(run, signal);
+        return signal ? waitForAbortableQueueResult(run, signal) : run;
     }
 
     private async send<T>(
@@ -1054,35 +1059,33 @@ function createDisposedError(): Error {
     return createVectorIndexError("sqlite-vector-index-disposed", "SQLite vector index has been disposed.");
 }
 
-function waitForAbortableQueueResult<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
-    if (!signal) return promise;
-    if (signal.aborted) return Promise.reject(createAbortError());
-    return new Promise<T>((resolve, reject) => {
-        const cleanup = () => signal.removeEventListener("abort", onAbort);
-        const onAbort = () => {
-            cleanup();
-            reject(createAbortError());
-        };
+async function waitForAbortableQueueResult<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+    if (signal.aborted) throw createAbortError();
+    type QueueOutcome<TValue> =
+        | { kind: "value"; value: TValue }
+        | { kind: "error"; error: unknown }
+        | { kind: "aborted" };
+    let removeAbortListener = (): void => undefined;
+    const abortOutcome = new Promise<{ kind: "aborted" }>(resolve => {
+        const onAbort = () => resolve({ kind: "aborted" });
+        removeAbortListener = () => signal.removeEventListener("abort", onAbort);
         signal.addEventListener("abort", onAbort, { once: true });
-        if (signal.aborted) {
-            onAbort();
-            return;
-        }
-        promise.then(
-            (value) => {
-                cleanup();
-                if (signal.aborted) {
-                    reject(createAbortError());
-                } else {
-                    resolve(value);
-                }
-            },
-            (error) => {
-                cleanup();
-                reject(error);
-            },
-        );
+        if (signal.aborted) resolve({ kind: "aborted" });
     });
+    // The origin reactions are queued after the abort listener, preserving the
+    // same-stack cancellation winner.
+    const taskOutcome: Promise<QueueOutcome<T>> = promise.then(
+        (value) => ({ kind: "value" as const, value }),
+        (error) => ({ kind: "error" as const, error }),
+    );
+    try {
+        const outcome = await Promise.race([taskOutcome, abortOutcome]);
+        if (outcome.kind === "aborted") throw createAbortError();
+        if (outcome.kind === "error") throw outcome.error;
+        return outcome.value;
+    } finally {
+        removeAbortListener();
+    }
 }
 
 function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {

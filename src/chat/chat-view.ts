@@ -1134,6 +1134,7 @@ export class LLMView extends ItemView {
             },
         });
         contextUsageRing.hidden = true;
+        contextUsageRingControl.classList.add('pa-chat-context-usage-ring-hidden');
         const contextUsageRingSvg = contextUsageRing.ownerDocument.createElementNS(
             CONTEXT_USAGE_SVG_NAMESPACE,
             'svg',
@@ -1329,6 +1330,8 @@ export class LLMView extends ItemView {
                 ? contextWindow.contextWindowTokens : undefined;
             const ringVisible = Boolean(reading && comparableWindow !== undefined && reading.tokens <= comparableWindow);
             contextUsageRing.hidden = !ringVisible;
+            if (ringVisible) contextUsageRingControl.classList.remove('pa-chat-context-usage-ring-hidden');
+            else contextUsageRingControl.classList.add('pa-chat-context-usage-ring-hidden');
             if (reading) {
                 const tokens = formatContextUsageTokenValue(reading.tokens);
                 const exact = !reading.estimated && reading.tokens < 10_000;
@@ -1938,7 +1941,9 @@ export class LLMView extends ItemView {
         ) {
             actionTypeaheadDocument.addEventListener('selectionchange', syncVisibleActionTypeahead);
         }
-        const actionTypeaheadWindow = getOptionalPlatformWindow();
+        const actionTypeaheadWindow: (Window & {
+            ResizeObserver?: new (callback: ResizeObserverCallback) => ResizeObserver;
+        }) | undefined = getOptionalPlatformWindow();
         if (
             actionTypeaheadWindow
             && typeof actionTypeaheadWindow.addEventListener === 'function'
@@ -1948,9 +1953,7 @@ export class LLMView extends ItemView {
                 actionTypeaheadWindow.addEventListener(eventName, syncVisibleActionTypeahead);
             }
         }
-        const actionTypeaheadResizeObserverConstructor = (actionTypeaheadWindow as (Window & {
-            ResizeObserver?: new (callback: ResizeObserverCallback) => ResizeObserver;
-        }) | undefined)?.ResizeObserver;
+        const actionTypeaheadResizeObserverConstructor = actionTypeaheadWindow?.ResizeObserver;
         const actionTypeaheadResizeObserver = typeof actionTypeaheadResizeObserverConstructor === 'function'
             ? new actionTypeaheadResizeObserverConstructor(syncVisibleActionTypeahead)
             : undefined;
@@ -2697,6 +2700,7 @@ export class LLMView extends ItemView {
             target.before = details;
             rendered.actionDiv.classList.add('pa-chat-image-response-actions');
             rendered.actionDiv.hidden = true;
+            rendered.messageDiv.classList.remove('pa-chat-message-actions-reserved');
         };
         const deactivateImageFirstMessage = (rendered?: RenderedMessage) => {
             if (!rendered) return;
@@ -2714,6 +2718,7 @@ export class LLMView extends ItemView {
             rendered.imageResponseDetails = undefined;
             rendered.actionDiv.classList.remove('pa-chat-image-response-actions');
             rendered.actionDiv.hidden = false;
+            rendered.messageDiv.classList.add('pa-chat-message-actions-reserved');
         };
         const dropImageTaskCard = (taskId: string) => {
             const entry = imageTaskCards.get(taskId);
@@ -3166,10 +3171,10 @@ export class LLMView extends ItemView {
             if (workspace.getActiveViewOfType?.(MarkdownView)) return true;
 
             const isMarkdownLeaf = (leaf?: WorkspaceLeaf | null) => {
-                const view = leaf?.view as (WorkspaceLeaf['view'] & {
+                const view: (WorkspaceLeaf['view'] & {
                     file?: { path?: string; extension?: string } | null;
                     getViewType?: () => string;
-                }) | undefined;
+                }) | undefined = leaf?.view;
                 return view instanceof MarkdownView
                     || view?.getViewType?.() === 'markdown'
                     || view?.file?.extension === 'md'
@@ -4369,7 +4374,7 @@ export class LLMView extends ItemView {
                 insertBefore?: HTMLElement;
             } = {},
         ): RenderedMessage => {
-            const messageDiv = this.responseDiv.createDiv({ cls: `llm-message pa-chat-message ${message.role}` });
+            const messageDiv = this.responseDiv.createDiv({ cls: `llm-message pa-chat-message pa-chat-message-actions-reserved ${message.role}` });
             const readingId = message.hostProvenance?.messageId ?? message.canonicalTurn?.messages
                 ?.find(candidate => candidate.role === 'assistant')?.id;
             if (options.insertBefore) this.responseDiv.insertBefore(messageDiv, options.insertBefore);
@@ -4440,6 +4445,7 @@ export class LLMView extends ItemView {
             const actionMenuAutoClose = createIdleMenuAutoClose(rendered.actionMenu, menuButton, () => {
                 rendered.actionMenu.hidden = true;
                 menuButton.setAttribute('aria-expanded', 'false');
+                rendered.actionDiv.classList.remove('pa-chat-message-menu-open');
                 if (activeMobileMessageMenu?.rendered === rendered) activeMobileMessageMenu = null;
             });
             const previousMessageCleanup = this.messageElementCleanups.get(messageDiv);
@@ -4455,6 +4461,7 @@ export class LLMView extends ItemView {
                     activeMobileMessageMenu = { rendered, close: actionMenuAutoClose.close };
                 }
                 rendered.actionMenu.hidden = false;
+                rendered.actionDiv.classList.add('pa-chat-message-menu-open');
                 updateChatMenuAvailableWidth(rendered.actionMenu);
                 positionMessageActionMenu(actionDiv, rendered.actionMenu);
                 menuButton.setAttribute('aria-expanded', 'true');
@@ -7245,7 +7252,7 @@ export class LLMView extends ItemView {
                 const binding = this.conversationPersistence.getPersistedTurnBinding(historyEntry);
                 if (binding) {
                     historyEntry.turnIndex = binding.turnIndex;
-                    assistantRendered.canvasContext = { ...assistantRendered.canvasContext!, ...binding };
+                    assistantRendered.canvasContext = { ...assistantRendered.canvasContext, ...binding };
                     assistantRendered.refreshCanvasBindings?.();
                 }
             }

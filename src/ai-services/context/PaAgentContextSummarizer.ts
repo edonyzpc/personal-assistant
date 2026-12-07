@@ -578,7 +578,7 @@ function* nextSourcePartsSteps(sources: readonly PreparedSourceMessage[], cursor
 
 function parseSummary(response: unknown, allowedIndices: ReadonlySet<number>, maxChars: number): StructuredSummary | undefined {
     let value: unknown = response;
-    if (value && typeof value === "object" && "content" in value) value = (value as { content: unknown }).content;
+    if (value && typeof value === "object" && "content" in value) value = value.content;
     if (Array.isArray(value)) {
         const texts: string[] = [];
         let rawChars = 0;

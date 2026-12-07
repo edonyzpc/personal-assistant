@@ -1,4 +1,5 @@
 import type { NoteImageRemovalAttachmentFile } from "./note-image-removal";
+import { getPlatformRuntimeTimerScope, type PlatformTimerScope } from "../../platform-dom";
 
 export interface NoteImageRemovalReservation {
     readonly id: string;
@@ -15,7 +16,8 @@ export interface NoteImageRemovalSnapshot {
 }
 
 interface RetainedSnapshot extends NoteImageRemovalSnapshot {
-    timer: ReturnType<typeof setTimeout>;
+    timer: unknown;
+    timerScope: PlatformTimerScope;
     leased: number;
     expiredPending: boolean;
 }
@@ -84,10 +86,12 @@ export class NoteImageRemovalResourceOwner {
         }
         const existing = this.snapshots.get(input.receiptId);
         if (existing) throw new NoteImageRemovalResourceError("busy", "Recovery snapshot already exists.");
+        const timerScope = getPlatformRuntimeTimerScope();
         const retained: RetainedSnapshot = {
             ...input,
             bytes: input.bytes,
-            timer: setTimeout(() => this.retire(input.receiptId), Math.max(0, input.expiresAt - this.now())),
+            timer: timerScope.setTimeout(() => this.retire(input.receiptId), Math.max(0, input.expiresAt - this.now())),
+            timerScope,
             leased: 0,
             expiredPending: false,
         };
@@ -149,7 +153,7 @@ export class NoteImageRemovalResourceOwner {
     private removeSnapshot(receiptId: string): void {
         const snapshot = this.snapshots.get(receiptId);
         if (!snapshot) return;
-        clearTimeout(snapshot.timer);
+        snapshot.timerScope.clearTimeout(snapshot.timer);
         this.snapshots.delete(receiptId);
     }
 

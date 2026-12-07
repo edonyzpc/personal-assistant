@@ -1,6 +1,7 @@
 import { GhostClientError } from "./client";
 import type { GhostImageUpload, GhostTransport, GhostTransportResponse } from "./client";
 import type { ClientRequest, IncomingMessage } from "node:http";
+import { getPlatformRuntimeTimerScope } from "../platform-dom";
 
 export interface GhostDesktopTransport {
     sendDesktopRequest: GhostTransport;
@@ -54,6 +55,7 @@ export const sendDesktopRequest: GhostTransport = async (input) => {
     // The request's final admission gates still run after this synchronous module load.
     // eslint-disable-next-line @typescript-eslint/no-require-imports -- Desktop-only transport selected by GhostClient.
     const network: NodeNetworkModule = url.protocol === "https:" ? require("node:https") : require("node:http");
+    const timerScope = getPlatformRuntimeTimerScope();
     return new Promise<GhostTransportResponse>((resolve, reject) => {
         let request: ClientRequest | undefined;
         let response: IncomingMessage | undefined;
@@ -62,7 +64,7 @@ export const sendDesktopRequest: GhostTransport = async (input) => {
         let receivedBytes = 0;
 
         const cleanup = () => {
-            clearTimeout(timer);
+            timerScope.clearTimeout(timer);
             input.gate.signal?.removeEventListener("abort", onAbort);
         };
         const finish = (error?: GhostClientError, result?: GhostTransportResponse) => {
@@ -127,7 +129,7 @@ export const sendDesktopRequest: GhostTransport = async (input) => {
             request?.removeListener("response", onResponse);
             request?.removeListener("close", onRequestClose);
         };
-        const timer = setTimeout(() => finish(new GhostClientError("timeout", "not-sent")), input.timeoutMs);
+        const timer = timerScope.setTimeout(() => finish(new GhostClientError("timeout", "not-sent")), input.timeoutMs);
         input.gate.signal?.addEventListener("abort", onAbort, { once: true });
 
         const start = async () => {

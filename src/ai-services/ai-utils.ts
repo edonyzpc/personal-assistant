@@ -308,20 +308,30 @@ async function withAbortSignal<T>(
         void promise.catch(() => undefined);
         throwIfAborted(signal);
     }
-    return await new Promise<T>((resolve, reject) => {
-        const onAbort = () => reject(signal.reason ?? new Error('The operation was aborted.'));
+    type AbortSignalOutcome<TValue> =
+        | { kind: "origin"; value: TValue }
+        | { kind: "origin-rejection"; error: unknown }
+        | { kind: "abort"; reason: unknown };
+    let cleanup = (): void => undefined;
+    const outcome = new Promise<AbortSignalOutcome<T>>(resolve => {
+        const onAbort = () => resolve({ kind: 'abort', reason: signal.reason ?? new Error('The operation was aborted.') });
+        cleanup = () => signal.removeEventListener('abort', onAbort);
         signal.addEventListener('abort', onAbort, { once: true });
+        // The origin reactions remain queued, so a synchronous abort after this
+        // call still settles the shared discriminator first.
         promise.then(
-            value => {
-                signal.removeEventListener('abort', onAbort);
-                resolve(value);
-            },
-            error => {
-                signal.removeEventListener('abort', onAbort);
-                reject(error);
-            },
+            value => resolve({ kind: 'origin', value }),
+            error => resolve({ kind: 'origin-rejection', error }),
         );
     });
+    const selected = await outcome;
+    try {
+        if (selected.kind === 'abort') throw selected.reason;
+        if (selected.kind === 'origin-rejection') throw selected.error;
+        return selected.value;
+    } finally {
+        cleanup();
+    }
 }
 
 /**

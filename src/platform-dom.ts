@@ -13,19 +13,23 @@ export type PlatformAnimationFrameHandle =
         handle: PlatformTimeoutHandle;
     };
 
-type TimerScope = {
+export type PlatformTimerScope = {
     setTimeout: (callback: TimerHandler, ms?: number) => unknown;
     clearTimeout: (handle: unknown) => void;
+};
+
+type TimerScope = PlatformTimerScope & {
     setInterval: (callback: TimerHandler, ms?: number) => unknown;
     clearInterval: (handle: unknown) => void;
 };
+
+type WindowTimerScope = Window & TimerScope;
 
 type AnimationFrameScope = {
     requestAnimationFrame: (callback: FrameRequestCallback) => number;
     cancelAnimationFrame: (handle: number) => void;
 };
 
-type WindowTimerScope = Window & TimerScope;
 type PlatformGlobalScope = Partial<TimerScope> & {
     document?: Document;
     localStorage?: Storage;
@@ -44,6 +48,38 @@ function getOptionalPlatformGlobalScope(): PlatformGlobalScope | undefined {
     const win = getOptionalPlatformWindow();
     if (win) return win as unknown as PlatformGlobalScope;
     return undefined;
+}
+
+function isRuntimeTimerScope(scope: Partial<PlatformTimerScope> | undefined): scope is PlatformTimerScope {
+    return scope !== undefined
+        && typeof scope.setTimeout === "function"
+        && typeof scope.clearTimeout === "function";
+}
+
+function nativeRuntimeTimerScope(): PlatformTimerScope | undefined {
+    if (typeof setTimeout !== "function" || typeof clearTimeout !== "function") {
+        return undefined;
+    }
+    const nativeScope = { setTimeout, clearTimeout };
+    return {
+        setTimeout: nativeScope.setTimeout,
+        clearTimeout: (handle: unknown) => nativeScope.clearTimeout(handle as Parameters<typeof clearTimeout>[0]),
+    };
+}
+
+/**
+ * Long-lived jobs use the realm that created them. Browser and worker hosts
+ * provide `self`; standalone Node hosts fall back to their native timer
+ * functions. Look up at task creation so a host/test can replace realm timers.
+ */
+export function getPlatformRuntimeTimerScope(): PlatformTimerScope {
+    if (typeof self !== "undefined") {
+        const selfScope = self as unknown as Partial<PlatformTimerScope>;
+        if (isRuntimeTimerScope(selfScope)) return selfScope;
+    }
+    const fallback = nativeRuntimeTimerScope();
+    if (fallback) return fallback;
+    throw new Error("Timer methods are unavailable.");
 }
 
 function getRuntimeTimerScope(): TimerScope {

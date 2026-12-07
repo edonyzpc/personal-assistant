@@ -46,6 +46,22 @@ import {
 
 const DEFAULT_TIMEOUT_MS = 300_000;
 const IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
+
+type ExecutionTimerScope = {
+	setTimeout(callback: () => void, ms?: number): unknown;
+	clearTimeout(handle: unknown): void;
+};
+
+function executionTimerScope(): ExecutionTimerScope {
+	if (typeof self !== "undefined") {
+		const scope = self as Partial<ExecutionTimerScope>;
+		if (typeof scope.setTimeout === "function" && typeof scope.clearTimeout === "function") {
+			return scope as ExecutionTimerScope;
+		}
+	}
+	return { setTimeout, clearTimeout };
+}
+
 const RESERVED_GLOBALS: ReadonlySet<string> = new Set([
 	"tools",
 	"ALL_TOOLS",
@@ -173,7 +189,8 @@ class Execution {
 	private readonly signal: AbortSignal | undefined;
 	private readonly maxCallPayloadChars: number | undefined;
 	private readonly callResourceLimits: CodemodeCallResourceLimits | undefined;
-	private readonly timer: ReturnType<typeof setTimeout> | undefined;
+	private readonly timerScope: ExecutionTimerScope;
+	private readonly timer: unknown;
 	private readonly output: CodemodeOutputItem[] = [];
 	private readonly calls: CodemodeCall[] = [];
     private readonly pending = new Map<number, PendingCall>();
@@ -190,9 +207,10 @@ class Execution {
 		this.signal = options.signal;
 		this.maxCallPayloadChars = options.maxCallPayloadChars;
 		this.callResourceLimits = options.callResourceLimits;
+		this.timerScope = executionTimerScope();
 
 		if (Number.isFinite(options.timeoutMs)) {
-			this.timer = setTimeout(() => {
+			this.timer = this.timerScope.setTimeout(() => {
 				this.finish({ kind: "timeout", message: `Execution timed out after ${options.timeoutMs} ms` });
 			}, options.timeoutMs);
 		}
@@ -363,7 +381,7 @@ class Execution {
 	private finish(error: CodemodeError | undefined, value?: unknown, writes?: CodemodeStoreWrites): void {
 		if (this.finished) return;
 		this.finished = true;
-		clearTimeout(this.timer);
+		this.timerScope.clearTimeout(this.timer);
 		this.signal?.removeEventListener("abort", this.onAbort);
 
 		const now = performance.now();

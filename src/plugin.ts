@@ -3306,7 +3306,7 @@ export class PluginManager extends Plugin {
     }
 
     private getGraphDiscoveryAliases(file: TFile): string[] {
-        const frontmatter = this.app.metadataCache?.getFileCache(file)?.frontmatter as Record<string, unknown> | undefined;
+        const frontmatter: Record<string, unknown> | undefined = this.app.metadataCache?.getFileCache(file)?.frontmatter;
         const aliases = new Set<string>();
         collectStringValues(frontmatter?.aliases, aliases);
         collectStringValues(frontmatter?.alias, aliases);
@@ -10310,7 +10310,7 @@ function coerceModelResultToString(result: unknown): string {
 }
 
 function createStatisticsVaultId(): string {
-    const cryptoApi = getPlatformCrypto() as (Crypto & { randomUUID?: () => string }) | undefined;
+    const cryptoApi = getPlatformCrypto();
     if (cryptoApi && typeof cryptoApi.randomUUID === "function") {
         return cryptoApi.randomUUID();
     }

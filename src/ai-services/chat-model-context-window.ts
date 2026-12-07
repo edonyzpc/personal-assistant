@@ -1,4 +1,5 @@
 import { getCatalogChatSpec, type ChatModelCapacitySpec } from './chat-model-catalog';
+import { getPlatformRuntimeTimerScope } from '../platform-dom';
 
 export type ChatContextWindowSource = 'manual' | 'verified' | 'default';
 
@@ -360,7 +361,8 @@ export class ChatModelMetadataLookup {
         if (!url || !input.token) return false;
         if (this.options.transport === undefined) return false;
         const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), this.options.timeoutMs ?? 10_000);
+        const timerScope = getPlatformRuntimeTimerScope();
+        const timeout = timerScope.setTimeout(() => controller.abort(), this.options.timeoutMs ?? 10_000);
         try {
             const response = await this.options.transport({ url, token: input.token, signal: controller.signal });
             if (response.status !== 200) return false;
@@ -380,7 +382,7 @@ export class ChatModelMetadataLookup {
         } catch {
             return false;
         } finally {
-            clearTimeout(timeout);
+            timerScope.clearTimeout(timeout);
         }
     }
 }

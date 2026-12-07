@@ -7,7 +7,7 @@ import { NodeInspector, DebugUsageText } from './NodeInspector';
 import { TraceTree } from './TraceTree';
 import { DebugDialog } from './DebugDialog';
 import { DebugIcon } from './DebugIcon';
-import { useTracePages } from './useTracePages';
+import { agentDebugTimerSourceFor, useTracePages } from './useTracePages';
 import { debugDuration, debugStatusClass, debugLabel as label, debugT as t, debugTime as time, nodeTitle } from './debug-format';
 
 export { projectDebugNodes } from '../trace-model';
@@ -58,7 +58,7 @@ export function AgentDebugPanel({ host, conversationId, initialCaptureId, initia
     const [modal, setModal] = useState<'history' | 'turns'>();
     const [historyOpen, setHistoryOpen] = useState(false);
     const [split, setSplit] = useState(62);
-    const { load, invalidate } = useTracePages(host, captureId, revision, generation, visible);
+    const { load, invalidate } = useTracePages(host, captureId, revision, generation, visible, rootRef);
     const model = useMemo(() => buildTraceModel(load.events), [load.events]);
     const selected = nodeId ? model.nodes.get(nodeId) : undefined;
     const selectedRun = load.run ?? runs.find(run => run.captureId === captureId);
@@ -120,33 +120,47 @@ export function AgentDebugPanel({ host, conversationId, initialCaptureId, initia
 
     useEffect(() => {
         if (!selectedRun) return;
-        let timer: ReturnType<typeof setTimeout> | undefined;
+        const element = rootRef.current;
+        let timerSource = agentDebugTimerSourceFor(element?.ownerDocument?.defaultView);
+        let timer: unknown;
         const expire = () => {
             const remaining = selectedRun.expiresAt - Date.now();
             if (remaining > 0) {
                 // Retention can exceed the native timer's signed 32-bit delay.
-                timer = setTimeout(expire, Math.min(remaining, 2_147_483_647));
+                timer = timerSource.setTimeout(expire, Math.min(remaining, 2_147_483_647));
                 return;
             }
+            timer = undefined;
             generation.current++;
             flushSync(invalidateViewer);
         };
+        const onWindowMigrated = (win: Window) => {
+            if (timer !== undefined) timerSource.clearTimeout(timer);
+            timer = undefined;
+            timerSource = agentDebugTimerSourceFor(win);
+            expire();
+        };
+        const unsubscribeWindowMigration = element?.parentElement?.onWindowMigrated?.(onWindowMigrated);
         expire();
-        return () => { if (timer !== undefined) clearTimeout(timer); };
+        return () => {
+            unsubscribeWindowMigration?.();
+            if (timer !== undefined) timerSource.clearTimeout(timer);
+        };
     }, [captureId, selectedRun?.expiresAt]);
 
     useEffect(() => {
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        let statusTimer: ReturnType<typeof setTimeout> | undefined;
+        let timer: unknown;
+        let statusTimer: unknown;
         let checkingStatus = false;
         let mounted = true;
         let dirty = false;
         const refresh = () => {
             dirty = true;
-            if (!visible.current || timer) return;
-            timer = setTimeout(() => { timer = undefined; dirty = false; setRevision(value => value + 1); }, 100);
+            if (!visible.current || timer !== undefined) return;
+            timer = timerSource.setTimeout(() => { timer = undefined; dirty = false; setRevision(value => value + 1); }, 100);
         };
         const document = rootRef.current?.ownerDocument;
+        const timerSource = agentDebugTimerSourceFor(document?.defaultView);
         const checkStatus = () => {
             if (!mounted || !visible.current || checkingStatus) return;
             checkingStatus = true;
@@ -157,15 +171,17 @@ export function AgentDebugPanel({ host, conversationId, initialCaptureId, initia
                     && prior.bytes === next.bytes && prior.limit === next.limit && prior.reason === next.reason ? prior : next);
             }).catch(() => { if (mounted && visible.current && epoch === generation.current) setError(true); }).finally(() => {
                 checkingStatus = false;
-                if (mounted && visible.current && statusTimer === undefined) statusTimer = setTimeout(() => { statusTimer = undefined; checkStatus(); }, 1000);
+                if (mounted && visible.current && statusTimer === undefined) {
+                    statusTimer = timerSource.setTimeout(() => { statusTimer = undefined; checkStatus(); }, 1000);
+                }
             });
         };
         const checkVisibility = () => {
             const wasVisible = visible.current;
             visible.current = document?.visibilityState !== 'hidden' && (rootRef.current?.getClientRects().length ?? 1) > 0;
             if (!visible.current) {
-                if (statusTimer) clearTimeout(statusTimer);
-                if (timer) clearTimeout(timer);
+                if (statusTimer !== undefined) timerSource.clearTimeout(statusTimer);
+                if (timer !== undefined) timerSource.clearTimeout(timer);
                 statusTimer = undefined; timer = undefined;
             }
             if (visible.current && (dirty || !wasVisible)) refresh();
@@ -189,8 +205,8 @@ export function AgentDebugPanel({ host, conversationId, initialCaptureId, initia
             mounted = false; generation.current++; unsubscribe(); observer?.disconnect();
             document?.removeEventListener('visibilitychange', checkVisibility);
             document?.defaultView?.removeEventListener('focus', onFocus);
-            if (timer) clearTimeout(timer);
-            if (statusTimer) clearTimeout(statusTimer);
+            if (timer !== undefined) timerSource.clearTimeout(timer);
+            if (statusTimer !== undefined) timerSource.clearTimeout(statusTimer);
         };
     }, [host]);
 

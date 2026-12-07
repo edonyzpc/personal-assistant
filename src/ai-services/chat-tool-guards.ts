@@ -411,10 +411,10 @@ function validateQueryDate(value: unknown): QueryNotesDateFilter | undefined {
     }
     const from = record.from.trim();
     const to = record.to.trim();
-    const field = record.field as QueryNotesDateFilter["field"];
-    const kind = record.kind as QueryNotesDateFilter["kind"];
+    const field = record.field;
+    const kind = record.kind;
     const property = record.property as string | undefined;
-    const normalized = {
+    const normalized: QueryNotesDateFilter = {
         field,
         ...(field === "property" ? { property: property!.trim() } : {}),
         kind,

@@ -1453,27 +1453,37 @@ async function withAbortSignals<T>(promise: Promise<T>, signals: ReadonlyArray<A
     const active = signals.filter((signal): signal is AbortSignal => Boolean(signal));
     if (active.some(signal => signal.aborted)) throwIfAborted(active.find(signal => signal.aborted));
     if (active.length === 0) return await promise;
-    return await new Promise<T>((resolve, reject) => {
-        const cleanups = new Set<() => void>();
-        const settle = (callback: () => void) => {
-            for (const cleanup of cleanups) cleanup();
-            cleanups.clear();
-            callback();
-        };
+    let cleanup = (): void => undefined;
+    const cleanups = new Set<() => void>();
+    const aborted = new Promise<never>((_, reject) => {
         for (const signal of active) {
-            const onAbort = () => settle(() => {
+            const onAbort = () => {
+                cleanup();
                 const error = new Error("Aborted");
                 error.name = "AbortError";
                 reject(error);
-            });
+            };
             signal.addEventListener("abort", onAbort, { once: true });
             cleanups.add(() => signal.removeEventListener("abort", onAbort));
         }
-        promise.then(
-            value => settle(() => resolve(value)),
-            error => settle(() => reject(error)),
-        );
+        cleanup = () => {
+            for (const removeListener of cleanups) removeListener();
+            cleanups.clear();
+        };
     });
+    return await Promise.race([
+        promise.then(
+            value => {
+                cleanup();
+                return value;
+            },
+            error => {
+                cleanup();
+                throw error;
+            },
+        ),
+        aborted,
+    ]);
 }
 
 async function cloneProjectionMessageAsync(message: PaAgentMessage, signal?: AbortSignal): Promise<PaAgentMessage> {

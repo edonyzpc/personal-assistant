@@ -1,4 +1,5 @@
 import { createAbortError, throwIfAborted } from './chat-utils';
+import { getPlatformRuntimeTimerScope } from '../platform-dom';
 
 const SLICE_MS = 8;
 const SLICE_ITEMS = 64;
@@ -18,12 +19,13 @@ export function createCooperativeTask(signal?: AbortSignal, assertCurrent?: () =
             assertActive();
             if (!force && ++items < maxItems && now() - started < SLICE_MS) return false;
             await new Promise<void>((resolve, reject) => {
+                const timerScope = getPlatformRuntimeTimerScope();
                 const onAbort = () => {
-                    clearTimeout(timer);
+                    timerScope.clearTimeout(timer);
                     signal?.removeEventListener('abort', onAbort);
                     reject(createAbortError());
                 };
-                const timer = setTimeout(() => {
+                const timer = timerScope.setTimeout(() => {
                     signal?.removeEventListener('abort', onAbort);
                     resolve();
                 }, 0);

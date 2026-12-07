@@ -970,7 +970,7 @@ body.is-mobile .llm-view.is-keyboard-open .pa-tab-bar-handle svg {
 
 @media (hover: hover) and (pointer: fine) {
 	/* Keep the controls outside the bubble without moving messages on hover. */
-	body:not(.is-mobile) .llm-view .llm-message:has(> .message-action-toolbar:not([hidden])) {
+	body:not(.is-mobile) .llm-view .llm-message.pa-chat-message-actions-reserved {
 		margin-bottom: 36px;
 	}
 
@@ -993,12 +993,12 @@ body.is-mobile .llm-view.is-keyboard-open .pa-tab-bar-handle svg {
 
 	body:not(.is-mobile) .llm-view .llm-message:hover > .message-action-toolbar,
 	body:not(.is-mobile) .llm-view .llm-message:focus-within > .message-action-toolbar,
-	body:not(.is-mobile) .llm-view .llm-message > .message-action-toolbar:has(> .message-more-button[aria-expanded="true"]) {
+	body:not(.is-mobile) .llm-view .llm-message > .message-action-toolbar.pa-chat-message-menu-open {
 		opacity: 1;
 		pointer-events: auto;
 	}
 
-	body:not(.is-mobile) .llm-view .llm-message > .message-action-toolbar:has(> .message-more-button[aria-expanded="true"]) {
+	body:not(.is-mobile) .llm-view .llm-message > .message-action-toolbar.pa-chat-message-menu-open {
 		z-index: 3;
 	}
 }
@@ -1063,11 +1063,11 @@ body.is-mobile .llm-view.is-keyboard-open .pa-tab-bar-handle svg {
 	height: var(--pa-chat-button-icon-size);
 }
 
-body.is-mobile .llm-view .llm-message:has(> .pa-chat-mobile-message-actions:not([hidden])) {
+body.is-mobile .llm-view .llm-message.pa-chat-message-actions-reserved {
 	padding: 8px 12px 14px;
 }
 
-body.is-mobile .llm-view .llm-message:has(> .pa-chat-mobile-message-actions:not([hidden])) > .message-role {
+body.is-mobile .llm-view .llm-message.pa-chat-message-actions-reserved > .message-role {
 	min-height: 28px;
 	margin-bottom: 8px;
 	padding-right: 36px;
@@ -2579,7 +2579,7 @@ body.is-mobile .pa-chat-source-scope-control {
 	align-items: center;
 }
 
-.pa-chat-context-usage-ring-control:has(> button.pa-chat-context-usage-ring[hidden]) {
+.pa-chat-context-usage-ring-control.pa-chat-context-usage-ring-hidden {
 	display: none;
 }
 
@@ -2829,7 +2829,25 @@ body.is-mobile .llm-buttons button.pa-chat-icon-button::before {
 	overscroll-behavior: contain;
 }
 
+.pa-chat-view .pa-chat-action-typeahead.pa-chat-action-typeahead-positioned {
+	bottom: auto;
+	margin-top: 0;
+}
+
 .pa-chat-caret-measure {
+	display: block;
+	position: absolute;
+	left: 0;
+	top: 0;
+	box-sizing: border-box;
+	height: auto;
+	margin: 0;
+	border-style: solid;
+	overflow: hidden;
+	pointer-events: none;
+	resize: none;
+	visibility: hidden;
+	z-index: -1;
 	touch-action: none;
 	user-select: none;
 }
@@ -3653,9 +3671,8 @@ body.is-mobile .llm-view.is-compact .llm-input textarea {
 	min-width: 0;
 }
 
-.pa-settings-tab [hidden],
 .pa-pagelet-conditional[hidden] {
-	display: none !important;
+	display: none;
 }
 
 .pa-settings-save-status:empty {
@@ -4452,7 +4469,7 @@ body.is-mobile .pa-memory-control-center__card > button {
 		width: 100%;
 	}
 
-	.pa-settings-tab .setting-item.pa-setting-layout--compact .setting-item-control button:not(:has(svg)) {
+		.pa-settings-tab .setting-item.pa-setting-layout--compact .setting-item-control button.pa-setting-text-button {
 		box-sizing: border-box;
 		min-height: 44px;
 		height: auto;
@@ -4529,10 +4546,6 @@ body.is-mobile .pa-settings-nested,
 body.is-mobile .pa-settings-nested--level-2 {
 	margin-inline-start: 0;
 	padding-inline-start: 8px;
-}
-
-body.is-mobile .pa-settings-layout {
-	display: block;
 }
 
 body.is-mobile .modal.mod-settings .vertical-tab-content.pa-settings-tab {
@@ -6469,15 +6482,6 @@ body.is-mobile .pa-pagelet-panel-draft-remove {
 
 }
 
-@media (prefers-reduced-motion: reduce) {
-	.pa-pagelet-pet-svg-wrap,
-	.pa-pagelet-pet-wrapper::before,
-	.pa-pagelet-pet-notification {
-		animation-duration: 0s !important;
-		animation-iteration-count: 1 !important;
-	}
-}
-
 .pa-pagelet-pet {
 	position: absolute;
 	z-index: 1000;
@@ -7661,9 +7665,10 @@ body.is-mobile .pa-pagelet-tab-show-more {
 	line-height: 1.55;
 }
 
-.pa-pagelet-tab-memory-action-feedback {
-	margin-top: 10px !important;
-	font-size: var(--font-ui-small) !important;
+.pa-pagelet-tab-memory-action-feedback,
+.pa-pagelet-tab-insight-card p.pa-pagelet-tab-memory-action-feedback {
+	margin-top: 10px;
+	font-size: var(--font-ui-small);
 	overflow-wrap: anywhere;
 }
 
@@ -8286,6 +8291,9 @@ body.is-mobile .pa-pagelet-tab-maintenance-action,
 	.pa-pagelet-pet[data-state=nudge] .pa-pagelet-pet-blink-group {
 		animation: none;
 	}
+	.pa-pagelet-pet[data-state=nudge] .pa-pagelet-pet-notification {
+		animation: none;
+	}
 	.pa-pagelet-pet[data-state=idle] .pa-pagelet-pet-svg-wrap,
 	.pa-pagelet-pet[data-state=nudge] .pa-pagelet-pet-svg-wrap {
 		animation: none;
@@ -8858,10 +8866,6 @@ body.is-mobile .pa-quick-capture-modal__input {
 	line-height: 1.3;
 }
 
-.pa-share-card-modal [hidden] {
-	display: none !important;
-}
-
 .pa-share-card-status {
 	box-sizing: border-box;
 	min-height: 20px;
@@ -9271,6 +9275,13 @@ body.is-mobile .pa-quick-capture-modal__input {
 	font: inherit;
 }
 
+.pa-share-card-print-defs {
+	position: absolute;
+	width: 0;
+	height: 0;
+	pointer-events: none;
+}
+
 .pa-share-card-footer {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) auto;
@@ -9575,6 +9586,15 @@ body.is-mobile .pa-quick-capture-modal__input {
 	word-break: break-word;
 }
 
+/* Keep hidden settings descendants above their scoped display rules. */
+.pa-settings-tab [hidden],
+.pa-settings-tab .setting-item[hidden],
+.pa-settings-tab .setting-item .setting-item-control[hidden],
+.pa-settings-tab .setting-item .setting-item-info[hidden],
+.pa-settings-tab .setting-item .setting-item-control button[hidden] {
+	display: none;
+}
+
 .pa-share-card-nav button:focus-visible,
 .pa-share-card-actions button:focus-visible,
 .pa-share-card-fields .pa-share-card-appearance-select:focus-visible,
@@ -9585,10 +9605,6 @@ body.is-mobile .pa-quick-capture-modal__input {
 	outline-offset: 2px;
 }
 
-.pa-share-card-zoom[hidden] {
-	display: none !important;
-}
-
 .pa-share-card-zoom {
 	position: absolute;
 	inset: 0;
@@ -9597,6 +9613,16 @@ body.is-mobile .pa-quick-capture-modal__input {
 	align-items: center;
 	justify-content: center;
 	padding: 12px;
+}
+
+.pa-share-card-modal .pa-share-card-preview-viewport[hidden],
+.pa-share-card-modal .pa-share-card-nav[hidden],
+.pa-share-card-modal .pa-share-card-folder-root[hidden] {
+	display: none;
+}
+
+.pa-share-card-zoom[hidden] {
+	display: none;
 }
 
 .pa-share-card-zoom-backdrop {
@@ -9776,9 +9802,6 @@ body.is-mobile .pa-share-card-fields .pa-share-card-folder-input {
 	max-height: 128px;
 	object-fit: contain;
 }
-:is(.pa-chat-view, .pa-chat-image-detail) .pa-chat-image [hidden] {
-	display: none !important;
-}
 :is(.pa-chat-view, .pa-chat-image-detail) .pa-chat-image__status {
 	color: var(--text-muted);
 	font-size: var(--font-ui-smaller);
@@ -9796,9 +9819,6 @@ body.is-mobile .pa-share-card-fields .pa-share-card-folder-input {
 }
 .pa-chat-view .pa-chat-image-draft:empty {
 	display: none;
-}
-.pa-chat-view .pa-chat-image-draft [hidden] {
-	display: none !important;
 }
 .pa-chat-view .pa-chat-image-draft__item {
 	position: relative;
@@ -9825,6 +9845,13 @@ body.is-mobile .pa-share-card-fields .pa-share-card-folder-input {
 	width: 100%;
 	height: 100%;
 	object-fit: cover;
+}
+
+:is(.pa-chat-view, .pa-chat-image-detail) .pa-chat-image__preview img[hidden],
+:is(.pa-chat-view, .pa-chat-image-detail) .pa-chat-image > button[hidden],
+.pa-chat-view .pa-chat-image-draft__preview img[hidden],
+.pa-chat-view .pa-chat-image-draft__placeholder[hidden] {
+	display: none;
 }
 .pa-chat-view .pa-chat-image-draft__placeholder {
 	color: var(--text-muted);
@@ -9963,9 +9990,6 @@ body.is-mobile .pa-share-card-fields .pa-share-card-folder-input {
     flex-direction: column;
     gap: 10px;
 }
-.pa-writing-modal [hidden] {
-    display: none !important;
-}
 .pa-writing-modal__body {
     width: 100%;
     max-height: 45vh;
@@ -10017,6 +10041,11 @@ body.is-mobile .pa-share-card-fields .pa-share-card-folder-input {
     margin: 0;
     padding: 0;
     border: 0;
+}
+
+.pa-writing-modal .pa-writing-save__form[hidden],
+.pa-writing-modal .pa-writing-save__image-options[hidden] {
+    display: none;
 }
 .pa-writing-save__field input {
     width: 100%;
@@ -10525,7 +10554,6 @@ body.is-mobile .pa-chat-view .pa-chat-image-task-card__header-controls button.me
 }
 .pa-agent-debug-view,
 .pa-agent-debug-view * { box-sizing: border-box; }
-.pa-agent-debug-view [hidden] { display: none !important; }
 .pa-agent-debug-content { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 /* Floating navigation overlays the leaf; Obsidian already reserves the safe area. */
 body.is-mobile.is-floating-nav .pa-agent-debug-content { padding-bottom: calc(var(--navbar-height, 52px) + 8px); }
@@ -10589,6 +10617,10 @@ body.is-mobile.is-floating-nav .pa-agent-debug-content { padding-bottom: calc(va
 .pa-agent-debug-workspace { display: grid; flex: 1; min-height: 0; min-width: 0; overflow: hidden; border-top: 1px solid var(--pa-debug-line); }
 .pa-agent-debug-track-pane,
 .pa-agent-debug-inspector-pane { display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow: hidden; }
+
+.pa-agent-debug-view .pa-agent-debug-track-pane[hidden],
+.pa-agent-debug-view .pa-agent-debug-inspector-pane[hidden],
+.pa-agent-debug-view .pa-agent-debug-tab-panel[hidden] { display: none; }
 .pa-agent-debug-trace-tools { display: flex; align-items: center; gap: 6px; padding: 10px 12px; border-bottom: 1px solid var(--pa-debug-line); flex-shrink: 0; }
 .pa-agent-debug-trace-tools input { min-width: 0; flex: 1; width: 100%; height: 34px; background: var(--background-secondary); border: 1px solid var(--pa-debug-line); box-shadow: none; }
 .pa-agent-debug-search { display: flex; align-items: center; gap: 7px; min-width: 0; flex: 1; padding: 4px 8px; background: var(--background-secondary); border: 1px solid var(--pa-debug-line); border-radius: var(--radius-s); color: var(--text-muted); }

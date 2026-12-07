@@ -17,7 +17,6 @@ const TEXT_MIRROR_PROPERTIES = [
     'border-left-width',
     'border-right-width',
     'border-top-width',
-    'box-sizing',
     'font-family',
     'font-size',
     'font-style',
@@ -42,6 +41,8 @@ const TEXT_MIRROR_PROPERTIES = [
     'word-spacing',
     'word-wrap',
 ] as const;
+
+const TYPEAHEAD_POSITIONED_CLASS = 'pa-chat-action-typeahead-positioned';
 
 function rectData(rect: DOMRect | { left: number; top: number; width: number; height: number }): BasicRect {
     return { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
@@ -99,22 +100,9 @@ export function measureTextAreaCaret(textArea: HTMLTextAreaElement): BasicRect |
     const borderLeftWidth = Number.parseFloat(sourceStyle.getPropertyValue('border-left-width')) || 0;
     const borderRightWidth = Number.parseFloat(sourceStyle.getPropertyValue('border-right-width')) || 0;
     const mirrorWidth = textArea.clientWidth + borderLeftWidth + borderRightWidth;
-    mirror.style.setProperty('display', 'block');
-    mirror.style.setProperty('position', 'absolute');
-    mirror.style.setProperty('left', '0');
-    mirror.style.setProperty('top', '0');
-    mirror.style.setProperty('box-sizing', 'border-box');
     mirror.style.setProperty('width', Number.isFinite(mirrorWidth) && mirrorWidth > 0
         ? `${mirrorWidth}px`
         : sourceStyle.getPropertyValue('width'));
-    mirror.style.setProperty('height', 'auto');
-    mirror.style.setProperty('margin', '0');
-    mirror.style.setProperty('border-style', 'solid');
-    mirror.style.setProperty('overflow', 'hidden');
-    mirror.style.setProperty('pointer-events', 'none');
-    mirror.style.setProperty('resize', 'none');
-    mirror.style.setProperty('visibility', 'hidden');
-    mirror.style.setProperty('z-index', '-1');
     mirror.append(ownerDocument.createTextNode(textArea.value.slice(0, textEnd)), marker);
 
     try {
@@ -217,9 +205,8 @@ export function positionTypeaheadNearCaret(
         boundary,
     });
     if (!position) return 'hidden';
+    typeahead.classList.add(TYPEAHEAD_POSITIONED_CLASS);
     typeahead.style.setProperty('left', `${position.left}px`);
     typeahead.style.setProperty('top', `${position.top}px`);
-    typeahead.style.setProperty('bottom', 'auto');
-    typeahead.style.setProperty('margin-top', '0');
     return 'positioned';
 }

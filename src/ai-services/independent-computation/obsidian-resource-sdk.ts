@@ -640,7 +640,7 @@ async function links(host: ObsidianSdkHost, input: Record<string, unknown>): Pro
         live(host, endpoint);
     for (const row of rows) {
         for (const key of ['source', 'target'])
-            if (typeof row[key] === 'string' && !allowed(host, row[key] as string)) {
+            if (typeof row[key] === 'string' && !allowed(host, row[key])) {
                 throw new SdkFailure('source_excluded', 'A disclosed link endpoint was withdrawn during the observation.');
             }
     }

@@ -152,7 +152,7 @@ export function parseAgentInsightRevision(value: unknown): AgentInsightRevision 
     let correction: AgentInsightRevision["correction"];
     if (value.correction !== undefined) {
         if (!isRecord(value.correction)) return null;
-        const correctionRecord = value.correction as Record<string, unknown>;
+        const correctionRecord = value.correction;
         if (correctionRecord.origin !== "chat_user_message"
             && correctionRecord.origin !== "panel_user_edit") return null;
         const observedAt = boundedId(correctionRecord.observedAt);
