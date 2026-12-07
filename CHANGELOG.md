@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [3.1.3](https://github.com/edonyzpc/personal-assistant/compare/3.1.2...3.1.3) (2026-12-07)
+
+### Fix
+- compat: address Obsidian community warnings across the plugin
+
+### Docs
+- compat: close B-201 and track the deferred Pagelet reminder
+
 ## [3.1.2](https://github.com/edonyzpc/personal-assistant/compare/3.1.1...3.1.2) (2026-12-06)
 
 ### Fix
