@@ -53,11 +53,21 @@ export function updateChatMenuAvailableWidth(menu: HTMLElement): void {
     const rect = menu.getBoundingClientRect();
     const left = Math.max(bounds.left + 8, 12);
     const right = Math.min(bounds.right - 8, win.innerWidth - 12);
-    // Assistant/system action menus and the two Create-image composer popovers
-    // grow rightward. Image-task menus sit at the right edge of their result
-    // toolbar and grow leftward; other composer/Memory/user menus also grow left.
+    // Assistant/system action menus, More, and the two Create-image composer
+    // popovers grow rightward. Image-task menus sit at the right edge of their
+    // result toolbar and grow leftward; the usage ring, Memory, and user menus
+    // also grow left.
+    const composerMenu = menu.classList.contains('pa-chat-composer-menu');
+    if (composerMenu && menu.parentElement) {
+        const top = Math.max(bounds.top, win.visualViewport?.offsetTop ?? 0);
+        // Reserve the anchor gap, the menu's vertical padding and border, and 8px above it.
+        const height = menu.parentElement.getBoundingClientRect().top - top - 34;
+        menu.style.setProperty('--pa-chat-menu-available-height', `${Math.max(0, Math.floor(height))}px`);
+    }
     const imageTaskMenu = menu.classList.contains('pa-chat-image-task-card__menu');
-    const growsRight = menu.classList.contains('pa-chat-create-image-source-menu')
+    const growsRight = composerMenu
+        || menu.classList.contains('pa-chat-compact-memory-menu')
+        || menu.classList.contains('pa-chat-create-image-source-menu')
         || menu.classList.contains('pa-chat-create-image-options-menu')
         || (!imageTaskMenu
             && menu.classList.contains('pa-chat-message-menu')

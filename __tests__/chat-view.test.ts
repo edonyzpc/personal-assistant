@@ -4797,17 +4797,17 @@ describe('LLMView turn lifecycle', () => {
         await view.onOpen();
         const draft = (view as unknown as { composerDraft: ComposerDraft<MessageImage> }).composerDraft;
         const imageActions = getElementByClass(containerEl, 'pa-chat-image-actions');
-        const optionsControl = getElementsByClass(imageActions, 'pa-chat-popover-control')[0];
+        const leftActions = getElementByClass(containerEl, 'pa-chat-composer-left-actions');
+        const moreControl = getElementByClass(containerEl, 'pa-chat-more-control');
         const optionsTrigger = getButtonByClass(containerEl, 'pa-chat-image-options-button');
+        const optionsControl = getElementByClass(leftActions, 'pa-chat-popover-control');
         const optionsMenu = getElementByClass(containerEl, 'pa-chat-create-image-options-menu');
         const modelSelect = getElementByClass(optionsMenu, 'pa-chat-create-image-model-select') as MockElement & {
             onchange: (() => void) | null;
         };
 
-        expect(imageActions.children).toEqual([
-            getButtonByClass(containerEl, 'pa-chat-add-images'),
-            optionsControl,
-        ]);
+        expect(imageActions.children).toEqual([getButtonByClass(containerEl, 'pa-chat-add-images')]);
+        expect(leftActions.children).toEqual([imageActions, moreControl, optionsControl]);
         expect(optionsMenu.hidden).toBe(true);
         expect(optionsControl.hidden).toBe(true);
         optionsTrigger.click();
@@ -11165,21 +11165,36 @@ describe('LLMView turn lifecycle', () => {
         expect(allText(containerEl)).not.toContain('LATE_TOOL_BODY');
     });
 
-    it('keeps Ask disabled while Stop is settling', async () => {
+    it('hands off composer focus and keeps Ask disabled while Stop is settling', async () => {
+        const documentLike = { activeElement: null as MockElement | null };
+        Object.defineProperty(globalThis, 'document', {
+            configurable: true,
+            value: withMockDomHelpers(documentLike),
+        });
         const { view, containerEl } = createView();
         await view.onOpen();
 
         const textArea = getTextArea(containerEl);
+        const askButton = getButtonByText(containerEl, 'Ask');
+        const stopButton = getButtonByClass(containerEl, 'cancel-button');
+        const transport = getElementByClass(containerEl, 'pa-chat-transport-actions');
         textArea.value = 'first prompt';
-        void getButtonByText(containerEl, 'Ask').click();
+        expect(transport.hidden).toBe(false);
+        askButton.focus();
+        void askButton.click();
         await flushPromises();
 
+        expect(textArea.value).toBe('');
+        expect(askButton.hidden).toBe(true);
+        expect(stopButton.hidden).toBe(false);
+        expect(transport.hidden).toBe(false);
+        expect(documentLike.activeElement).toBe(stopButton);
         textArea.value = 'draft after stop';
-        const askButton = getButtonByText(containerEl, 'Ask');
-        getButtonByClass(containerEl, 'cancel-button').click();
+        stopButton.click();
 
         expectVisible(askButton, 'send-button-visible', 'send-button-hidden');
         expect(askButton.disabled).toBe(true);
+        expect(documentLike.activeElement).toBe(textArea);
         askButton.click();
         expect(streamCalls).toHaveLength(1);
 
@@ -11188,6 +11203,8 @@ describe('LLMView turn lifecycle', () => {
         await flushPromises();
 
         expect(askButton.disabled).toBe(false);
+        expect(textArea.value).toBe('draft after stop');
+        expect(documentLike.activeElement).toBe(textArea);
     });
 
     it('disables successful-turn delete while a newer generation is active', async () => {
@@ -13266,16 +13283,18 @@ describe('LLMView turn lifecycle', () => {
     });
 
 
-    it('opens the context ring by hover and closes it by Escape, outside pointer, and click', async () => {
-        const documentListeners = new Map<string, Array<(event: { key?: string; target?: MockElement; preventDefault: () => void }) => void>>();
+    it('opens Context usage only on activation and respects IME Escape and popup focus', async () => {
+        type MenuEvent = { key?: string; target?: MockElement; preventDefault: () => void };
+        type MenuListener = (event: MenuEvent) => void;
+        const documentListeners = new Map<string, MenuListener[]>();
         const documentLike = {
             activeElement: null as MockElement | null,
-            addEventListener: jest.fn((event: string, listener: (event: { key?: string; target?: MockElement; preventDefault: () => void }) => void) => {
+            addEventListener: jest.fn((event: string, listener: MenuListener) => {
                 const listeners = documentListeners.get(event) ?? [];
                 listeners.push(listener);
                 documentListeners.set(event, listeners);
             }),
-            removeEventListener: jest.fn((event: string, listener: (event: { key?: string; target?: MockElement; preventDefault: () => void }) => void) => {
+            removeEventListener: jest.fn((event: string, listener: MenuListener) => {
                 const listeners = documentListeners.get(event) ?? [];
                 const index = listeners.indexOf(listener);
                 if (index !== -1) listeners.splice(index, 1);
@@ -13285,83 +13304,101 @@ describe('LLMView turn lifecycle', () => {
             configurable: true,
             value: withMockDomHelpers(documentLike),
         });
-        mockGetChatContextWindow.mockReturnValue({
-            routeKey: 'dashscope:verified-window',
-            contextWindowTokens: 1_000_000,
-            windowSource: 'verified',
-        });
         const { view, containerEl } = createView();
         await view.onOpen();
         const textArea = getTextArea(containerEl);
-        textArea.value = 'Answer from the selected evidence.';
-        getElementByClass(containerEl, 'send-button-visible').click();
-        await waitForStreamCallCount(streamCalls, 1);
-        streamCalls[0].options.onContextUsage!({
-            type: 'request_start',
-            conversationId: 'context-usage-conversation',
-            runId: 'context-usage-run',
-            turnId: 'turn-1',
-            messageId: 'message-1',
-            attemptId: 'attempt-1',
-            routeKey: 'dashscope:verified-window',
-            route: { provider: 'qwen', model: 'test-model', baseURL: 'https://example.test/v1' },
-            contextWindow: { contextWindowTokens: 1_000_000, windowSource: 'verified' },
-            estimatedPromptTokens: 160_000,
-            estimateMethod: 'cjk_text_and_serialized_schema',
-        });
         const ring = getButtonByClass(containerEl, 'pa-chat-context-usage-ring');
         const ringSvg = getElementByClass(ring, 'pa-chat-context-usage-ring-svg');
         expect(ringSvg.tagName).toBe('svg');
         expect(ringSvg.namespaceURI).toBe('http://www.w3.org/2000/svg');
         expect(getElementByClass(ringSvg, 'pa-chat-context-usage-ring-progress').tagName).toBe('circle');
+        const moreButton = getButtonByClass(containerEl, 'pa-chat-more-button');
+        const composerMenu = getElementByClass(containerEl, 'pa-chat-composer-menu');
         const contextMenu = getElementByClass(containerEl, 'pa-chat-context-usage-menu');
+        const pressEscape = (target: MockElement) => {
+            const event = { key: 'Escape', target, preventDefault: jest.fn() };
+            for (const listener of documentListeners.get('keydown') ?? []) listener(event);
+            return event.preventDefault;
+        };
 
-        textArea.focus();
+        expect(ring.hidden).toBe(false);
+        expect(ring.getAttribute('title')).toBeNull();
+        expect(ring.getAttribute('aria-controls')).toBe(contextMenu.id);
         ring.dispatchEvent('pointerenter', {});
-        expect(contextMenu.hidden).toBe(false);
-        const escapeListener = (documentListeners.get('keydown') ?? [])
-            .find(listener => {
-                listener({ key: 'Escape', preventDefault: jest.fn() });
-                return contextMenu.hidden;
-            });
-        expect(escapeListener).toBeDefined();
-        expect(documentLike.activeElement).toBe(textArea);
-
-        ring.dispatchEvent('pointerenter', {});
-        expect(contextMenu.hidden).toBe(false);
         ring.focus();
         ring.dispatchEvent('focus', {});
+        expect(contextMenu.hidden).toBe(true);
+
+        moreButton.click();
+        expect(composerMenu.hidden).toBe(false);
+        expect(getButtonsByText(composerMenu, 'Context usage')).toHaveLength(0);
+        ring.click(); // The browser also delivers a click for native button keyboard activation.
+        expect(composerMenu.hidden).toBe(true);
         expect(contextMenu.hidden).toBe(false);
-        // The first real click activates an implicitly opened popover.
+        expect(ring.getAttribute('aria-expanded')).toBe('true');
+
+        textArea.focus();
+        textArea.dispatchEvent('compositionstart');
+        expect(pressEscape(textArea)).not.toHaveBeenCalled();
+        expect(contextMenu.hidden).toBe(false);
+        expect(documentLike.activeElement).toBe(textArea);
+        textArea.dispatchEvent('compositionend');
+        expect(pressEscape(textArea)).toHaveBeenCalledTimes(1);
+        expect(contextMenu.hidden).toBe(true);
+        expect(ring.getAttribute('aria-expanded')).toBe('false');
+        expect(documentLike.activeElement).toBe(ring);
+
         ring.click();
-        expect(contextMenu.hidden).toBe(false);
-        escapeListener?.({ key: 'Escape', preventDefault: jest.fn() });
+        moreButton.click();
+        expect(contextMenu.hidden).toBe(true);
+        expect(composerMenu.hidden).toBe(false);
+        expect(pressEscape(moreButton)).toHaveBeenCalledTimes(1);
+        expect(composerMenu.hidden).toBe(true);
+        expect(documentLike.activeElement).toBe(moreButton);
+
+        ring.click();
+        textArea.focus();
+        for (const listener of documentListeners.get('pointerdown') ?? []) {
+            listener({ target: textArea, preventDefault: jest.fn() });
+        }
+        expect(contextMenu.hidden).toBe(true);
+        expect(documentLike.activeElement).toBe(textArea);
+        ring.click();
+        ring.click();
         expect(contextMenu.hidden).toBe(true);
         expect(documentLike.activeElement).toBe(ring);
-        ring.click();
-        expect(contextMenu.hidden).toBe(false);
-        ring.click();
-        expect(contextMenu.hidden).toBe(true);
-        ring.dispatchEvent('pointerenter', {});
-        expect(contextMenu.hidden).toBe(false);
-        const outsideListener = (documentListeners.get('pointerdown') ?? [])
-            .find(listener => {
-                listener({ target: textArea, preventDefault: jest.fn() });
-                return contextMenu.hidden;
-            });
-        expect(outsideListener).toBeDefined();
 
-        ring.dispatchEvent('focus', {});
-        expect(contextMenu.hidden).toBe(false);
+        const externalEscapeTarget = getButtonByClass(containerEl, 'pa-chat-add-images');
         ring.click();
         expect(contextMenu.hidden).toBe(false);
-        ring.click();
+        externalEscapeTarget.focus();
+        expect(pressEscape(externalEscapeTarget)).not.toHaveBeenCalled();
+        expect(contextMenu.hidden).toBe(false);
+        expect(documentLike.activeElement).toBe(externalEscapeTarget);
+        pressEscape(ring);
         expect(contextMenu.hidden).toBe(true);
+        expect(documentLike.activeElement).toBe(ring);
+
+        moreButton.click();
+        expect(composerMenu.hidden).toBe(false);
+        externalEscapeTarget.focus();
+        expect(pressEscape(externalEscapeTarget)).not.toHaveBeenCalled();
+        expect(composerMenu.hidden).toBe(false);
+        expect(documentLike.activeElement).toBe(externalEscapeTarget);
+        pressEscape(moreButton);
+        expect(composerMenu.hidden).toBe(true);
+        expect(documentLike.activeElement).toBe(moreButton);
     });
 
     it('keeps the default 200k window in the menu without a fake percentage ring', async () => {
         const { view, containerEl, emitChatContextWindowChanged } = createView();
         await view.onOpen();
+        const ring = getButtonByClass(containerEl, 'pa-chat-context-usage-ring');
+        const contextMenu = getElementByClass(containerEl, 'pa-chat-context-usage-menu');
+        const progress = getElementByClass(ring, 'pa-chat-context-usage-ring-progress');
+        const emptyOffset = progress.getAttribute('stroke-dashoffset');
+        ring.click();
+        expect(allText(contextMenu)).toContain('0 / 200K tokens (default window)');
         const textArea = getTextArea(containerEl);
         textArea.value = 'Answer without a trusted denominator.';
         getElementByClass(containerEl, 'send-button-visible').click();
@@ -13386,25 +13423,27 @@ describe('LLMView turn lifecycle', () => {
             estimatedPromptTokens: 160_000,
             estimateMethod: 'cjk_text_and_serialized_schema',
         });
-        const ring = getButtonByClass(containerEl, 'pa-chat-context-usage-ring');
-        const moreButton = getButtonByClass(containerEl, 'pa-chat-more-button');
-        const composerMenu = getElementByClass(containerEl, 'pa-chat-composer-menu');
-        const contextMenu = getElementByClass(containerEl, 'pa-chat-context-usage-menu');
-        expect(ring.hidden).toBe(true);
-        moreButton.click();
-        getButtonByText(composerMenu, 'Context usage').click();
+        expect(ring.hidden).toBe(false);
+        expect(progress.getAttribute('stroke-dashoffset')).toBe(emptyOffset);
         expect(contextMenu.hidden).toBe(false);
         expect(allText(contextMenu)).toContain('This input is about 160K tokens');
+        expect(allText(contextMenu)).toContain('Default window 200K tokens');
         expect(allText(contextMenu)).not.toContain('%');
 
         await emitChatContextWindowChanged({ routeKey: 'openai:gpt-test' });
         expect(ring.hidden).toBe(false);
+        expect(progress.getAttribute('stroke-dashoffset')).not.toBe(emptyOffset);
         expect(ring.getAttribute('aria-label')).toContain('This input is about 16% of the window');
         expect(allText(contextMenu)).toContain('About 160K / 1M tokens');
 
         await emitChatContextWindowChanged({ routeKey: 'another-route' });
         expect(ring.hidden).toBe(false);
         expect(allText(contextMenu)).toContain('About 160K / 1M tokens');
+
+        await getButtonByText(containerEl, 'Clear Chat').click();
+        await flushPromises();
+        expect(progress.getAttribute('stroke-dashoffset')).toBe(emptyOffset);
+        expect(allText(contextMenu)).toContain('0 / 1M tokens');
     });
 
     it('shows a manual 200k denominator as an 80% ring', async () => {
@@ -13415,6 +13454,13 @@ describe('LLMView turn lifecycle', () => {
         });
         const { view, containerEl, emitSettingsChanged } = createView();
         await view.onOpen();
+        const ring = getButtonByClass(containerEl, 'pa-chat-context-usage-ring');
+        const contextMenu = getElementByClass(containerEl, 'pa-chat-context-usage-menu');
+        const progress = getElementByClass(ring, 'pa-chat-context-usage-ring-progress');
+        const emptyOffset = progress.getAttribute('stroke-dashoffset');
+        ring.click();
+        expect(allText(contextMenu)).toContain('0 / 200K tokens');
+        expect(allText(contextMenu)).not.toContain('default window');
         const textArea = getTextArea(containerEl);
         textArea.value = 'Use the selected evidence.';
         getElementByClass(containerEl, 'send-button-visible').click();
@@ -13433,14 +13479,9 @@ describe('LLMView turn lifecycle', () => {
             estimateMethod: 'cjk_text_and_serialized_schema',
         });
         const usage = streamCalls[0].options.onContextUsage!;
-        const ring = getButtonByClass(containerEl, 'pa-chat-context-usage-ring');
         expect(ring.hidden).toBe(false);
+        expect(progress.getAttribute('stroke-dashoffset')).not.toBe(emptyOffset);
         expect(ring.getAttribute('aria-label')).toContain('This input is about 80% of the window');
-        const moreButton = getButtonByClass(containerEl, 'pa-chat-more-button');
-        const composerMenu = getElementByClass(containerEl, 'pa-chat-composer-menu');
-        moreButton.click();
-        getButtonByText(composerMenu, 'Context usage').click();
-        const contextMenu = getElementByClass(containerEl, 'pa-chat-context-usage-menu');
         expect(allText(contextMenu)).toContain('This input is about 80% of the window');
         expect(allText(contextMenu)).toContain('About 160K / 200K tokens');
 
@@ -13457,7 +13498,8 @@ describe('LLMView turn lifecycle', () => {
             inputTokens: 250_000,
             measured: true,
         });
-        expect(ring.hidden).toBe(true);
+        expect(ring.hidden).toBe(false);
+        expect(progress.getAttribute('stroke-dashoffset')).toBe(emptyOffset);
         expect(allText(contextMenu)).toContain('Last input about 250K tokens');
         expect(allText(contextMenu)).not.toContain('%');
         expect(allText(contextMenu)).not.toContain(' / ');
@@ -13480,41 +13522,21 @@ describe('LLMView turn lifecycle', () => {
             windowSource: 'manual',
         });
         await emitSettingsChanged();
-        expect(ring.hidden).toBe(true);
+        expect(ring.hidden).toBe(false);
+        expect(progress.getAttribute('stroke-dashoffset')).toBe(emptyOffset);
         expect(allText(contextMenu)).toContain('No usage record yet.');
     });
 
-    it('hides the trusted ring at the 360px compact boundary', async () => {
-        const css = readFileSync('src/custom.pcss', 'utf8');
-        expect(getCssRuleBlock(css, '.llm-view.is-compact .pa-chat-context-usage-ring-control')).toContain('display: none');
+    it('keeps the initial Context usage ring directly available at the 360px compact boundary', async () => {
         const { view, containerEl } = createView({ panelWidth: 360 });
         await view.onOpen();
-        const textArea = getTextArea(containerEl);
-        textArea.value = 'Answer in the compact pane.';
-        getElementByClass(containerEl, 'send-button-visible').click();
-        await waitForStreamCallCount(streamCalls, 1);
-        streamCalls[0].options.onContextUsage!({
-            type: 'request_start',
-            conversationId: 'context-usage-conversation',
-            runId: 'context-usage-run',
-            turnId: 'turn-1',
-            messageId: 'message-1',
-            attemptId: 'attempt-1',
-            routeKey: 'dashscope:verified-window',
-            route: { provider: 'qwen', model: 'test-model', baseURL: 'https://example.test/v1' },
-            contextWindow: { contextWindowTokens: 1_000_000, windowSource: 'verified' },
-            estimatedPromptTokens: 160_000,
-            estimateMethod: 'cjk_text_and_serialized_schema',
-        });
         const ring = getButtonByClass(containerEl, 'pa-chat-context-usage-ring');
+        const contextMenu = getElementByClass(containerEl, 'pa-chat-context-usage-menu');
         expect(containerEl.classList.contains('is-compact')).toBe(true);
         expect(ring.hidden).toBe(false);
-        const moreButton = getButtonByClass(containerEl, 'pa-chat-more-button');
-        const composerMenu = getElementByClass(containerEl, 'pa-chat-composer-menu');
-        moreButton.click();
-        getButtonByText(composerMenu, 'Context usage').click();
-        expect(getElementByClass(containerEl, 'pa-chat-context-usage-menu').hidden).toBe(false);
-        expect(allText(getElementByClass(containerEl, 'pa-chat-context-usage-menu'))).toContain('This input is about 16% of the window');
+        ring.click();
+        expect(contextMenu.hidden).toBe(false);
+        expect(allText(contextMenu)).toContain('0 / 200K tokens (default window)');
     });
 
     it('tracks two suspended main requests and restores the prior successful reading', async () => {
@@ -13540,10 +13562,7 @@ describe('LLMView turn lifecycle', () => {
             contextWindow,
         };
         const ring = getButtonByClass(containerEl, 'pa-chat-context-usage-ring');
-        const moreButton = getButtonByClass(containerEl, 'pa-chat-more-button');
-        const composerMenu = getElementByClass(containerEl, 'pa-chat-composer-menu');
         const contextMenu = getElementByClass(containerEl, 'pa-chat-context-usage-menu');
-        const contextButton = getButtonByText(composerMenu, 'Context usage');
 
         usage({
             type: 'request_start',
@@ -13556,8 +13575,7 @@ describe('LLMView turn lifecycle', () => {
         });
         expect(ring.hidden).toBe(false);
         expect(ring.getAttribute('aria-label')).toContain('This input is about 99 tokens');
-        moreButton.click();
-        contextButton.click();
+        ring.click();
         expect(contextMenu.hidden).toBe(false);
         expect(allText(contextMenu)).toContain('This input is about 99 tokens');
         expect(allText(contextMenu)).toContain('About 99 / 1M tokens');
@@ -13622,7 +13640,7 @@ describe('LLMView turn lifecycle', () => {
             windowSource: 'verified',
         });
         await emitSettingsChanged();
-        expect(ring.hidden).toBe(true);
+        expect(ring.hidden).toBe(false);
         expect(allText(contextMenu)).toContain('No usage record yet.');
         usage({
             type: 'request_success',
@@ -13709,6 +13727,7 @@ describe('LLMView turn lifecycle', () => {
         const askButton = getButtonByText(containerEl, 'Ask');
         const memoryControl = getElementByClass(containerEl, 'pa-chat-memory-control');
         const sourceScopeControl = getElementByClass(containerEl, 'pa-chat-source-scope-control');
+        const ringControl = getElementByClass(containerEl, 'pa-chat-context-usage-ring-control');
         const memoryChip = getButtonByClass(containerEl, 'pa-chat-memory-chip');
         const memoryMenu = getElementByClass(containerEl, 'pa-chat-memory-menu');
         const cancelButton = getButtonByClass(containerEl, 'cancel-button');
@@ -13724,28 +13743,28 @@ describe('LLMView turn lifecycle', () => {
             getTextArea(containerEl), actions,
         ]);
         expect(actions.parentElement).toBe(composerRow);
-        expect(actions.children.filter((child) => child.tagName !== 'input')).toEqual([
-            getElementByClass(containerEl, 'pa-chat-image-actions'),
-            getElementByClass(containerEl, 'pa-chat-transport-actions'),
-            getButtonByClass(containerEl, 'pa-chat-debug-button'), memoryControl,
-            sourceScopeControl, moreControl,
-        ]);
+        const leftActions = getElementByClass(containerEl, 'pa-chat-composer-left-actions');
+        const rightActions = getElementByClass(containerEl, 'pa-chat-composer-right-actions');
         const imageActions = getElementByClass(containerEl, 'pa-chat-image-actions');
         const transportActions = getElementByClass(containerEl, 'pa-chat-transport-actions');
-        expect(imageActions.children).toEqual([
-            getButtonByClass(containerEl, 'pa-chat-add-images'),
-            getElementsByClass(imageActions, 'pa-chat-popover-control')[0],
+        expect(actions.children.filter((child) => child.tagName !== 'input')).toEqual([
+            leftActions, rightActions,
         ]);
-        expect(transportActions.children).toEqual([
-            getElementByClass(containerEl, 'pa-chat-context-usage-ring-control'),
-            askButton,
-            cancelButton,
+        expect(imageActions.children).toEqual([getButtonByClass(containerEl, 'pa-chat-add-images')]);
+        expect(leftActions.children).toEqual([
+            imageActions, moreControl, getElementByClass(leftActions, 'pa-chat-popover-control'),
         ]);
-        expect(actions.children.indexOf(getButtonByClass(containerEl, 'pa-chat-debug-button')))
-            .toBe(actions.children.indexOf(transportActions) + 1);
-        expect(actions.children.indexOf(memoryControl))
-            .toBe(actions.children.indexOf(getButtonByClass(containerEl, 'pa-chat-debug-button')) + 1);
-        expect(actions.children.indexOf(moreControl)).toBe(actions.children.length - 1);
+        expect(rightActions.children).toEqual([
+            ringControl, memoryControl, sourceScopeControl,
+            getButtonByClass(containerEl, 'pa-chat-debug-button'), transportActions,
+        ]);
+        expect(transportActions.children).toEqual([askButton, cancelButton]);
+        expect(transportActions.hidden).toBe(true);
+        getTextArea(containerEl).value = '   ';
+        expect(transportActions.hidden).toBe(true);
+        expect(askButton.hidden).toBe(true);
+        expect(cancelButton.hidden).toBe(true);
+        expect(ringControl.children).toContain(getElementByClass(containerEl, 'pa-chat-context-usage-menu'));
         expect(getButtonsByText(actions, 'Add to Editor')).toHaveLength(0);
         expect(memoryControl.children).toContain(memoryChip);
         expect(memoryControl.children).toContain(memoryMenu);
@@ -14071,11 +14090,24 @@ describe('LLMView turn lifecycle', () => {
             windowListeners.set(type, listeners);
         });
         windowWithKeyboardEvents.removeEventListener = jest.fn();
+        Object.assign(globalThis.document, { defaultView: globalThis.window });
 
         await view.onOpen();
 
         expect(windowWithKeyboardEvents.addEventListener).toHaveBeenCalledWith('keyboardWillShow', expect.any(Function));
 
+        const chatContainer = getElementByClass(containerEl, 'llm-chat-container');
+        chatContainer.boundingRect = { left: 0, top: 0, right: 430, bottom: 605, width: 430, height: 605 };
+        const moreControl = getElementByClass(containerEl, 'pa-chat-more-control');
+        moreControl.boundingRect = { left: 60, top: 563, right: 370, bottom: 591, width: 310, height: 28 };
+        const composerMenu = getElementByClass(containerEl, 'pa-chat-composer-menu');
+        composerMenu.boundingRect = { left: 60, top: 239, right: 370, bottom: 551, width: 310, height: 312 };
+        getButtonByClass(containerEl, 'pa-chat-more-button').click();
+        expect(composerMenu.hidden).toBe(false);
+        expect(composerMenu.style.getPropertyValue('--pa-chat-menu-available-height')).toBe('529px');
+
+        // The host has already moved the anchor up when the clearance callback runs.
+        moreControl.boundingRect = { left: 60, top: 227, right: 370, bottom: 255, width: 310, height: 28 };
         windowListeners.get('keyboardWillShow')?.forEach((listener) => {
             listener({ detail: { keyboardHeight: 336 } } as Event & { detail: { keyboardHeight: number } });
         });
@@ -14086,6 +14118,7 @@ describe('LLMView turn lifecycle', () => {
         expect(containerEl.style.getPropertyValue('--pa-chat-keyboard-accessory-clearance')).toBe('0px');
         expect(containerEl.classList.contains('is-keyboard-open')).toBe(true);
         expect(containerEl.classList.contains('is-keyboard-native-fallback')).toBe(true);
+        expect(composerMenu.style.getPropertyValue('--pa-chat-menu-available-height')).toBe('193px');
 
         windowListeners.get('keyboardWillHide')?.forEach((listener) => {
             listener({} as Event);
@@ -15446,6 +15479,7 @@ describe('LLMView turn lifecycle', () => {
         expect(moreMenu.hidden).toBe(true);
         expect(memoryMenu.parentElement).toBe(getElementByClass(containerEl, 'pa-chat-more-control'));
         expect(memoryMenu.hidden).toBe(false);
+        expect(memoryMenu.classList.contains('pa-chat-compact-memory-menu')).toBe(true);
         expect(allText(memoryMenu)).toContain('Memory needs update');
         getButtonByText(memoryMenu, 'Update memory').click();
         await flushPromises();

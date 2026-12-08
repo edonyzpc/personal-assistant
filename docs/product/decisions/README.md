@@ -1,13 +1,14 @@
 # Product Decision Index
 
 Document status: Current
-Updated: 2026-12-07
+Updated: 2026-12-08
 Authority: 需要完整 rationale 的 repo-local PA Decision Record 索引。
 
 [Active Decision Register](../active-decisions.md) 提供跨 feature 摘要；本目录保存重要决定的 Context、Options、Decision、Consequences 与 Revisit trigger。新建记录使用 [Decision template](../../development/templates/decision.md)。
 
 | ID | Decision | Status | Scope | Record |
 | --- | --- | --- | --- | --- |
+| DEC-086 | Chat 输入区常驻用量入口 | Accepted | 右组顺序、按状态发送／停止及用量单一入口 | [Record](./dec-086-chat-composer-controls.md) |
 | DEC-085 | 第二轮社区复查目标 | Accepted | 从 3.1.3 的 134 条向约 50 条优化，分别验收数量、评级与现有功能 | [Record](./dec-085-community-review-warning-target.md) |
 | DEC-084 | 社区告警修复兼容性 | Accepted | 分批修复 175 处，保留 20 处标签配色 `:has()` 和 2 处分享卡冻结动效的 `!important` | [Record](./dec-084-community-warning-compatibility.md) |
 | DEC-083 | Chat 自动管理模型窗口 | Accepted | 模型规格跨重启复用、200k 兜底、手填与恢复、主请求发出时估算及成功后校正 | [Record](./dec-083-chat-model-context-window.md) |
