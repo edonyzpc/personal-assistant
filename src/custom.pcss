@@ -631,6 +631,10 @@ body.is-mobile .llm-view {
 	padding-bottom: 0;
 }
 
+body.is-ios.is-phone.has-native-chrome.is-sidebar-web-view .llm-view:not(.is-keyboard-open) {
+	padding-bottom: var(--native-toolbar-clearance, 0px);
+}
+
 /* Keep conversation controls at UI scale, independent of message text size. */
 .pa-chat-view button {
 	font-size: var(--pa-chat-control-font-size);
@@ -762,6 +766,10 @@ body.is-mobile .pa-tab-bar-handle svg {
 	width: 14px;
 	height: 14px;
 	stroke-width: 2.4px;
+}
+
+body.is-ios.is-phone.has-native-chrome.is-sidebar-web-view .llm-view .pa-tab-bar-handle {
+	display: none;
 }
 
 .pa-chat-keyboard-spacer {
