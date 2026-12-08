@@ -1,6 +1,6 @@
 import { Prec, RangeSetBuilder, type EditorState } from "@codemirror/state";
 import { syntaxTree } from "@codemirror/language";
-import { Decoration, ViewPlugin, type DecorationSet, type EditorView, type ViewUpdate } from "@codemirror/view";
+import { Decoration, EditorView, ViewPlugin, type DecorationSet, type ViewUpdate } from "@codemirror/view";
 import type { SyntaxNode } from "@lezer/common";
 import { getTagColor } from "./palette";
 
@@ -72,9 +72,9 @@ class TagAppearanceEditor {
     }
 }
 
-// Carry one fixed color identity across the complete native tag range.
-// Obsidian may split this mark inside its hashtag begin/end spans;
-// static CSS preserves native edge geometry in either nesting.
+// Carry one fixed color identity around the complete native tag range.
+// The outer decorations facet keeps PA above native hashtag marks while
+// begin/end spans retain their native edge geometry.
 export const tagAppearanceEditorExtension = Prec.lowest(ViewPlugin.fromClass(TagAppearanceEditor, {
-    decorations: (value) => value.decorations,
+    provide: (plugin) => EditorView.outerDecorations.of((view) => view.plugin(plugin)?.decorations ?? Decoration.none),
 }));

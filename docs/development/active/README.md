@@ -1,14 +1,13 @@
 # Active Development Registry
 
 Document status: Current
-Updated: 2026-12-07
+Updated: 2026-12-08
 Authority: 当前正在执行的 L2/L3 Product track 与 L2G engineering governance/tooling track 索引。
 
 新 track 只登记 Work item、Feature Home 与 Tracker。执行状态唯一权威是 Tracker，本索引不复制状态、目标、日期或 task 明细。
 
 | Track | Work item | Feature Home | Tracker |
 | --- | --- | --- | --- |
-| Community Warning Follow-up | B-203 | [Feature Home](./community-warning-follow-up/README.md) | [Tracker](./community-warning-follow-up/tracker.md) |
 | Legacy Surface Cleanup | B-189 | [Feature Home](./legacy-surface-cleanup/README.md) | [Tracker](./legacy-surface-cleanup/tracker.md) |
 
 已完成任务的稳定契约留在 Product/Governance/Architecture，

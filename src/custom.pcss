@@ -5,7 +5,7 @@
 .pa-tag-appearance[data-pa-tag-color],
 a.tag.pa-tag-appearance[data-pa-tag-color],
 .metadata-property-value[data-property-type="tags"] .multi-select-pill.pa-tag-appearance[data-pa-tag-color],
-.cm-hashtag:has(> .pa-tag-appearance[data-pa-tag-color]) {
+.pa-tag-appearance[data-pa-tag-color] .cm-hashtag {
 	--tag-color: var(--pa-tag-color);
 	--tag-color-hover: var(--pa-tag-color);
 	--tag-background: var(--pa-tag-background);
@@ -21,48 +21,39 @@ a.tag.pa-tag-appearance[data-pa-tag-color],
 	--tag-decoration-hover: none;
 }
 
-.pa-tag-appearance[data-pa-tag-color="gray"],
-.cm-hashtag:has(> .pa-tag-appearance[data-pa-tag-color="gray"]) {
+.pa-tag-appearance[data-pa-tag-color="gray"] {
 	--pa-tag-background: var(--pa-tag-dark-gray-background, #EBEDF0);
 	--pa-tag-color: var(--pa-tag-dark-gray-color, #32302C);
 }
-.pa-tag-appearance[data-pa-tag-color="brown"],
-.cm-hashtag:has(> .pa-tag-appearance[data-pa-tag-color="brown"]) {
+.pa-tag-appearance[data-pa-tag-color="brown"] {
 	--pa-tag-background: var(--pa-tag-dark-brown-background, #EFE9E4);
 	--pa-tag-color: var(--pa-tag-dark-brown-color, #603B2C);
 }
-.pa-tag-appearance[data-pa-tag-color="orange"],
-.cm-hashtag:has(> .pa-tag-appearance[data-pa-tag-color="orange"]) {
+.pa-tag-appearance[data-pa-tag-color="orange"] {
 	--pa-tag-background: var(--pa-tag-dark-orange-background, #FAEBDD);
 	--pa-tag-color: var(--pa-tag-dark-orange-color, #854C1D);
 }
-.pa-tag-appearance[data-pa-tag-color="yellow"],
-.cm-hashtag:has(> .pa-tag-appearance[data-pa-tag-color="yellow"]) {
+.pa-tag-appearance[data-pa-tag-color="yellow"] {
 	--pa-tag-background: var(--pa-tag-dark-yellow-background, #FBF3DB);
 	--pa-tag-color: var(--pa-tag-dark-yellow-color, #89632A);
 }
-.pa-tag-appearance[data-pa-tag-color="green"],
-.cm-hashtag:has(> .pa-tag-appearance[data-pa-tag-color="green"]) {
+.pa-tag-appearance[data-pa-tag-color="green"] {
 	--pa-tag-background: var(--pa-tag-dark-green-background, #EDF3EC);
 	--pa-tag-color: var(--pa-tag-dark-green-color, #2B593F);
 }
-.pa-tag-appearance[data-pa-tag-color="blue"],
-.cm-hashtag:has(> .pa-tag-appearance[data-pa-tag-color="blue"]) {
+.pa-tag-appearance[data-pa-tag-color="blue"] {
 	--pa-tag-background: var(--pa-tag-dark-blue-background, #E7F3F8);
 	--pa-tag-color: var(--pa-tag-dark-blue-color, #28456C);
 }
-.pa-tag-appearance[data-pa-tag-color="purple"],
-.cm-hashtag:has(> .pa-tag-appearance[data-pa-tag-color="purple"]) {
+.pa-tag-appearance[data-pa-tag-color="purple"] {
 	--pa-tag-background: var(--pa-tag-dark-purple-background, #F6F3F9);
 	--pa-tag-color: var(--pa-tag-dark-purple-color, #5C3B89);
 }
-.pa-tag-appearance[data-pa-tag-color="pink"],
-.cm-hashtag:has(> .pa-tag-appearance[data-pa-tag-color="pink"]) {
+.pa-tag-appearance[data-pa-tag-color="pink"] {
 	--pa-tag-background: var(--pa-tag-dark-pink-background, #FAF1F5);
 	--pa-tag-color: var(--pa-tag-dark-pink-color, #69314C);
 }
-.pa-tag-appearance[data-pa-tag-color="red"],
-.cm-hashtag:has(> .pa-tag-appearance[data-pa-tag-color="red"]) {
+.pa-tag-appearance[data-pa-tag-color="red"] {
 	--pa-tag-background: var(--pa-tag-dark-red-background, #FDEBEC);
 	--pa-tag-color: var(--pa-tag-dark-red-color, #6E3630);
 }
@@ -98,10 +89,9 @@ a.tag.pa-tag-appearance[data-pa-tag-color] {
 	text-decoration: none;
 }
 
-/* Marks may be nested inside native tokens; begin/end tokens keep ownership of edge padding. */
+/* Outer PA marks wrap native tokens; begin/end tokens keep ownership of edge padding. */
 .pa-tag-appearance[data-pa-tag-color] .cm-hashtag,
-.cm-hashtag.pa-tag-appearance[data-pa-tag-color],
-.cm-hashtag:has(> .pa-tag-appearance[data-pa-tag-color]) {
+.cm-hashtag.pa-tag-appearance[data-pa-tag-color] {
 	background-color: var(--tag-background);
 	border: 0;
 	box-shadow: none;
@@ -2132,6 +2122,7 @@ body.is-mobile .llm-view .thinking-status-context-memory-link {
 	display: block;
 	max-width: none;
 	min-width: 100%;
+	/* autoprefixer: ignore next */
 	width: max-content;
 }
 
@@ -2234,6 +2225,7 @@ body.is-mobile .llm-view .pa-chat-mermaid-viewport {
 	display: block;
 	max-width: none;
 	min-width: 100%;
+	/* autoprefixer: ignore next */
 	width: max-content;
 }
 
@@ -2869,6 +2861,7 @@ body.is-mobile .llm-buttons button.pa-chat-icon-button::before {
 	position: absolute;
 	right: 0;
 	bottom: calc(100% + 10px);
+	/* autoprefixer: ignore next */
 	width: max-content;
 	min-width: min(var(--pa-chat-menu-min-width), var(--pa-chat-menu-max-width));
 	max-width: var(--pa-chat-menu-max-width);
@@ -7031,6 +7024,7 @@ body.is-mobile .pa-pagelet-action-ring-item {
 		position: absolute;
 		top: 50%;
 		right: calc(100% + 8px);
+		/* autoprefixer: ignore next */
 		width: max-content;
 		max-width: min(180px,calc(100vw - 16px - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px)));
 		padding: 6px 10px;

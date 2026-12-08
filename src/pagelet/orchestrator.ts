@@ -12,6 +12,7 @@ import {
     MarkdownView,
     Notice,
     normalizePath,
+    View,
 } from "obsidian";
 import type { WorkspaceLeaf } from "obsidian";
 
@@ -261,7 +262,7 @@ export class PageletOrchestrator {
 
     /** Prefer the focused leaf; Pagelet detail can remain the "most recent" leaf after navigation. */
     private getCurrentWorkspaceLeaf(): WorkspaceLeaf | null {
-        return this.host.app.workspace.activeLeaf
+        return this.host.app.workspace.getActiveViewOfType(View)?.leaf
             ?? this.host.app.workspace.getMostRecentLeaf();
     }
 

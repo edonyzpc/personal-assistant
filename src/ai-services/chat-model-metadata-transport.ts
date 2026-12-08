@@ -1,5 +1,4 @@
 import { Platform } from "obsidian";
-import type { ClientRequest, IncomingMessage } from "node:http";
 
 import {
     isOfficialChatModelCatalogUrl,
@@ -7,6 +6,8 @@ import {
 } from "./chat-model-context-window";
 
 type NodeHttpsModule = typeof import("node:https");
+type ClientRequest = import("node:http").ClientRequest;
+type IncomingMessage = import("node:http").IncomingMessage;
 
 const MAX_METADATA_RESPONSE_BYTES = 262_144;
 

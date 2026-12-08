@@ -21,6 +21,7 @@ jest.mock("obsidian", () => {
     }
 
     class MockMarkdownView {}
+    class MockView {}
 
     const getFrontMatterInfo = (markdown: string) => {
         const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(markdown);
@@ -34,6 +35,7 @@ jest.mock("obsidian", () => {
     return {
         getFrontMatterInfo,
         MarkdownView: MockMarkdownView,
+        View: MockView,
         Notice: jest.fn(),
         parseYaml: (yaml: string) => {
             if (yaml.includes("[unfinished")) throw new Error("Invalid YAML");
@@ -132,6 +134,7 @@ function makeHost(overrides: Partial<PageletHost> = {}): PageletHost {
         app: {
             workspace: {
                 getActiveFile: jest.fn(() => activeFile),
+                getActiveViewOfType: jest.fn(() => null),
                 getMostRecentLeaf: jest.fn(() => null),
             },
             vault: {
@@ -2066,9 +2069,16 @@ describe("PageletOrchestrator pet task visuals", () => {
             async () => ({ status: "quiet", reason: "no-insight" }),
         );
         const host = makeHost({ runDeepDiscover });
+        const view = {
+            getViewType: () => "canvas",
+            file,
+            contentEl: {},
+            leaf: {} as { view: unknown },
+        };
+        view.leaf.view = view;
         Object.assign(host.app.workspace, {
             getActiveFile: () => file,
-            activeLeaf: { view: { getViewType: () => "canvas", file, contentEl: {} } },
+            getActiveViewOfType: jest.fn(() => view),
         });
         const orchestrator = new PageletOrchestrator(host);
         const pet = { mount: jest.fn(), unmount: jest.fn(), destroy: jest.fn() };
@@ -2089,13 +2099,14 @@ describe("PageletOrchestrator pet task visuals", () => {
 
     it("prefers the focused markdown leaf when the most-recent leaf is stale Pagelet detail", () => {
         const contentEl = {} as HTMLElement;
-        const focusedLeaf = {
-            view: {
-                getViewType: () => "markdown",
-                file: makeTFile("notes/current.md"),
-                contentEl,
-            },
+        const focusedLeaf: { view: unknown } = { view: undefined };
+        const focusedView = {
+            getViewType: () => "markdown",
+            file: makeTFile("notes/current.md"),
+            contentEl,
+            leaf: focusedLeaf,
         };
+        focusedLeaf.view = focusedView;
         const staleDetailLeaf = {
             view: {
                 getViewType: () => "pa-pagelet-detail-view",
@@ -2103,10 +2114,10 @@ describe("PageletOrchestrator pet task visuals", () => {
         };
         const host = makeHost();
         const workspace = host.app.workspace as unknown as {
-            activeLeaf: typeof focusedLeaf;
+            getActiveViewOfType: jest.Mock;
             getMostRecentLeaf: jest.Mock;
         };
-        workspace.activeLeaf = focusedLeaf;
+        workspace.getActiveViewOfType = jest.fn(() => focusedView);
         workspace.getMostRecentLeaf = jest.fn(() => staleDetailLeaf);
         const orchestrator = new PageletOrchestrator(host);
         const petView = {
@@ -3554,9 +3565,9 @@ describe("PageletOrchestrator LC-01 feature event lifecycle", () => {
             },
         });
         const workspace = {
-            activeLeaf: null,
             containerEl: {},
             getActiveFile: jest.fn(() => activeFile),
+            getActiveViewOfType: jest.fn(() => null),
             getMostRecentLeaf: jest.fn(() => null),
             on: jest.fn((event: string, callback: (...args: unknown[]) => void) => (
                 record("workspace", event, callback)

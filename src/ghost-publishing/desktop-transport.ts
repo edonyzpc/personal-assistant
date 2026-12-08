@@ -1,6 +1,5 @@
 import { GhostClientError } from "./client";
 import type { GhostImageUpload, GhostTransport, GhostTransportResponse } from "./client";
-import type { ClientRequest, IncomingMessage } from "node:http";
 import { getPlatformRuntimeTimerScope } from "../platform-dom";
 
 export interface GhostDesktopTransport {
@@ -10,6 +9,8 @@ export interface GhostDesktopTransport {
 }
 
 type NodeNetworkModule = typeof import("node:http") | typeof import("node:https");
+type ClientRequest = import("node:http").ClientRequest;
+type IncomingMessage = import("node:http").IncomingMessage;
 
 /** Loaded only by GhostClient after its desktop platform check. */
 export async function createAdminToken(key: string): Promise<string> {

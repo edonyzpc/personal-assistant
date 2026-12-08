@@ -84,12 +84,10 @@ RecordList 标签须同时属于 `.pa-recordlist-preview-view` 与
 URL、转义 `#` 和尚未形成合法标签的输入不以 raw Markdown 正则猜测。
 仅在 document、viewport 或语法树改变时重新投影可见范围，并去重相同标签范围。
 
-使用 `Prec.lowest` 的 mark 提供颜色身份。宿主可将同一逻辑标签的 mark 拆分到
-多个 native begin/end 片段内，标记数量不等于标签数量。CSS 兼容 PA mark 在
-原生片段外层、同节点或直接内层的结构；内层时通过
-`.cm-hashtag:has(> .pa-tag-appearance[data-pa-tag-color])` 把色系变量给原生绘制段，
-继续由 native begin/end 拥有两端 padding 和圆角。保留 `#`、光标、选区、输入、
-撤销和原生搜索，不替换 widget 或抢占事件。
+沿用 `Prec.lowest` 的 ViewPlugin，通过 `EditorView.outerDecorations` 提供动态 mark。
+PA mark 包裹同一逻辑标签的原生片段，片段继承 PA 调色变量。CSS 在标记节点及其
+原生标签后代上声明 `--tag-*`，由 native begin/end 继续负责两端的内边距和圆角。
+`#`、光标、选区、输入、撤销和原生搜索沿用宿主行为。
 
 ### Properties
 
@@ -111,7 +109,7 @@ Properties 标签没有本功能可用的稳定公开 renderer hook，因此 DOM
 深色使用对应色系的暗底浅字，具体值由 CSS 与配色回归承接。
 `.theme-dark` 提供九组 PA 私有深色前景与背景变量。每个色系使用同一套匹配规则，并在未继承深色变量时使用原浅色值。
 `.pa-tag-appearance` 和 `data-pa-tag-color` 是外观作用的门；`--tag-*` / `--pill-*`
-只声明在已标记节点或拥有直接标记子节点的 native 片段，不在 body 无条件覆盖。
+只声明在已标记节点或其原生标签后代，按同一标记范围着色。
 默认与 hover 使用相同色对；采用约 3px 圆角、2px 6px 内边距、无阴影及装饰边框，
 保留宿主焦点 outline、移除按钮和点击范围。字体、行高和缩放沿用所在界面，
 正文不统一设置 inline-flex 或固定字号。

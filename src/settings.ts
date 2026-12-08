@@ -56,7 +56,7 @@ import {
 import { getPageletUiLanguage } from "./locales/pagelet";
 import { getPluginUiLanguage, pluginT, type PluginMessageKey, type PluginLookupKey } from "./locales/plugin";
 import { LEGACY_CONFIG_DIR } from "./obsidian-paths";
-import { getPlatformDocument } from "./platform-dom";
+import { getPlatformDocument, getPlatformLocalStorage } from "./platform-dom";
 import { MOCK_LICENSE_TIER, type AgentCapabilityTier } from "./ai-services/capability-types";
 import {
     QUICK_CAPTURE_DEFAULTS,
@@ -2225,7 +2225,7 @@ export class SettingTab extends PluginSettingTab {
     private isGroupCollapsed(groupId: string): boolean {
         const defaultCollapsed = groupId !== "ai-provider";
         try {
-            const raw = localStorage.getItem("pa-settings-collapsed");
+            const raw = getPlatformLocalStorage()?.getItem("pa-settings-collapsed");
             if (!raw) return defaultCollapsed;
             const state = JSON.parse(raw) as unknown;
             if (!state || typeof state !== "object" || Array.isArray(state)) {
@@ -2272,7 +2272,8 @@ export class SettingTab extends PluginSettingTab {
 
     private persistGroupCollapseState(groupId: string, collapsed: boolean): void {
         try {
-            const raw = localStorage.getItem("pa-settings-collapsed");
+            const storage = getPlatformLocalStorage();
+            const raw = storage?.getItem("pa-settings-collapsed");
             const parsed = raw ? JSON.parse(raw) as unknown : null;
             const state: Record<string, boolean> = parsed
                 && typeof parsed === "object"
@@ -2280,7 +2281,7 @@ export class SettingTab extends PluginSettingTab {
                 ? parsed as Record<string, boolean>
                 : {};
             state[groupId] = collapsed;
-            localStorage.setItem("pa-settings-collapsed", JSON.stringify(state));
+            storage?.setItem("pa-settings-collapsed", JSON.stringify(state));
         } catch { /* localStorage unavailable — graceful degradation */ }
     }
 

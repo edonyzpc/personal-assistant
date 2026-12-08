@@ -1,11 +1,12 @@
 # Documentation Disposition Log
 
 Document status: Current
-Updated: 2026-12-07
+Updated: 2026-12-08
 Authority: 曾被当前文档入链/索引、带稳定身份，或无法证明内容连续移动的 tracked Markdown 紧凑吸收记录。
 
 | Date | Original path | Disposition | Current destination | Reason |
 | --- | --- | --- | --- | --- |
+| 2026-12-08 | `docs/development/active/community-warning-follow-up/**` | deleted-after-absorption | [DEC-085](../product/decisions/dec-085-community-review-warning-target.md)、[后续验收](./2026/b203-community-review-warning-validation.md#315-托管基线与后续验收)、[T-019](../backlog.md#触发型评估) | B-203 后续候选完成本地验收，保留 3.1.5 托管基线、规则减量与最低宿主对照证据。正式版计数和评级由 T-019 承接。 |
 | 2026-12-07 | `docs/development/active/community-review-warnings/**` | deleted-after-absorption | [DEC-085](../product/decisions/dec-085-community-review-warning-target.md)、[产品规格](../product/specs/pa-community-review-warning-target-product-spec.md)、[开发验收](./2026/b203-community-review-warning-validation.md)、[T-019](../backlog.md#触发型评估) | B-203 开发收尾。吸收四批计数、兼容验证和 P2 复验，未提交的过程件在吸收后删除。正式版的托管计数与评级由 T-019 承接。 |
 | 2026-12-07 | `docs/development/active/community-warning-compatibility/**` | deleted-after-absorption | [DEC-084](../product/decisions/dec-084-community-warning-compatibility.md)、[产品规格](../product/specs/pa-community-warning-compatibility-product-spec.md)、[最终验收](./2026/b201-community-warning-compatibility-validation.md)、[B-202](../backlog.md) | B-201 已收尾。四批修复及独立审查后的验收结果已归档，Pagelet 冷却提示跨窗延迟另行跟进。 |
 | 2026-12-05 | `docs/development/active/chat-model-context-window/**` | deleted-after-absorption | [DEC-083](../product/decisions/dec-083-chat-model-context-window.md)、[产品规格](../product/specs/pa-chat-model-context-window-product-spec.md)、[Agent 架构](../architecture/pa-agent-architecture-plan.md#context-management)、[目录维护](../../catalog-inputs/chat-model-catalog/README.md)、[最终验收](./2026/b200-chat-model-context-window-validation.md) | B-200 五项验收完成。正式收尾后移出 Active，保留跨请求预算、重启复用及真实 Obsidian 交互的证据。 |
