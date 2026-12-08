@@ -291,12 +291,33 @@ production build first. Docs-only follows Testing Instructions above.
 ## Obsidian Community Review Rules
 
 - Treat Obsidian community review `Error` findings as release blockers. Fix them before publishing or preparing a publish-ready release.
+- Limit ESLint suppressions to the relevant rule and smallest scope. Put the
+  specific reason after `--` on the directive line. Reuse precise local lint
+  rules for recurring hosted findings they can reproduce.
 - Do not create, update, or attach runtime `<style>` elements. Put plugin CSS in the Tailwind source `src/custom.pcss`, run `npm run tailwind:build` or `npm run build`, and let Obsidian load the generated `styles.css`.
 - Do not assign to `innerHTML` or `outerHTML` in plugin code. Build DOM with `createElement`, `createElementNS`, `textContent`, attributes, `appendChild`, and explicit child-clearing helpers instead.
 - When rendering SVG, prefer DOM construction with `document.createElementNS` and node replacement over parsing SVG markup through `innerHTML` or `<template>`.
 - It is acceptable to keep CSS custom properties that contain SVG strings for Obsidian callout icons in `styles.css` or `src/custom.pcss`; the community source-code blocker is runtime DOM HTML/style injection.
 - For Pagelet or other UI changes that touch DOM/CSS, run the `rg` community-scan command from the **Local Validation Gate** above and manually inspect any matches.
-- Community review warnings such as `window.setTimeout` versus `setTimeout`, `activeDocument` versus `document`, direct style assignment, and `Vault#configDir` should be addressed opportunistically, but release-blocking `Error` findings take priority.
+- Fix Warning and Other findings in changed code when an equivalent fix exists.
+  Note the contract or disclosure behind retained findings in the task or review.
+- Prefer explicit classes or documented host markers and CSS variables or host
+  styling helpers for dynamic values. Avoid broad `:has()`, redundant prefixes
+  and unnecessary `!important`. Check generated CSS and affected UI states when
+  changing the cascade. Preserve the [share card freeze](docs/architecture/share-card-architecture.md#paper-palette-and-frozen-provenance).
+- Prefer public Obsidian APIs and existing [platform helpers](src/platform-dom.ts).
+  Check host API and CSS changes against the minimum version in `manifest.json`
+  and the affected platform. Bind view work to its owning window or document.
+  Clear timers in their creation scope. When changing ownership for timers that
+  survive view moves, verify that they still work after the original window closes.
+- Prefer type inference. Use `import("node:...").Type` for Node types and
+  keep runtime Node loads behind desktop guards. Preserve storage scope, keys,
+  formats and defaults, network and deletion semantics, cancellation reasons,
+  and forwarded error identity. Use `Error` for plugin-created failures.
+- [Reuse validation evidence](docs/development/governance/gov-001-agent-managed-project-lifecycle.md#validation-planning-and-reuse)
+  and keep one-off comparisons temporary. Report local hits separately from
+  hosted totals and use the [completed release review](docs/operations/release-process.md#stable-release-official-recognition)
+  to confirm the public rating.
 
 ## Documentation Instructions
 

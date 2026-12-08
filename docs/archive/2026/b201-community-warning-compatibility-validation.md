@@ -2,10 +2,10 @@
 
 Document status: Archived
 Delivery status: Closed
-Updated: 2026-12-07
+Updated: 2026-12-08
 Work item: B-201
 
-原社区报告对应 3.1.1（`d432fdce`）。以未修改的 3.1.2（`a36b0ac0`）建立功能和界面基线，核对截图七类共 197 个原始位置。本地修复 175 处，保留 22 处。原社区页面总计 308 条，托管平台对本次提交的计数待复扫确认。[运行时修复 ce400b87](https://github.com/edonyzpc/personal-assistant/commit/ce400b87528f579da0a873884ff67d12ed005cbb)
+以未修改的 3.1.2（`a36b0ac0`）建立功能和界面基线。核对截图七类共 197 个原始位置，本地修复 175 处，保留 22 处。[运行时修复 ce400b87](https://github.com/edonyzpc/personal-assistant/commit/ce400b87528f579da0a873884ff67d12ed005cbb)
 
 | 批次 | 本地结果 | 代表性证据 |
 | --- | --- | --- |
@@ -19,3 +19,9 @@ Work item: B-201
 首轮审查修订通过 `make deploy`，完整 Jest 为 405/405 套、9,733/9,733 项，进程自然退出 0。最后一行 Debug 监听位置调整后，定向 lint、既有 Debug 用例 25/25、生产构建和真实迁窗验证通过。收尾时核对了最终 615 个生产输入和部署文件，测试库 main.js 与 styles.css 的 SHA-256 前缀分别为 `0f7cb9626ce2` 与 `00ed4d8cdc31`。测试库已恢复原状态，一次性探针、截图和导出样本已清理。
 
 已确认的 Pagelet 提示延迟列入 B-202。提示处于冷却期时跨窗重挂，再关闭原独窗，可能需要等到下一次重新协调才展示。[延期事项](../../backlog.md) · [DEC-084](../../product/decisions/dec-084-community-warning-compatibility.md)
+
+## 版本与托管证据
+
+3.1.0（`f3dc2a1b`）通过 CI 并发布到 GitHub，社区审核因 ESLint 禁用指令缺少同行理由而失败。2.9.0 已修过同类问题。3.1.1（`d432fdce`）把原有理由移到指令同行的 `--` 后，正式审核完成，0 条 Error。本轮截图的 308 条托管 Warnings 来自该版。[2.9.0 修复](https://github.com/edonyzpc/personal-assistant/commit/32e9f3b33a5fc400cf2efa50fc165f3b4b302802) · [3.1.0 发布 CI](https://github.com/edonyzpc/personal-assistant/actions/runs/47602187784) · [3.1.1 修复](https://github.com/edonyzpc/personal-assistant/commit/23d18bf7326e7020259524fb573bb7cf26922b0e)
+
+3.1.2 随 Chat 检索修复发布，社区审核留存证据止于 `Pending`。3.1.3（`d7e46787`）交付 B-201，正式审核为 `Completed`。该版起的托管计数和评级见 [B-203 验收](./b203-community-review-warning-validation.md)。[3.1.2 检索修复](https://github.com/edonyzpc/personal-assistant/commit/d694493b8a1f5059e1821ce001a5e75014650d1e) · [正式审核](https://community.obsidian.md/account/plugins/personal-assistant)

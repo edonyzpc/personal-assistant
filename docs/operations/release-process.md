@@ -270,6 +270,10 @@ Obsidian's community plugin installer and updater install only the standard runt
 
 Starting with version `2.8.0`, release notes for license and compliance releases must state that the client source is `AGPL-3.0-only` starting with that version, that historical releases are not relicensed retroactively, and that the release does not introduce an account system, license key, checkout flow, feature lock, hosted commercial service, or paid entitlement check unless a future release explicitly says otherwise. `scripts/release.mjs` includes this statement in the generated `2.8.0` changelog section and annotated tag body, and the GitHub workflow publishes the tag body through `--notes-from-tag`.
 
+When runtime dependencies or embedded resources change, check uncompressed
+`main.js` bytes in `npm run audit:bundle`. Obsidian Sync Standard cannot sync
+files over 5 MB. The local audit budget uses gzip size.
+
 ### Stable Release: Official Recognition
 
 Stable releases do not run a hosted source `Preview`, either as a mandatory
