@@ -1,7 +1,7 @@
 # GPT-6 / GLM 开发交付流程
 
 Document status: Current
-Updated: 2026-11-22
+Updated: 2026-12-08
 Authority: [GOV-001](../governance/gov-001-agent-managed-project-lifecycle.md#gpt-6--glm-delivery-allocation) 下的 coding agent 操作流程。
 
 ## 默认路径与读集
@@ -69,9 +69,10 @@ GPT在已有SDD/任务单写明本切片关键决策/准入/状态/副作用的o
    额外临时进程或数据恢复时，写明目标、执行者、必要观察和恢复责任。app/mobile
    环境取决于用户要求或当前契约，按 AGENTS 选择。
 
-默认一个 GLM writer，使用隔离 worktree/工作分支；用户指定当前 checkout 时保护
-已有 dirty diff。新 worktree 不会自动带入未提交契约，GPT-6 显式提供并核对当前
-任务和文档。不得用 stash/reset 丢弃用户修改；Git 权限仍遵循 AGENTS。
+默认一个 GLM writer，使用隔离 worktree/工作分支。工作树提供完成任务所需的代码、
+文档、测试和本地依赖，凭据、私人 vault、敏感原始日志及无关项目留在工作树之外。
+用户指定当前 checkout 时保护已有 dirty diff，并核对同一材料边界。GPT-6 显式提供
+新 worktree 缺失的未提交契约。不得用 stash/reset 丢弃用户修改。Git 权限遵循 AGENTS。
 
 ## 2. GLM 连续执行
 
@@ -92,14 +93,18 @@ GPT在已有SDD/任务单写明本切片关键决策/准入/状态/副作用的o
 ```bash
 # 路径变量须已解析；只添加已核对的 provider/model/MCP 等覆盖。
 codex exec --profile pa-glm --cd "$pa_worker_tree" \
-  --sandbox workspace-write --json \
+  --json \
   --output-last-message "$pa_run_dir/result.md" \
   - < "$pa_run_dir/deliver-task.md" \
   > "$pa_run_dir/events.jsonl" 2> "$pa_run_dir/stderr.log"
 ```
 
-只读任务使用 read-only sandbox。核对完整输入、实际进程与工具事件，分别保留自然
-退出码；等待进程结束后再认定交付。空报告、失败或中断不能当成功；审批阻塞交主会话，
+开发任务由 `pa-glm` 选择命名权限 `pa-glm-workspace`。只读任务在同一命令中加入
+`--config 'default_permissions="pa-glm-readonly"'`，沿用相同读取范围，仅收紧工作树写入。
+核对实际启动选中的命名权限。旧 `--sandbox` 参数会覆盖这套权限。
+
+核对完整输入、实际进程与工具事件，保留自然退出码，等待进程结束后再认定交付。
+空报告、失败或中断不能当成功。审批阻塞交主会话，
 不使用 `danger-full-access` 或绕过权限。使用完成通知/有界等待，只读新增摘要，
 保持必要用户进度沟通，不逐命令监督，也不自动推进未获派的下一切片。
 
