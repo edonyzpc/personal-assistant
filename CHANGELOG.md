@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [3.1.7](https://github.com/edonyzpc/personal-assistant/compare/3.1.6...3.1.7) (2026-12-08)
+
+### Features
+- chat: refine composer controls and context usage
+
+### Fix
+- chat: avoid iPhone sidebar navigation overlap
+
+### Docs
+- record 3.1.6 community acceptance
+- consolidate Obsidian community review lessons
+
 ## [3.1.6](https://github.com/edonyzpc/personal-assistant/compare/3.1.5...3.1.6) (2026-12-08)
 
 ### Fix
