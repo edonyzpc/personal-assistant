@@ -26,18 +26,20 @@ target question and perform zero writes.
 
 ## Read Set
 
-Read `AGENTS.md`, the owning Product Spec or Governance Contract, the matching
-Tracker, and nearby architecture/code/tests. Read North Star for product work.
+Read `AGENTS.md`, the owning Product Spec or Governance Contract, its Tracker
+if present, and relevant architecture/code/tests. Read North Star for product work.
 Read Plan/SDD only when they exist or the change justifies creating them. Treat
 Archive as historical evidence, not approval.
 
 ## Artifacts
 
-- Use exactly one authority lane: Product Decision/Spec for product behavior;
-  Governance Contract for repo-only docs/checker/CI/release/Agent rules.
+- Use exactly one authority lane per the [Documentation Workflow](../../../docs/development/documentation-workflow.md#lane).
+  Approved L2/L3 product delivery uses a Decision, Product Spec and Active Package.
+  For L2G, maintain the current Governance Contract and add a package only
+  when execution spans sessions.
 - Baseline Active Package: `README.md` + `tracker.md`.
-- Add `plan.md` for phased delivery, material dependencies, risk, rollback, or
-  cross-session execution.
+- Add `plan.md` only when the delivery phases, dependencies, risks or rollback
+  would not fit concisely in the Tracker.
 - Add `sdd.md` for multi-module design, shared infrastructure, behavior/data/
   privacy/lifecycle changes, compatibility, migration, or non-trivial UI state.
 - Tracker is the only execution status and validation log. Active Registry and
@@ -61,17 +63,16 @@ Before implementation:
    Map this task's material decisions, admission, state transitions and effects
    to owners and factual bases in the existing SDD/task record; do not copy a
    second definition or infer the intended architecture from local command code.
-3. Create/update Feature Home and Tracker; register the Feature Home.
-4. Create a Plan only when its delivery/risk content would not fit concisely in
-   Tracker.
-5. Create an SDD only when the design criteria above apply. Verify every named
-   method, type, setting, command, locale key, and CSS class against source.
-6. Record compatibility, rollback, and a requirement-to-test mapping where
+3. If the lane requires a package, create or update its Feature Home and
+   Tracker and register the Feature Home.
+4. Apply the Plan and SDD criteria above. Verify every named method, type,
+   setting, command, locale key, and CSS class against source.
+5. Record compatibility, rollback, and a requirement-to-test mapping where
    relevant. Close or explicitly defer P0/P1/P2 design findings.
 
-Missing Plan/SDD in `implement-approved-spec` is not a separate user approval
-gate: create only what the implementation genuinely requires. Stop if product
-scope or risk acceptance is unresolved.
+In `implement-approved-spec`, create a missing Plan or SDD only when needed,
+without a separate approval step. If product scope or risk acceptance is
+unresolved, pause only the affected steps and continue independent authorized work.
 
 ## Implement And Validate
 
@@ -81,8 +82,8 @@ For each behavior slice:
 implement -> focused validation -> review -> fix -> verify
 ```
 
-Keep the Tracker current and use existing module boundaries. Before a slice,
-map its REQ/AC or risk to the change, minimum sufficient evidence, pass
+Respect existing module boundaries and update the Tracker if present. Before
+a slice, map its REQ/AC or risk to the change, minimum sufficient evidence, pass
 condition, and rerun/expansion trigger. Follow **Validation Planning And Reuse**
 and **Test Failure Diagnosis** in `AGENTS.md`; add tests for uncovered behavior
 or regression risk, and select the correct source/tooling/artifact group.
@@ -125,5 +126,5 @@ For a requested local commit, inspect status and focused diffs, stage only the
 intended files, use a signed-off Conventional Commit, and add no
 `Co-Authored-By` trailer.
 
-Report the selected mode, artifacts justified or omitted, validation performed,
-open decisions, residual risk, and the exact stop point.
+Report the outcome, validation and any remaining risk or decision. Explain
+the stop point when work remains or the user set a boundary.

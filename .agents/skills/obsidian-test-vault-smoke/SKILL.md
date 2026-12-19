@@ -115,39 +115,16 @@ obsidian vault=test plugin id=personal-assistant
 
 ## Output
 
-```markdown
-Validation:
-- Runtime delta: `<code-only/runtime/visual-layout/interaction-state/release-broad>`
-- Frozen target: `<observable acceptance checks>`
-- Reused evidence: `<same-state evidence or none>`
-- PASS: `<check>` - `<observed result>`
-- FAIL: `<path>` - `<regression or product gap>`
-- BLOCKED: `<path>` - `<external blocker and residual risk>`
-- SKIP: `<path>` - `<why it was outside this tier>`
-- Stop point: `<why the selected tier is complete>`
+Summarize the change, target, tier, observed outcomes and remaining risk.
+Identify reused evidence and explain failures, blockers or skips. Include
+the evidence relevant to the run, linking existing records where available.
 
-CLI runtime smoke:
-- Vault: `test/`
-- Tier: `<quick/app-runtime/full-ui/release-gate>`
-- Deployment/reload: `<result>`
-- Obsidian: `<version>`
-- Target: `<note/view/command>`
-- Provider/model/prompt: `<if used>`
-- Artifact: `<DOM output, console excerpt, runtime file>`
-
-UI/UX smoke:
-- Visible path: `<entry and interaction>`
-- Observed UX: `<layout, copy, feedback, accessibility>`
-- Screenshot: `<path if captured>`
-- UX findings: `<UX-P0/UX-P1/UX-P2 or none>`
-
-Cleanup:
-- Initial debug/mobile states: `<observed states or unknown>`
-- Restored debug/mobile states: `<observed states; PASS/FAIL/BLOCKED>`
-
-Hosted community scan:
-- Authorized and run / not authorized and not run / BLOCKED
-```
+- For app checks, identify the vault, Obsidian version, deployment and reload
+  result, note/view/command and supporting artifacts.
+- For UI checks, describe the visible path, interaction, outcome and severity
+  of any UX issues. Link screenshots when captured.
+- Report provider use and hosted scans as required above. For debug or mobile
+  mode changes, include the initial states and verified restoration results.
 
 ## Related Skills
 

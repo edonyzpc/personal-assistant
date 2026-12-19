@@ -44,8 +44,9 @@ actual findings and reuse the verification scope already selected.
    to follow. Style preferences or speculative risks alone do not justify a
    refactor, broader scope, or a full validation gate.
 4. Identify decision points before coding.
-5. If the user only asked for analysis or explicitly required read-only work,
-   make no writes; stop after the classification and decision options.
+5. For analysis alone or explicit read-only work, follow the
+   [read-only review rules](../personal-assistant-review/SKILL.md#validation)
+   and stop after the classification and decision options.
 6. Ask for an unresolved product decision when viable fixes materially differ
    in behavior or user effort. Reuse applicable user decisions and current
    accepted contracts; do not infer a decision from reviewer severity.
@@ -143,20 +144,6 @@ and check fresh `dev:errors` before reporting success.
 
 ## Output
 
-```markdown
-**Fixed**
-- <finding>: <what was done>
-
-**Deferred**
-- <finding>: <reason>
-
-**Decisions**
-- <architecture/product invariant chosen>
-
-**Validation**
-- PASS: `<check>` - <result>
-- checks not run / residual risk
-
-**Residual risk**
-- <provider paths, real Obsidian UI paths not run, etc.>
-```
+Lead with which findings hold, which do not, and why. Flag uncertainty,
+deferrals and decisions that still matter. After a fix, include the changes,
+validation results and remaining risk.

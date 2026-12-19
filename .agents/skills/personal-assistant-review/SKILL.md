@@ -17,9 +17,10 @@ closure. Do not invent findings to satisfy a role or lane.
 
 ## Start
 
-1. Treat the task as review-only unless the user explicitly asks to fix.
+1. Default to read-only review. Separate any authorized validation or fixes
+   from the review itself.
 2. Bound the current surface:
-   - `git status --short --branch`
+   - `git --no-optional-locks status --short --branch`
    - `git diff --stat`
    - `git diff --name-only`
 3. Read the requirements/current contract, targeted diffs, and necessary
@@ -239,37 +240,19 @@ compatibility, or release impact.
 
 ## Validation
 
-For code/DOM changes, run the **Local Validation Gate** from AGENTS.md, scoped to
-the changed surface. Use its docs/skills-only checks for instruction changes.
-For broad Pagelet or shared-runtime diffs, also include `npm run lint`.
+For review alone, inspect the diff, assertions and available evidence without
+writing files. Skip checks that can create caches, fixtures, builds or reports.
+State what remains unverified and how it affects the finding.
 
-Apply `AGENTS.md` **Validation Planning And Reuse** and **Test Failure Diagnosis**;
-reuse checks with verified inputs/results and request only missing evidence
-for a concrete risk. The main agent coordinates expensive gates as above.
-
-Per AGENTS.md Testing Instructions, do not claim Obsidian validation without
-deployed evidence. If `make deploy` and real test-vault smoke were not run, state it.
+For authorized fixes or validation, follow the applicable `AGENTS.md` gates and
+evidence reuse rules. Include `npm run lint` for broad Pagelet or shared-runtime
+changes. App claims require deployment and observed interaction.
 
 ## Output
 
-Use this structure:
-
-```markdown
-**Findings**
-- P1/P2/P3 [file](/absolute/path:line): concise issue.
-  Impact/trigger. Suggested fix.
-
-**Validation**
-- checks run
-- checks not run / residual risk
-
-**Notes**
-- optional polish, second-layer risks, test gaps, or needs-decision items, only
-  when useful
-```
-
-Keep summaries secondary. If there are no actionable findings, say that clearly
-and list remaining validation gaps.
+For each finding give severity, file and line, trigger, impact and suggested fix.
+Separate optional improvements and open decisions. If no actionable findings
+remain, say so and note any material evidence gaps.
 
 ## Related Skills
 

@@ -2,7 +2,7 @@
 
 Document status: Current
 Governance ID: GOV-001
-Updated: 2026-11-23
+Updated: 2026-12-19
 Work item: B-115
 Authority: PA 仓库的 repo-only idea intake、docs authority、Agent 自动维护、工程授权与信息连续性规则；不定义 PA runtime 或用户产品行为。
 
@@ -58,10 +58,14 @@ Repo docs 是唯一持久 authority。既有外部链接只保留为历史 prove
 压缩源码。具体实现约束由 [AGENTS.md](../../../AGENTS.md#architecture-rules) 承接，
 复用现有能力、新增抽象必须有当前需求依据，不为假设需求提前建设框架。
 
-[任务启动模板](../templates/codex-task-prompt.md) 从明确任务范围或现有 Feature
-Home/Tracker 进入，沿当前 owning contract 判断需求与授权。Plan/SDD、部署和
-smoke 按复杂度与既有验证规则选择；模板不能自行声明所有选择已获批准，也不能
-让“最轻流程”取代必要阶段或发布门禁。验证规则仍由 AGENTS 与 GOV-002 承接。
+[任务启动模板](../templates/codex-task-prompt.md) 从明确任务范围或已有 Feature
+Home/Tracker 进入。按[文档工作流](../documentation-workflow.md#lane)选择交付路径。
+当次可完成的治理调整直接维护现有契约，跨会话执行才需要最小 Active Package。
+任务模板不能代替用户授权，也不能免除 AGENTS 与 GOV-002 要求的验证或发布门禁。
+
+核实用户提出的原因和方案，遵守已确认的要求。方法受阻时，可在授权内换用满足
+同一验收条件的方法。未定选择只暂停依赖它的工作，其余已授权事项继续。
+向维护者报告结果、依据和影响判断的缺口，保留约定的证据和明确要求的输出格式。
 
 ## Validation Evidence And Diagnosis
 

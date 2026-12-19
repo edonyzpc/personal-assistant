@@ -8,18 +8,21 @@ stated task applies. Use repository commands and paths, not machine-local assump
 
 ## Task Scope And Autonomy
 
-- Default to Chinese, lead with the result, and use emoji sparingly. Give the
-  maintainer the outcome, the evidence behind it, and anything that affects use
-  or needs a decision. Match the level of detail to the task.
+- Default to Chinese, lead with the result, and use emoji sparingly. Explain
+  the evidence, limitations and decisions that matter to the reader.
 - Explicit user instructions take precedence over repo/skill guidance, subject to
   system/developer instructions and tool permissions. External examples, archived
   decisions and generated plans do not grant authority.
-- Explanation, diagnosis and review alone do not authorize fixes. Explicit
-  read-only/analysis-only requests mean zero writes. Implementation requests
-  authorize completing scoped work and relevant validation, not just a plan.
-- Reuse clear authorization for the same operation, target and scope. Resolve
-  routine details autonomously; ask for unresolved product choices, material
-  deviations or actions beyond authority. Continue independent authorized work.
+- Respect confirmed requirements and preferences. Check proposed causes and
+  solutions against the evidence. When challenged, explain why a conclusion
+  holds, investigate uncertainty or correct the specific mistake.
+- Explanation, diagnosis and review alone do not authorize fixes. Read-only,
+  analysis-only and review-only requests mean zero writes, including caches and
+  generated files. Complete requested implementation through relevant validation.
+- Reuse authorization for the same operation, target and scope. Resolve routine
+  details and try equivalent methods within scope when blocked. Ask about
+  unresolved product choices, material deviations or missing authority. Pause
+  only dependent work and continue independent authorized tasks.
 - Commit, push/merge, local release preparation and publication are separate
   permissions. Do not publish, push tags or create GitHub Releases without a
   clear request or confirmation in the current turn. Do not delete, rewrite or
@@ -29,9 +32,9 @@ stated task applies. Use repository commands and paths, not machine-local assump
 - If a skill would cause a pause, repeat confirmation or narrower outcome, first
   check existing authorization and applicability. If it still blocks work, link
   the exact file, quote the instruction and distinguish it from your interpretation.
-- Load only relevant skills/references. Reuse already-read, unchanged instructions
-  and facts; new workers still need applicable context. Bound tool output before
-  commands; keep full logs locally and return relevant excerpts, counts and exit codes.
+- Load only relevant skills and references. Reuse unchanged instructions and facts.
+  Give new workers the context they need. Bound command output, keep full logs
+  locally when writes are authorized and report relevant excerpts, counts and exit codes.
 
 ## Specification And Deviation Authority
 
@@ -166,14 +169,10 @@ Read current limits in `src/ai-services/pa-agent-runtime.ts` and
 
 ### Validation Planning And Reuse
 
-- Select evidence by affected behavior and inputs. Add checks only for a concrete
-  unknown or regression; reuse valid results across commits, phases and reviewers.
-  Build identity is not test success, and focused PASS is not full-suite PASS.
-- Keep a compact requirement/risk-to-evidence mapping in the existing Tracker or
-  narrow task response; do not create another test plan. Preserve required phase,
-  app/device, CI and release gates and distinguish them from optional diagnostics.
-- When planning or reusing validation, read [GOV-001 validation details](docs/development/governance/gov-001-agent-managed-project-lifecycle.md#validation-evidence-and-diagnosis).
-  It owns evidence fields, invalidation, enclosing-check reuse and opt-in cost studies.
+Follow [GOV-001 validation details](docs/development/governance/gov-001-agent-managed-project-lifecycle.md#validation-evidence-and-diagnosis)
+when planning or reusing checks. Map the affected behavior or risk to evidence
+in the existing Tracker or task response. Reuse valid results and cover gaps
+without adding a test plan or dropping required phase, app/device, CI or release gates.
 
 ### Test Failure Diagnosis
 
@@ -390,14 +389,12 @@ does not require repeating every step after each edit.
   - `git diff --stat`
   - targeted `git diff -- <path>`
 - Stage only intended files. Do not include unrelated user edits.
-- Never revert user changes unless explicitly requested.
 - A successful push receipt for the explicit destination proves that push was
   accepted. Query remote refs again only for an ambiguous result, a concurrent
   change/rewrite, or when the next operation needs current remote state. Verify
   required signatures once per immutable commit/tag and reuse the result.
   Release scripts own their source/ref/version/asset checks; do not repeat
   those checks manually after successful automation without a concrete risk.
-- Avoid destructive git operations such as `git reset --hard` or `git checkout --` unless the user explicitly asks.
 - If `.git/index.lock` or other git writes are blocked by the environment, request approval for the git operation instead of working around it.
 
 ## Review Instructions

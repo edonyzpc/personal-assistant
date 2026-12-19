@@ -67,9 +67,10 @@ publish, or release. Only explicit full-lifecycle or closeout language selects
 ## Choose One Authority Lane
 
 - Product behavior, runtime, UI, data, privacy, or permissions: Accepted
-  Decision + Product Spec.
+  Decision + Product Spec. Approved L2/L3 delivery needs an Active Package.
 - Repo documentation, checker, CI/release tooling, or Agent workflow without
-  product behavior changes: Current Governance Contract.
+  product behavior changes: Current Governance Contract. Add an Active Package
+  only for cross-session execution.
 - Narrow restoration of an existing contract: affected code/doc plus focused
   regression evidence; do not create lifecycle scaffolding.
 

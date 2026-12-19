@@ -66,18 +66,10 @@ Do not generalize desktop evidence to mobile.
 1. Deploy and observe the real test-vault UI through
    `obsidian-test-vault-smoke` when visual or interaction scoring is requested.
 2. Trace each visible issue to source, CSS, state, or product-contract evidence.
-3. Score with the current PA framework. Use short evidence-backed rationales;
-   do not manufacture numerical precision.
-4. Check the North Star explicitly:
-   - capture friction
-   - right-time return
-   - quietness and ignorable states
-   - source-backed trust
-   - reversible maintenance and earned action
-   - net review burden
-
-For layered surfaces, use Mermaid for topology or flow diagrams. Use a Markdown
-table for the score heatmap.
+3. Apply the relevant [North Star questions](../../../docs/development/workflows/pa-ui-ux-review-framework.md#4-north-star-quick-check).
+   A narrow audit can report the issue directly. When scoring, justify each
+   score with evidence. Use `N/A` for inapplicable dimensions and `UNSCORED`
+   for relevant dimensions lacking evidence.
 
 ### 3. Fan Out Broad Audits
 
@@ -86,23 +78,9 @@ an agent team, partition surfaces across independent agents. Give every agent
 the same framework and different surfaces. If subagents are unavailable, run
 the same partitions locally.
 
-Require this schema from each lane:
-
-```markdown
-## Surface: <name>
-
-### Evidence
-- visible path and screenshot
-- source/test anchors
-
-### Scores
-| Dimension | Score or UNSCORED | Evidence |
-| --- | --- | --- |
-
-### Findings
-| Finding | Severity | Trigger | Suggested direction |
-| --- | --- | --- | --- |
-```
+Each lane returns the assessed surface, visible path, screenshots, source/test
+anchors, applicable scores and findings. Use a heatmap only when it helps
+compare compatible observations across surfaces.
 
 Add one cross-surface pass for terminology, design tokens, navigation,
 progressive disclosure, accessibility, and desktop/mobile consistency.
@@ -155,17 +133,10 @@ release actions.
 
 ## Output
 
-Lead with verified findings ordered by severity. Include:
-
-- surface and user-visible trigger
-- score or `UNSCORED`, with evidence
-- source/test and visible-UI anchors
-- confirmation status and suggested direction
-- validation completed, blocked, and not run
-- decisions required before any fix
-
-If there are no actionable findings, say `✅ OK` and list only material evidence
-gaps.
+Lead with verified findings by severity. Give the surface, trigger, user impact,
+source and visible evidence, confirmation status and suggested direction.
+Include requested scores, open decisions and material gaps in validation.
+If no actionable findings remain, say so.
 
 ## Related Skills
 
