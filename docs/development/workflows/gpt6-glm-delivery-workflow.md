@@ -1,7 +1,7 @@
 # GPT-6 / GLM 开发交付流程
 
 Document status: Current
-Updated: 2026-12-08
+Updated: 2026-12-19
 Authority: [GOV-001](../governance/gov-001-agent-managed-project-lifecycle.md#gpt-6--glm-delivery-allocation) 下的 coding agent 操作流程。
 
 ## 默认路径与读集
@@ -87,6 +87,10 @@ GPT在已有SDD/任务单写明本切片关键决策/准入/状态/副作用的o
 可自行修正；不得弱化断言、改正确预期迎合实现或改变命名技术选择。重要回归保留
 实现前测试 diff、目标失败与修复后证据；导入/依赖错误不算目标红灯，机械修改和
 可复用证据不强制造红灯。高风险不能因任务小而自动归入 `deliver`。
+
+预检、派工和续跑默认继承 `pa-glm` Profile 的推理强度。只有用户明确指定推理强度时，
+才在指定范围内覆盖 `model_reasoning_effort`。生成或复用脚本时，检查本次命令和临时配置，
+移除未经用户指定的推理强度覆盖，即使其值与 Profile 相同。
 
 先准备完整非空任务单、准确工作树和每次独有的输出目录，再按已核对配置启动：
 
