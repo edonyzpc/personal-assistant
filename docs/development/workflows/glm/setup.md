@@ -1,7 +1,7 @@
 # GLM 环境配置
 
 Document status: Current
-Updated: 2026-12-08
+Updated: 2026-12-19
 Authority: [GPT-6 / GLM 工作流](../gpt6-glm-delivery-workflow.md) 的按需配置参考。
 
 仅首次安装、配置变更或接入故障时读取；日常使用已有有效预检。
@@ -26,7 +26,7 @@ GPT-6 准备非秘密字段，用户手动维护 key，GLM worker 不修改自�
 
 ```toml
 model_provider = "ZAI"
-model = "glm-5.3"
+model = "glm-5.4"
 model_reasoning_effort = "max"
 model_catalog_json = "<ABSOLUTE_CODEX_HOME>/pa-glm-models.json"
 default_permissions = "pa-glm-workspace"
@@ -106,7 +106,7 @@ Agent 不获取、代填、复制或散列密钥，不展示完整用户配置�
 
 profile 会叠加用户配置，CLI 不自动继承桌面工具。核对最终 provider、端点、模型、
 reasoning、catalog 和权限。必要时用已选配置范围内的
-`-c 'model_provider="ZAI"' --model glm-5.3` 显式固定路由。关闭继承的自动记忆、
+`-c 'model_provider="ZAI"' --model glm-5.4` 显式固定路由。关闭继承的自动记忆、
 技能注入、hooks 及本任务无关的应用和 MCP。以 `codex --profile pa-glm mcp list` 核对
 继承的 MCP 状态，在 GLM profile 中将无关条目设为 `enabled = false`。已有预检可复用。
 
