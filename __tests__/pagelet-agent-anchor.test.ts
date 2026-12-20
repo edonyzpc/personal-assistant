@@ -1,4 +1,5 @@
 import { describe, expect, it, jest } from '@jest/globals';
+import { TFile, type CachedMetadata } from 'obsidian';
 
 import type { ChatToolContext } from '../src/ai-services/chat-tools';
 import {
@@ -14,38 +15,55 @@ import { computeContentHash } from '../src/vss-helpers';
 jest.mock('obsidian');
 
 function createHost(options: { mutateDuringRead?: boolean; renameDuringRead?: boolean } = {}) {
-    const file = {
-        path: 'notes/anchor.md',
-        basename: 'anchor',
-        stat: { mtime: 10, size: 24 },
-    };
+    const file = Reflect.construct(TFile, [
+        'notes/anchor.md',
+        { ctime: 10, mtime: 10, size: 24 },
+    ]) as TFile;
     const active = {
         file: { path: 'notes/other.md', basename: 'other', stat: { mtime: 20, size: 10 } },
         editor: { getValue: () => 'other active content' },
     };
     const cachedRead = jest.fn(async () => {
         if (options.mutateDuringRead) {
-            file.stat = { mtime: 11, size: 25 };
+            file.stat = { ctime: 10, mtime: 11, size: 25 };
         }
         if (options.renameDuringRead) {
             file.path = 'notes/renamed.md';
         }
         return '# Anchor\nfrozen evidence';
     });
+    const metadataGetFileCache = jest.fn((_file: TFile): CachedMetadata => ({
+        headings: [{
+            heading: 'Anchor',
+            level: 1,
+            position: {
+                start: { line: 0, col: 0, offset: 0 },
+                end: { line: 0, col: 8, offset: 8 },
+            },
+        }],
+        links: [],
+        embeds: [],
+    }));
     const host = {
         app: {
             vault: {
                 getAbstractFileByPath: (path: string) => path === file.path ? file : null,
+                getFileByPath: (path: string) => path === file.path ? file : null,
                 getMarkdownFiles: () => [file],
                 cachedRead,
             },
             workspace: {
                 getActiveViewOfType: () => active,
             },
+            metadataCache: {
+                getFileCache: metadataGetFileCache,
+                resolvedLinks: {},
+                unresolvedLinks: {},
+            },
         },
         log: jest.fn(),
     } as unknown as AiServiceHost;
-    return { host, file, cachedRead };
+    return { host, file, cachedRead, metadataGetFileCache };
 }
 
 describe('Pagelet frozen anchor', () => {
@@ -75,13 +93,14 @@ describe('Pagelet frozen anchor', () => {
     });
 
     it('maps omitted and explicit anchor inspection to frozen content without a live re-read', async () => {
-        const { host, cachedRead } = createHost();
+        const { host, file, cachedRead, metadataGetFileCache } = createHost();
         const snapshot = await capturePageletAnchorSnapshot({
             host,
             path: 'notes/anchor.md',
             isPathAllowed: () => true,
         });
         cachedRead.mockClear();
+        metadataGetFileCache.mockClear();
         const tool = createAnchorBoundInspectNoteTool(snapshot!, () => true);
 
         const omitted = await tool.execute({}, { host } as ChatToolContext);
@@ -108,6 +127,27 @@ describe('Pagelet frozen anchor', () => {
             fullText: '# Anchor\nfrozen evidence',
         });
         expect(cachedRead).not.toHaveBeenCalled();
+        expect(metadataGetFileCache).toHaveBeenNthCalledWith(1, file);
+        expect(metadataGetFileCache).toHaveBeenNthCalledWith(2, file);
+        expect(omitted.content?.headings).toEqual([{ level: 1, text: 'Anchor' }]);
+    });
+
+    it('does not use current metadata when the anchor file version differs', async () => {
+        const { host, file, metadataGetFileCache } = createHost();
+        const snapshot = await capturePageletAnchorSnapshot({
+            host,
+            path: 'notes/anchor.md',
+            isPathAllowed: () => true,
+        });
+        file.stat = { ctime: 10, mtime: 11, size: 24 };
+        metadataGetFileCache.mockClear();
+        const tool = createAnchorBoundInspectNoteTool(snapshot!, () => true);
+
+        const result = await tool.execute({}, { host } as ChatToolContext);
+
+        expect(result.ok).toBe(true);
+        expect(metadataGetFileCache).not.toHaveBeenCalled();
+        expect(result.content?.headings).toEqual([{ level: 1, text: 'Anchor' }]);
     });
 
     it('fails closed when the file changes during snapshot capture', async () => {

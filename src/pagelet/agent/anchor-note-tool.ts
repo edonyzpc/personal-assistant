@@ -218,9 +218,18 @@ function createFrozenAnchorHost(
             metadataCache: {
                 ...host.app.metadataCache,
                 getFileCache: (file: unknown) => {
-                    if ((file as { path?: unknown }).path === anchor.path) return null;
-                    if (!(file instanceof TFile)) return null;
-                    return host.app.metadataCache.getFileCache?.(file) ?? null;
+                    if ((file as { path?: unknown }).path !== anchor.path) {
+                        if (!(file instanceof TFile)) return null;
+                        return host.app.metadataCache.getFileCache?.(file) ?? null;
+                    }
+                    const sourceFile = host.app.vault.getFileByPath(anchor.path);
+                    if (
+                        !sourceFile
+                        || sourceFile.path !== anchor.path
+                        || sourceFile.stat.mtime !== anchor.mtime
+                        || sourceFile.stat.size !== anchor.size
+                    ) return null;
+                    return host.app.metadataCache.getFileCache?.(sourceFile) ?? null;
                 },
             },
         },

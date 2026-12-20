@@ -1403,13 +1403,27 @@ export function createInspectObsidianNoteTool(
             const preparedBacklinks = await evaluateBacklinksForPathCooperatively(
                 file.path, metadataCache?.resolvedLinks, checkpoint, path => dependencyPaths.add(path),
             );
+            const filterCurrentNoteLinks = (links: Record<string, Record<string, number>> | undefined) => {
+                if (!links) return links;
+                const targets = links[primaryPath];
+                return {
+                    [primaryPath]: Object.fromEntries(Object.entries(targets ?? {}).filter(([target]) =>
+                        options.isPathAllowed?.(target) === true
+                        && isTaskSourcePathAllowed(context.taskSourceReadGuard, target))),
+                };
+            };
+            const currentNoteMetadataCache = metadataCache && options.isPathAllowed ? {
+                getFileCache: metadataCache.getFileCache,
+                resolvedLinks: filterCurrentNoteLinks(metadataCache.resolvedLinks),
+                unresolvedLinks: filterCurrentNoteLinks(metadataCache.unresolvedLinks),
+            } : metadataCache;
             if (structureEpoch !== undefined && structureEpoch !== host.getTaskSourceAuthorityEpoch?.()) {
                 return createToolFailureResult("inspect_obsidian_note", file.path, "Note sources changed during structure inspection; retry.");
             }
             let backlinkEvaluation: InspectBacklinkEvidenceFacts | undefined;
             let structure: InspectObsidianNoteOutput;
             try {
-                structure = buildNoteStructureSummary(file, cache, bodyRead ? readResult.content : "", metadataCache, unavailableSources, {
+                structure = buildNoteStructureSummary(file, cache, bodyRead ? readResult.content : "", currentNoteMetadataCache, unavailableSources, {
                     truncated: bodyRequired && (readResult.truncated || readResult.skippedForSize),
                     skippedSources: bodyRequired && (!canReadNoteBody || readResult.skippedForSize || readResult.truncated)
                         ? [!canReadNoteBody
@@ -1470,7 +1484,7 @@ export function createInspectObsidianNoteTool(
             const frozenLinkFacts = await projectInspectLinkFactsFromBacklinkEvaluationAsync(
                 file.path,
                 backlinkEvaluation,
-                metadataCache,
+                currentNoteMetadataCache,
                 undefined,
                 context.signal,
             );

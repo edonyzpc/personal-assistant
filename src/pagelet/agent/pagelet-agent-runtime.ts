@@ -120,6 +120,7 @@ export function createPageletAgentRuntime(
 function bindVaultObservationProjection(
     transcript: readonly PaAgentMessage[],
     dependencies: PageletAgentRuntimeDependencies,
+    projectionDiagnostic: { changed: boolean },
 ): VaultObservationPhysicalBinding {
     // Native compaction may add metadata in a different object-key order. Keep
     // the synchronous bind-time snapshot, but compare it order-independently.
@@ -127,8 +128,10 @@ function bindVaultObservationProjection(
     let current: VaultObservationPhysicalBinding | undefined;
     return {
         prepare: async signal => {
+            projectionDiagnostic.changed = false;
             const projection = await preparePageletVaultProjection(transcript, dependencies, signal ?? undefined);
             if (stableJson(projection.transcript) !== fixedTranscriptJson) {
+                projectionDiagnostic.changed = true;
                 throw new Error("Pagelet vault observation projection changed before dispatch");
             }
             await projection.binding.prepare(signal ?? undefined);
@@ -286,6 +289,7 @@ async function runPageletAgent(
     const stagedSourceTools = new Map<string, Set<string>>();
     const toolProvenance: PageletAgentToolProvenance[] = [];
     const webObservations: PageletAgentWebObservation[] = [];
+    const vaultObservationProjectionDiagnostic = { changed: false };
     let inputEvidence = clonePageletInputEvidence({
         lineage: completeInputLineage([{ kind: "vault", path: request.anchor.path, via: "pagelet" }]),
         sourceRecords: [], sourceSnapshots: [sourceSnapshotIdentity(request.anchor)], vaultObservations: [],
@@ -376,6 +380,7 @@ async function runPageletAgent(
         bindVaultObservationProjection: transcript => bindVaultObservationProjection(
             transcript,
             dependencies,
+            vaultObservationProjectionDiagnostic,
         ),
         recordPromptProjection: (transcript) => {
             recordPromptBodyEvidence(transcript, promptSourceTools);
@@ -568,6 +573,7 @@ async function runPageletAgent(
             anchorPath: request.anchor.path,
             emptyFinalAnswerRetryCount: leadDrivenPolicy.getEmptyFinalAnswerRetryCount(),
             recoveryDiagnostics: recoverySnapshot.diagnostics,
+            vaultObservationProjectionChanged: vaultObservationProjectionDiagnostic.changed,
         });
 
         return {
@@ -1148,6 +1154,7 @@ function summarizeRuntimeCompletion(options: {
     anchorPath: string;
     emptyFinalAnswerRetryCount: 0 | 1;
     recoveryDiagnostics: PageletAgentRecoveryDiagnostics;
+    vaultObservationProjectionChanged: boolean;
 }): PageletAgentRuntimeCompletion {
     const lastTurn = options.loopResult.turns.at(-1);
     const diagnosticTypes = new Set<string>();
@@ -1169,6 +1176,9 @@ function summarizeRuntimeCompletion(options: {
         diagnosticTypes.add(
             `pagelet_stage_validation_${options.recoveryDiagnostics.stageValidationSubreason.replace(/-/gu, "_")}`,
         );
+    }
+    if (options.vaultObservationProjectionChanged) {
+        diagnosticTypes.add("pagelet_vault_observation_projection_changed");
     }
     const finalText = options.finalText.trim();
     const finalTextState = finalText.length === 0

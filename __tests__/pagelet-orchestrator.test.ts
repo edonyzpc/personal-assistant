@@ -1667,7 +1667,7 @@ describe("PageletOrchestrator Deep Discover migration", () => {
         [{ phase: "running", requestId: "request-running" }, "Analyzing this note…"],
         [{ phase: "idle", requestId: "request-unavailable", terminal: { status: "limit", reason: "unavailable" } }, "Deep Discover is unavailable. Check the Chat provider and model in Settings."],
         [{ phase: "idle", requestId: "request-limit", terminal: { status: "limit", reason: "limit" } }, "Automatic background discovery has reached its usage limit. You can still run Discover connections manually."],
-        [{ phase: "idle", requestId: "request-error", terminal: { status: "error", reason: "provider" } }, "pagelet.panel.status.error"],
+        [{ phase: "idle", requestId: "request-error", terminal: { status: "error", reason: "provider" } }, "Discovery failed. Please try again."],
     ] as const)("renders Pagelet reading state distinctly for %s", async (activity, expectedLabel) => {
         const runDeepDiscover = jest.fn<NonNullable<PageletHost["runDeepDiscover"]>>();
         const host = makeHost({

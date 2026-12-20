@@ -4,6 +4,7 @@ import {
     createInspectObsidianNoteTool,
     type InspectObsidianNoteOutput,
 } from "../src/ai-services/chat-tools";
+import { revalidateVaultObservationFromApp } from "../src/ai-services/vault-observation-evidence";
 
 jest.mock("obsidian");
 
@@ -30,7 +31,12 @@ type FileCache = {
     blocks?: Record<string, unknown>;
 };
 
-function createHost(cache: FileCache | null, content = "# Current text\n- [ ] Cached task") {
+function createHost(
+    cache: FileCache | null,
+    content = "# Current text\n- [ ] Cached task",
+    resolvedLinks: Record<string, Record<string, number>> = {},
+    unresolvedLinks: Record<string, Record<string, number>> = {},
+) {
     const cachedRead = jest.fn(async () => content);
     const file: VaultFile = {
         path: "notes/cache.md",
@@ -47,8 +53,8 @@ function createHost(cache: FileCache | null, content = "# Current text\n- [ ] Ca
                 },
                 metadataCache: {
                     getFileCache: () => cache,
-                    resolvedLinks: {},
-                    unresolvedLinks: {},
+                    resolvedLinks,
+                    unresolvedLinks,
                 },
             },
         } as never,
@@ -428,6 +434,73 @@ describe("inspect_obsidian_note public cache-first structure", () => {
         expect(result.sourceRecords?.filter(record => record.metadata?.sourceDependency === true))
             .toHaveLength(500);
         expect(JSON.stringify(result.sourceRecords)).not.toContain("source-501");
+    });
+
+    it("filters host link targets for Pagelet output and unchanged revalidation while preserving raw links", async () => {
+        const path = "notes/cache.md";
+        const content = "# Current text\n[[notes/kept-raw.md]]\n![[private/kept-image.png]]";
+        const resolvedLinks = {
+            [path]: {
+                "notes/allowed-resolved.md": 1,
+                "private/extra-image.png": 1,
+            },
+        };
+        const unresolvedLinks = {
+            [path]: {
+                "notes/allowed-unresolved.md": 1,
+                "Private unresolved name": 1,
+            },
+        };
+        const { host } = createHost({
+            links: [{ link: "notes/kept-raw.md", original: "[[notes/kept-raw.md]]" }],
+            embeds: [{ link: "private/kept-image.png", original: "![[private/kept-image.png]]" }],
+            listItems: [],
+            sections: [],
+        }, content, resolvedLinks, unresolvedLinks);
+        const isPathAllowed = (target: string) => target.startsWith("notes/");
+        const result = await createInspectObsidianNoteTool({ isPathAllowed, includeContentChars: 100 })
+            .execute({ path } as never, { host });
+        if (!result.ok || !result.content || !result.vaultObservationEvidence) {
+            throw new Error("Filtered inspect result was not successful.");
+        }
+
+        expect(result.content.outgoingLinks).toContain("notes/allowed-resolved.md");
+        expect(result.content.outgoingLinks).not.toContain("private/extra-image.png");
+        expect(result.content.unresolvedLinks).toContain("notes/allowed-unresolved.md");
+        expect(result.content.unresolvedLinks).not.toContain("Private unresolved name");
+        expect(result.content.links?.outgoing).not.toContain("private/extra-image.png");
+        expect(result.content.links?.unresolved).not.toContain("Private unresolved name");
+        expect(result.content.wikilinks).toContain("notes/kept-raw.md");
+        expect(result.content.embeds).toContain("private/kept-image.png");
+        expect(result.content).toMatchObject({ fullText: content });
+
+        const revalidated = await revalidateVaultObservationFromApp(host, result.vaultObservationEvidence, {
+            isPathAllowed,
+        });
+        expect(revalidated.aggregateCurrent).toBe(true);
+    });
+
+    it("keeps full backlink evidence beyond the display limit and detects hidden-link changes", async () => {
+        const path = "notes/cache.md";
+        const resolvedLinks: Record<string, Record<string, number>> = {};
+        for (let index = 0; index < 61; index++) {
+            resolvedLinks[`notes/source-${String(index).padStart(2, "0")}.md`] = { [path]: 1 };
+        }
+        const { host } = createHost({}, "", resolvedLinks);
+        const result = await createInspectObsidianNoteTool({ isPathAllowed: () => true })
+            .execute({ path } as never, { host });
+        if (!result.ok || !result.content || !result.vaultObservationEvidence) {
+            throw new Error("Backlink inspect result was not successful.");
+        }
+
+        expect(result.content.backlinks).toHaveLength(60);
+        expect(result.content.backlinks).not.toContain("notes/source-60.md");
+        const unchanged = await revalidateVaultObservationFromApp(host, result.vaultObservationEvidence);
+        expect(unchanged.aggregateCurrent).toBe(true);
+
+        resolvedLinks["notes/source-60.md"] = {};
+        const changed = await revalidateVaultObservationFromApp(host, result.vaultObservationEvidence);
+        expect(changed.aggregateCurrent).toBe(false);
     });
 
     it("reads only bounded permitted backlink facts with and without a task-source guard", async () => {

@@ -822,7 +822,7 @@ export function buildNoteStructureSummary(
         scannedSources: backlinkEvaluation.scannedSources,
         evaluatedSources: backlinkEvaluation.evaluatedSources,
         capExceeded: backlinkEvaluation.capExceeded,
-        backlinks,
+        backlinks: backlinkEvaluation.paths,
     });
     const unresolvedLinks = takeWithOmitted(Object.keys(metadataCache?.unresolvedLinks?.[file.path] ?? {}), INSPECT_NOTE_MAX_LINKS, countOmitted);
     const partialStructure = !cacheKnown

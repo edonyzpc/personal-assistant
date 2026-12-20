@@ -1,6 +1,6 @@
 import { describe, expect, it, jest } from '@jest/globals';
 import { RunnableLambda } from '@langchain/core/runnables';
-import { Platform } from 'obsidian';
+import { Platform, TFile, type CachedMetadata } from 'obsidian';
 
 import type { AiServiceHost } from '../src/ai-services/AiServiceHost';
 import { BUILTIN_WEB_SEARCH_TOOL_NAME } from '../src/ai-services/builtin-web-search-provider';
@@ -18,6 +18,7 @@ import type { MemorySearchResult, PaAgentMessage } from '../src/ai-services/chat
 import { createAgentControlSnapshot } from '../src/ai-services/pa-agent-control-policy';
 import { createProviderRequestScope } from '../src/ai-services/obsidian-fetch';
 import { revalidateVaultObservationFromApp } from '../src/ai-services/vault-observation-evidence';
+import { computeContentHash } from '../src/vss-helpers';
 import {
     RetrievalDiagnosticsController,
     type RetrievalDiagnosticSurface,
@@ -280,24 +281,38 @@ function createHost(extraContents: Record<string, string> = {}): AiServiceHost {
         'notes/related.md': relatedContent,
         ...extraContents,
     };
-    const files = Object.entries(contents).map(([path, content], index) => ({
-        path,
-        basename: path.split('/').pop()?.replace(/\.md$/, ''),
-        stat: { mtime: 10 + index, ctime: 1, size: content.length },
-    }));
+    const files = Object.entries(contents).map(([path, content], index) => (
+        Reflect.construct(TFile, [path, {
+            ctime: 1,
+            mtime: 10 + index,
+            size: content.length,
+        }]) as TFile
+    ));
     const host: AiServiceHost = {
         app: {
             vault: {
                 getMarkdownFiles: () => files,
                 getAbstractFileByPath: (path: string) => files.find((file) => file.path === path) ?? null,
+                getFileByPath: (path: string) => files.find((file) => file.path === path) ?? null,
                 cachedRead: async (file: { path: string }) => contents[file.path] ?? '',
             },
             metadataCache: {
-                getFileCache: (file: { path: string }) => ({
-                    headings: [{ heading: file.path.includes('related') ? 'Related' : 'Anchor', level: 1 }],
-                    links: [],
-                    embeds: [],
-                }),
+                getFileCache: (file: TFile): CachedMetadata => {
+                    const firstLine = contents[file.path]?.split(/\r?\n/, 1)[0] ?? '';
+                    const heading = /^#\s+(.+?)\s*$/.exec(firstLine);
+                    return {
+                        headings: heading ? [{
+                            heading: heading[1] ?? '',
+                            level: 1,
+                            position: {
+                                start: { line: 0, col: 0, offset: 0 },
+                                end: { line: 0, col: firstLine.length, offset: firstLine.length },
+                            },
+                        }] : [],
+                        links: [],
+                        embeds: [],
+                    };
+                },
                 resolvedLinks: {},
                 unresolvedLinks: {},
             },
@@ -3406,13 +3421,16 @@ describe('Pagelet agent runtime', () => {
     });
 
     it.each([
-        { caseName: 'unchanged' },
-        { caseName: 'source-changed' },
-        { caseName: 'permission-revoked' },
+        { caseName: 'unchanged', tool: 'read_note' },
+        { caseName: 'source-changed', tool: 'read_note' },
+        { caseName: 'permission-revoked', tool: 'read_note' },
+        { caseName: 'unchanged', tool: 'inspect' },
+        { caseName: 'cache-changed', tool: 'inspect' },
     ] as const)(
-        'keeps Pagelet admission tied to physical evidence when native compaction reorders metadata ($caseName)',
-        async ({ caseName }) => {
+        'keeps Pagelet admission tied to physical evidence when native compaction reorders metadata ($tool/$caseName)',
+        async ({ caseName, tool }) => {
             const body = [
+                '# Anchor',
                 'UNCHANGED_PAGELET_EVIDENCE',
                 'stable synthetic observation '.repeat(80),
             ].join('\n');
@@ -3425,7 +3443,13 @@ describe('Pagelet agent runtime', () => {
                 capturedAt: 777,
             };
             const host = createHost({ [admissionAnchor.path]: admissionAnchor.content });
+            const admissionFile = host.app.vault.getFileByPath(admissionAnchor.path);
+            if (!admissionFile) throw new Error('Pagelet admission fixture is missing its note.');
+            admissionFile.stat = { ctime: 777, mtime: 777, size: body.length };
             const originalCachedRead = host.app.vault.cachedRead.bind(host.app.vault);
+            const originalGetFileCache = host.app.metadataCache.getFileCache.bind(
+                host.app.metadataCache,
+            );
             let sourceChanged = false;
             host.app.vault.cachedRead = async file => {
                 const content = await originalCachedRead(file);
@@ -3434,10 +3458,28 @@ describe('Pagelet agent runtime', () => {
                 }
                 return content;
             };
+            let cacheChanged = false;
+            host.app.metadataCache.getFileCache = (file: TFile) => {
+                const cache = originalGetFileCache(file);
+                if (file.path === admissionAnchor.path && cacheChanged && cache) {
+                    return {
+                        ...cache,
+                        headings: [{
+                            heading: 'Changed after first binding',
+                            level: 1,
+                            position: {
+                                start: { line: 0, col: 0, offset: 0 },
+                                end: { line: 0, col: 8, offset: 8 },
+                            },
+                        }],
+                    };
+                }
+                return cache;
+            };
 
             let pathAllowed = true;
             let dispatchCount = 0;
-            let projectedReadObservations: Array<Extract<PaAgentMessage, {
+            let projectedObservations: Array<Extract<PaAgentMessage, {
                 role: 'toolResult';
             }>> = [];
             const runtime = createPageletAgentRuntimeBase({
@@ -3465,30 +3507,41 @@ describe('Pagelet agent runtime', () => {
                         bindVaultObservationProjection: context.bindVaultObservationProjection,
                         recordPromptProjection: transcript => {
                             originalRecordPromptProjection(transcript);
-                            projectedReadObservations = transcript.filter((
+                            projectedObservations = transcript.filter((
                                 message,
                             ): message is Extract<PaAgentMessage, { role: 'toolResult' }> => (
                                 message.role === 'toolResult'
-                                && message.toolName === 'read_note'
+                                && message.toolName === (tool === 'inspect'
+                                    ? 'inspect_obsidian_note'
+                                    : 'read_note')
                                 && message.content.includeInNextPrompt
                             ));
                         },
                         createPrompt: createDefaultPageletPrompt,
-                        maxObservationChars: 2_600,
+                        maxObservationChars: tool === 'inspect' ? 8_000 : 2_600,
                         createChatModel: async (_temperature, modelOptions) => {
                             const runnable = new RunnableLambda({
                                 func: async (input: unknown, config?: { signal?: AbortSignal }) => {
                                     if (dispatchCount === 1) {
-                                        if (caseName === 'source-changed') sourceChanged = true;
-                                        if (caseName === 'permission-revoked') pathAllowed = false;
+                                        if (tool === 'read_note') {
+                                            if (caseName === 'source-changed') sourceChanged = true;
+                                            if (caseName === 'permission-revoked') pathAllowed = false;
+                                        }
+                                        if (tool === 'inspect' && caseName === 'cache-changed') {
+                                            cacheChanged = true;
+                                        }
                                     }
                                     return context.providerRequestScope.startRequest(async () => {
                                         dispatchCount += 1;
                                         if (dispatchCount === 1) {
-                                            return {
-                                                content: '',
-                                                response_metadata: { finish_reason: 'tool_calls' },
-                                                tool_calls: [
+                                            const toolCalls = tool === 'inspect'
+                                                ? [{
+                                                    id: 'admission-regression-anchor-inspect',
+                                                    name: 'inspect_obsidian_note',
+                                                    args: {},
+                                                    index: 0,
+                                                }]
+                                                : [
                                                     {
                                                         id: 'admission-regression-read-1',
                                                         name: 'read_note',
@@ -3507,7 +3560,11 @@ describe('Pagelet agent runtime', () => {
                                                         },
                                                         index: 1,
                                                     },
-                                                ],
+                                                ];
+                                            return {
+                                                content: '',
+                                                response_metadata: { finish_reason: 'tool_calls' },
+                                                tool_calls: toolCalls,
                                             };
                                         }
                                         return {
@@ -3536,11 +3593,30 @@ describe('Pagelet agent runtime', () => {
                 expect(result.loopResult.status).toBe('completed');
                 expect(dispatchCount).toBe(2);
                 expect(diagnostics).not.toContainEqual({ type: 'provider_admission_rejected' });
-                expect(projectedReadObservations).toHaveLength(1);
-                expect(projectedReadObservations[0]?.content.metadata).toMatchObject({
+                expect(projectedObservations).toHaveLength(1);
+                if (tool === 'inspect') {
+                    expect(projectedObservations[0]?.content.metadata).toMatchObject({
+                        vaultObservationContractVersion: 1,
+                    });
+                    expect(projectedObservations[0]?.content.metadata?.vaultObservationEvidence).toMatchObject({
+                        tool: 'inspect_obsidian_note',
+                        items: [expect.objectContaining({
+                            path: admissionAnchor.path,
+                            bodyRead: true,
+                            bodyHash: await computeContentHash(body),
+                        })],
+                    });
+                    expect(projectedObservations[0]?.content.sourceRecords).toEqual(
+                        expect.arrayContaining([
+                            expect.objectContaining({ path: admissionAnchor.path }),
+                        ]),
+                    );
+                    return;
+                }
+                expect(projectedObservations[0]?.content.metadata).toMatchObject({
                     pageletPromptProjectionHidden: false,
                 });
-                expect(projectedReadObservations[0]?.content.metadata).toHaveProperty(
+                expect(projectedObservations[0]?.content.metadata).toHaveProperty(
                     'originalPromptTextLength',
                     expect.any(Number),
                 );
@@ -3550,6 +3626,11 @@ describe('Pagelet agent runtime', () => {
             expect(result.loopResult.status).toBe('error');
             expect(dispatchCount).toBe(1);
             expect(diagnostics).toContainEqual({ type: 'provider_admission_rejected' });
+            if (tool === 'inspect') {
+                expect(result.runtimeCompletion.diagnosticTypes).toContain(
+                    'pagelet_vault_observation_projection_changed',
+                );
+            }
         },
     );
 

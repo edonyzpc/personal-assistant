@@ -745,7 +745,7 @@ export class PageletOrchestrator {
         }
         return this.t(terminal.status === "stale" ? "pagelet.deepDiscover.stale"
             : terminal.status === "denied" ? "pagelet.deepDiscover.boundaryDenied"
-                : "pagelet.panel.status.error");
+                : "pagelet.deepDiscover.failed");
     }
 
     private readingControls(reading: PageletRecentReading, surface: "panel" | "detail" = "panel"): PageletReadingControls {
@@ -1600,7 +1600,7 @@ export class PageletOrchestrator {
             } else if (result.status === "error") {
                 new Notice(this.t(result.reason === "function-calling-unsupported"
                     ? "pagelet.deepDiscover.functionCallingUnsupported"
-                    : "pagelet.panel.status.error"), 5000);
+                    : "pagelet.deepDiscover.failed"), 5000);
             } else if (
                 result.status === "quiet"
                 && result.reason === "runtime-incomplete"
@@ -1636,7 +1636,7 @@ export class PageletOrchestrator {
                 error: error instanceof Error ? error.name : "unknown",
             });
             this.petView?.flashError();
-            new Notice(this.t("pagelet.panel.status.error"), 5000);
+            new Notice(this.t("pagelet.deepDiscover.failed"), 5000);
         } finally {
             this.settleForForegroundOwner(routeToken);
         }
