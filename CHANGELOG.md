@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [3.1.8](https://github.com/edonyzpc/personal-assistant/compare/3.1.7...3.1.8) (2026-12-20)
+
+### Fix
+- pagelet: avoid rejecting discovery for unchanged notes
+
+### Docs
+- glm: document isolated worker permissions
+- agents: clarify task boundaries and streamline skill guidance
+- glm: switch the worker profile and model catalog to GLM-5.4
+- glm: inherit reasoning effort from the worker profile
+
 ## [3.1.7](https://github.com/edonyzpc/personal-assistant/compare/3.1.6...3.1.7) (2026-12-08)
 
 ### Features
