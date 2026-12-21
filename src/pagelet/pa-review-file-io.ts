@@ -566,24 +566,11 @@ export function assembleReviewNote(
 // ---------------------------------------------------------------------------
 
 /**
- * Persist a review note. Returns the final path + the metadata envelope.
- *
- * IO flow (matches SDD §5.2 R3):
- *  1. Normalize the target folder; recursively `mkdir` any missing segment.
- *  2. Compute the base candidate path via `resolveReviewNotePath`.
- *  3. Probe `adapter.exists`; on collision, mint `-2`, `-3`, … (up to
- *     `MAX_COLLISION_SUFFIX`), then fall back to an HHMMSS timestamp.
- *  4. Build + validate the frontmatter envelope.
- *  5. Call `markSelfWrite(finalPath)` if the C1 hook was provided.
- *  6. `adapter.write(finalPath, body)`.
- *
- * Errors:
- *  - `mkdir` / `write` failures propagate verbatim — the framework wrapper
- *    is responsible for surfacing them as user-visible errors and emitting
- *    `execute.fail` debug events.
- *  - `adapter.exists` failures during collision probing also propagate; we
- *    intentionally don't swallow them because a corrupt index would
- *    otherwise lead to silent overwrites.
+ * Persist a review note and return the final path plus the metadata envelope.
+ * A caller-provided `targetPath` is the confirmed target and is used as given
+ * after normalization; only when it is omitted does the writer choose an
+ * available name. If the confirmed target is already occupied, the call fails
+ * rather than selecting another path. I/O errors propagate to the caller.
  */
 export async function writeReviewNote(
     input: WriteReviewNoteInput,

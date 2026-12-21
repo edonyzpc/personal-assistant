@@ -418,7 +418,7 @@ describe("E2E · Pagelet review write (Track C · C2)", () => {
 
         expect(result.status).not.toBe("ok");
         expect(adapter.files.get(targetPath)).toBe("external writer won the race");
-        expect(adapter.calls.filter((c) => c.method === "write" && c.path === targetPath)).toHaveLength(0);
+        expect(adapter.calls.filter((c) => c.method === "write")).toEqual([]);
         expect(observer.events.map((e) => e.type)).toContain("execute.fail");
 
         runtime.dispose();
@@ -487,6 +487,7 @@ describe("E2E · Pagelet review write (Track C · C2)", () => {
         expect(renderer.shown[0].displayPath).toBe(targetPath);
         expect(adapter.files.get(basePath)).toBe("existing review");
         expect(adapter.files.has(targetPath)).toBe(true);
+        expect(adapter.calls.filter((c) => c.method === "write").map((c) => c.path)).toEqual([targetPath]);
 
         runtime.dispose();
     });
