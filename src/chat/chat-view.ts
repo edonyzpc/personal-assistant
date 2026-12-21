@@ -1,4 +1,4 @@
-import { WorkspaceLeaf, MarkdownView, Notice, ItemView, Modal, Platform, setIcon, Component, TFile, type EventRef, type ViewStateResult } from 'obsidian';
+import { WorkspaceLeaf, MarkdownView, ItemView, Modal, Platform, setIcon, Component, TFile, type EventRef, type ViewStateResult } from 'obsidian';
 import type { AIPurpose } from '../ai-services/ai-connection-types';
 import { ChatService, type AgentEvent, type ChatAgentStatus, type ChatContextUsedItem, type ChatMessage, type ChatTurnMemoryMetadata } from '../ai-services/chat-service';
 import { FALLBACK_CHAT_CONTEXT_WINDOW_TOKENS } from '../ai-services/chat-model-context-window';
@@ -45,6 +45,7 @@ import {
 } from './execution-summary';
 import { confirmChatAction, pickChatConversation } from './modals';
 import type { ChatHost } from './ChatHost';
+import { ChatNotifications } from './chat-notifications';
 import { extractPageletInsightTitle } from '../pagelet/agent/delivery-adapter';
 import { matchCanvasCodeElements, parseCanvasBlocks } from './canvas/canvas-blocks';
 import { mountCanvasPreview } from './canvas/mountCanvasPreview';
@@ -440,11 +441,13 @@ export class LLMView extends ItemView {
     private flushRecovery: (() => void) | null = null;
     private restoreRecoveryRoute: (() => Promise<void>) | null = null;
     private readonly host: ChatHost;
+    private readonly notifications: ChatNotifications;
     result: string = '';
     responseDiv!: HTMLDivElement;
     abortController: AbortController | null = null;
     chatHistory: ChatMessage[] = [];
-    private chatService: ChatService;
+    private chatService!: ChatService;
+    private chatServiceInitialized = false;
     private viewSessionId = 0;
     private activeTurnId = 0;
     private activeTurnCancelled = false;
@@ -560,7 +563,13 @@ export class LLMView extends ItemView {
     constructor(leaf: WorkspaceLeaf, host: ChatHost) {
         super(leaf);
         this.host = host;
-        this.chatService = host.createChatService();
+        this.notifications = new ChatNotifications({
+            close: () => pluginT('plugin.chat.action.close', getPluginUiLanguage()),
+            cancel: () => pluginT('plugin.chat.action.cancel', getPluginUiLanguage()),
+            noticeTitle: () => pluginT('plugin.chat.notification.title', getPluginUiLanguage()),
+        });
+        this.chatService = host.createChatService(this.notifications.target);
+        this.chatServiceInitialized = true;
         this.mobileInputAdapter = new MobileInputAdapter(this.containerEl, (message, ...args) => {
             this.host.log(message, ...args);
         });
@@ -658,6 +667,8 @@ export class LLMView extends ItemView {
         this.registerViewTeardown(() => composerDraft.dispose());
         this.resetRoleIdenticonSessionSeed();
         const t = makePluginTranslator(getPluginUiLanguage());
+        const notify = (message: string, duration?: number): boolean =>
+            this.notifications.target.notify(message, duration);
         const chatUiStore = createChatUiStore();
         this.chatUiStore = chatUiStore;
         const transientMenuClosers = new Set<() => void>();
@@ -677,11 +688,14 @@ export class LLMView extends ItemView {
         this.observePanelDensity(containerEl);
         this.observeStatusBarClearance(containerEl);
         this.viewDisplayLifecycle?.dispose();
+        let chatViewVisible = true;
         const viewDisplayLifecycle = new ViewDisplayLifecycle(
             containerEl,
             this.app.workspace as unknown as ConstructorParameters<typeof ViewDisplayLifecycle>[1],
             {
                 onVisibilityChange: visible => {
+                    chatViewVisible = visible;
+                    this.notifications.setVisible(visible);
                     chatUiStore.getState().setViewVisible(visible);
                     if (!visible) closeTransientMenus();
                     if (!visible && this.scheduledScrollFrame !== null) {
@@ -693,6 +707,7 @@ export class LLMView extends ItemView {
                     else this.readingPosition?.notifyLayout();
                 },
                 onDocumentChange: document => {
+                    this.notifications.rebind(document);
                     closeTransientMenus();
                     for (const bridge of this.markdownBridges) bridge.rebindDocument(document);
                     this.readingPosition?.rebindDocument();
@@ -700,7 +715,6 @@ export class LLMView extends ItemView {
             },
         );
         this.viewDisplayLifecycle = viewDisplayLifecycle;
-        viewDisplayLifecycle.start();
         this.registerViewTeardown(() => {
             viewDisplayLifecycle.dispose();
             if (this.viewDisplayLifecycle === viewDisplayLifecycle) this.viewDisplayLifecycle = null;
@@ -714,6 +728,10 @@ export class LLMView extends ItemView {
             cls: 'pa-chat-keyboard-spacer',
             attr: { 'aria-hidden': 'true' },
         });
+        this.notifications.attach(containerEl, { messageArea: chatContainer, input: inputDiv });
+        this.notifications.setVisible(chatViewVisible);
+        viewDisplayLifecycle.start();
+        this.registerViewTeardown(() => this.notifications.dispose());
         const pageletAttachment = inputDiv.createDiv({
             cls: 'pa-chat-pagelet-attachment',
             attr: {
@@ -1121,7 +1139,7 @@ export class LLMView extends ItemView {
             for (const picker of [imagePicker, originalPicker]) picker.removeEventListener('cancel', cancelImageSelection);
         });
         addImageButton.onclick = () => {
-            if (this.chatService.getImageCapability?.() === 'unsupported' && !imageGeneration) { new Notice(t('plugin.chat.writing.unsupportedImages')); return; }
+            if (this.chatService.getImageCapability?.() === 'unsupported' && !imageGeneration) { notify(t('plugin.chat.writing.unsupportedImages')); return; }
             const selectedDraftId = composerDraft.snapshot('').draftId;
             new ImageSourcePickerModal(this.app, (source) => {
                 if (!isCurrentSession() || composerDraft.snapshot('').draftId !== selectedDraftId) return;
@@ -1502,7 +1520,7 @@ export class LLMView extends ItemView {
         pendingSavesButton.onclick = () => {
             composerMenuAutoClose.close();
             if (this.host.writingSave && this.host.writingVersions) new WritingSaveRecoveryListModal(this.app, this.host.writingSave, this.host.writingVersions).open();
-            else new Notice(t('plugin.chat.writing.unavailable'));
+            else notify(t('plugin.chat.writing.unavailable'));
         };
         createChatMenuDivider(composerMenuContent);
         const compactMemoryButton = createChatMenuItem(composerMenuContent, {
@@ -2369,22 +2387,21 @@ export class LLMView extends ItemView {
             this.chatService.getImageCapability?.() === 'unsupported' ? Promise.resolve() :
             this.host.imageAssetService?.showProviderNoticeIfNeeded(() => {
                 if (!isCurrent()) return false;
-                new Notice(`${t('plugin.chat.images.providerNotice')}\n\n${t('plugin.chat.images.metadataNotice')}\n\n${t('plugin.chat.images.providerHelpLocation')}`, 18000);
-                return true;
+                return notify(`${t('plugin.chat.images.providerNotice')}\n\n${t('plugin.chat.images.metadataNotice')}\n\n${t('plugin.chat.images.providerHelpLocation')}`, 18000);
             });
         const imageImportError = (error: unknown) => t(/heic[-_]unsupported/.test(String(error))
             ? 'plugin.chat.images.heicUnsupported' : 'plugin.chat.images.failed');
         const addImageFiles = async (files: readonly File[]) => {
-            if (this.chatService.getImageCapability?.() === 'unsupported' && !imageGeneration) { new Notice(t('plugin.chat.writing.unsupportedImages')); return; }
+            if (this.chatService.getImageCapability?.() === 'unsupported' && !imageGeneration) { notify(t('plugin.chat.writing.unsupportedImages')); return; }
             const service = this.host.imageAssetService;
-            if (!service) { new Notice(t('plugin.chat.images.unavailable')); return; }
+            if (!service) { notify(t('plugin.chat.images.unavailable')); return; }
             const importDraftId = composerDraft.snapshot('').draftId;
             const failedEntryIds = new Set<number>();
             for (const file of files) {
                 if (!isCurrentSession() || composerDraft.snapshot('').draftId !== importDraftId) return;
                 let handle;
                 try { handle = composerDraft.beginImport(file.name); }
-                catch { new Notice(t('plugin.chat.images.limit')); break; }
+                catch { notify(t('plugin.chat.images.limit')); break; }
                 renderImageDraft(handle.entryId);
                 let messageImage: MessageImage | undefined;
                 let failedEntryId: number | undefined;
@@ -2398,8 +2415,9 @@ export class LLMView extends ItemView {
                         anchorPath: anchor.path, anchorKind: anchor.kind, acquisition: 'original_file', signal: handle.signal,
                         onSyncNotice: (receipt) => {
                             if (isCurrentSession() && !handle.signal.aborted) {
-                                new Notice(t('plugin.chat.images.sync', { directory: receipt.directory }), 12000);
+                                return notify(t('plugin.chat.images.sync', { directory: receipt.directory }), 12000);
                             }
+                            return false;
                         },
                     });
                     messageImage = { ref: imported.ref, ordinal: handle.entryId, label: file.name.slice(0, 240) };
@@ -2423,15 +2441,15 @@ export class LLMView extends ItemView {
             }
         };
         const openVaultImagePicker = () => {
-            if (this.chatService.getImageCapability?.() === 'unsupported' && !imageGeneration) { new Notice(t('plugin.chat.writing.unsupportedImages')); return; }
+            if (this.chatService.getImageCapability?.() === 'unsupported' && !imageGeneration) { notify(t('plugin.chat.writing.unsupportedImages')); return; }
             const service = this.host.imageAssetService;
-            if (!service) { new Notice(t('plugin.chat.images.unavailable')); return; }
+            if (!service) { notify(t('plugin.chat.images.unavailable')); return; }
             const selectedDraftId = composerDraft.snapshot('').draftId;
             new VaultImagePickerModal(this.app, (file) => {
                 if (!isCurrentSession() || composerDraft.snapshot('').draftId !== selectedDraftId) return;
                 let handle;
                 try { handle = composerDraft.beginImport(file.name); }
-                catch { new Notice(t('plugin.chat.images.limit')); return; }
+                catch { notify(t('plugin.chat.images.limit')); return; }
                 renderImageDraft(handle.entryId);
                 void (async () => {
                     let selectedImage: MessageImage | undefined;
@@ -2806,41 +2824,47 @@ export class LLMView extends ItemView {
                 if (!canDeliverImageTask(task)) throw new Error('image_generation:source_changed');
                 return file;
             };
+            const isTaskConversationCurrent = () => isCurrentSession()
+                && task.conversationId === imageTasksConversationId;
+            const canNotifyImageActionFailure = () => isTaskConversationCurrent()
+                && imageTaskCards.get(task.taskId)?.container.isConnected === true;
             const actions: ImageTaskCardActions = {
                 regenerate: regenerateImageTask,
                 openSettings: () => openAIConfigurationSettings('image'),
                 stop: () => {
                     void imageGeneration.stop(task.taskId).catch(error => {
                         this.host.log('Could not stop image task', error);
-                        new Notice(t('plugin.chat.createImage.stopFailed'));
+                        if (isTaskConversationCurrent()) notify(t('plugin.chat.createImage.stopFailed'));
                     });
                 },
                 approveWhiteBackground: () => {
                     void imageGeneration.approveWhiteBackground(task.taskId).catch(error => {
                         this.host.log('Could not approve white-backed image input', error);
-                        new Notice(t('plugin.chat.createImage.recoverFailed'));
+                        if (isTaskConversationCurrent()) notify(t('plugin.chat.createImage.recoverFailed'));
                     });
                 },
                 resume: () => {
                     void imageGeneration.resume(task.taskId).catch(error => {
                         this.host.log('Could not resume image task', error);
-                        new Notice(t('plugin.chat.createImage.recoverFailed'));
+                        if (isTaskConversationCurrent()) notify(t('plugin.chat.createImage.recoverFailed'));
                     });
                 },
                 preview: output => {
                     void readOutput(output).then(file => {
-                        if (isCurrentSession() && canDeliverImageTask(task)) {
+                        if (isTaskConversationCurrent() && canDeliverImageTask(task)) {
                             new GeneratedImagePreviewModal(this.app, file.bytes, file.mime).open();
                         }
                     }).catch(error => {
                         this.host.log('Could not open generated image', error);
-                        new Notice(t('plugin.chat.createImage.imageUnavailable'));
+                        if (canNotifyImageActionFailure()) notify(t('plugin.chat.createImage.imageUnavailable'));
                     });
                 },
                 edit: output => {
                     void imageGeneration.getVersionForOutput(task.taskId, output.outputId).then(version => {
-                        if (!version || !isCurrentSession() || !canDeliverImageTask(task)) {
-                            new Notice(t('plugin.chat.createImage.versionUnavailable')); return;
+                        if (!isTaskConversationCurrent()) return;
+                        if (!version || !canDeliverImageTask(task)) {
+                            notify(t('plugin.chat.createImage.versionUnavailable'));
+                            return;
                         }
                         if (composerDraft.hasDraft(textArea.value) || isGenerating()) {
                             showComposerHint(t('plugin.chat.createImage.finishDraftEdit')); return;
@@ -2851,7 +2875,9 @@ export class LLMView extends ItemView {
                         renderImageDraft(); syncComposerControls(); textArea.focus();
                     }).catch(error => {
                         this.host.log('Could not prepare image edit', error);
-                        new Notice(t('plugin.chat.createImage.versionUnavailable'));
+                        if (isTaskConversationCurrent() && canDeliverImageTask(task)) {
+                            notify(t('plugin.chat.createImage.versionUnavailable'));
+                        }
                     });
                 },
                 download: (output, ownerDocument) => {
@@ -2862,7 +2888,7 @@ export class LLMView extends ItemView {
                     }).catch(error => {
                         if ((error as { name?: string })?.name === 'AbortError') return;
                         this.host.log('Could not export generated image', error);
-                        new Notice(t('plugin.chat.createImage.downloadFailed'));
+                        if (canNotifyImageActionFailure()) notify(t('plugin.chat.createImage.downloadFailed'));
                     });
                 },
                 copy: (output, ownerDocument) => {
@@ -2872,9 +2898,13 @@ export class LLMView extends ItemView {
                         return copyGeneratedImage(ownerDocument, file.bytes, file.mime, () => {
                             if (!canDeliverImageTask(task)) throw new Error('image_generation:source_changed');
                         });
-                    }).then(() => new Notice(t('plugin.chat.createImage.copied'))).catch(error => {
+                    }).then(() => {
+                        if (isTaskConversationCurrent() && canDeliverImageTask(task)) {
+                            notify(t('plugin.chat.createImage.copied'), 3000);
+                        }
+                    }).catch(error => {
                         this.host.log('Could not copy generated image', error);
-                        new Notice(t('plugin.chat.createImage.copyFailed'));
+                        if (canNotifyImageActionFailure()) notify(t('plugin.chat.createImage.copyFailed'));
                     });
                 },
                 save: output => {
@@ -2890,10 +2920,14 @@ export class LLMView extends ItemView {
                             `generated_${task.taskId}_${output.providerOrdinal}`, () => {
                                 if (!canDeliverImageTask(task)) throw new Error('image_generation:source_changed');
                             }, task.request.attachmentPathHint).then(() => {
-                                new Notice(t('plugin.chat.createImage.savedToNote', { note: note.path }));
+                                if (isTaskConversationCurrent() && canDeliverImageTask(task)) {
+                                    notify(t('plugin.chat.createImage.savedToNote', { note: note.path }), 3000);
+                                }
                             }).catch(error => {
                                 this.host.log('Could not save generated image to note', error);
-                                new Notice(t('plugin.chat.createImage.saveToNoteFailed'));
+                                if (canNotifyImageActionFailure()) {
+                                    notify(t('plugin.chat.createImage.saveToNoteFailed'));
+                                }
                             }).finally(() => { pendingImageNoteSaves.delete(saveId); });
                     }).open();
                 },
@@ -3331,11 +3365,12 @@ export class LLMView extends ItemView {
             compactMemoryButton.setAttribute('aria-expanded', 'false');
             if (composerMenu.hidden) moreButton.setAttribute('aria-expanded', 'false');
         };
-        const renderMemoryMenu = async (requestId: number) => {
+        const renderMemoryMenu = async (requestId: number, focusTarget: HTMLElement) => {
             const display = await readMemoryDisplayState();
             const state = getMemoryChipState(display.plan, display.preparation);
             if (!isCurrentSession() || requestId !== memoryMenuRequestId) return;
             memoryMenu.empty();
+            this.notifications.setCloseFocusTarget(focusTarget);
             setMemoryChipState(state);
             createChatMenuLabel(memoryMenu, state.label, 'brain');
             if (state.actionLabel && state.actionKind) {
@@ -3348,11 +3383,14 @@ export class LLMView extends ItemView {
                 actionButton.onclick = () => {
                     closeMemoryMenu();
                     if (state.actionKind === 'status') {
-                        this.host.memoryStatus.showTechnicalStatus();
+                        this.host.memoryStatus.showTechnicalStatus(
+                            this.notifications.target,
+                            display.preparation ? 'progress' : 'status',
+                        );
                     } else if (state.actionKind === 'update') {
-                        void this.host.memoryStatus.updateFromCommand().then(refreshMemoryChipState);
+                        void this.host.memoryStatus.updateFromCommand(this.notifications.target).then(refreshMemoryChipState);
                     } else {
-                        void this.host.memoryStatus.prepareFromCommand().then(refreshMemoryChipState);
+                        void this.host.memoryStatus.prepareFromCommand(this.notifications.target).then(refreshMemoryChipState);
                     }
                 };
             }
@@ -3382,7 +3420,7 @@ export class LLMView extends ItemView {
             });
             technicalButton.onclick = () => {
                 closeMemoryMenu();
-                this.host.memoryStatus.showTechnicalStatus();
+                this.host.memoryStatus.showTechnicalStatus(this.notifications.target, 'status');
             };
         };
         const renderEmptyState = () => {
@@ -4500,8 +4538,13 @@ export class LLMView extends ItemView {
             };
             copyButton.onclick = () => {
                 if (copyButton.disabled) return;
+                const conversationEpoch = recoveryEpoch;
+                const conversationId = this.conversationPersistence.activeConversationId;
                 navigator.clipboard.writeText(rendered.copyContent).then(() => {
-                    new Notice(t("plugin.chat.notice.copied"));
+                    if (isCurrentSession() && recoveryEpoch === conversationEpoch) {
+                        if (this.conversationPersistence.activeConversationId !== conversationId) return;
+                        notify(t("plugin.chat.notice.copied"), 3000);
+                    }
                 }).catch(err => {
                     console.error('Could not copy text: ', err);
                 });
@@ -5045,7 +5088,7 @@ export class LLMView extends ItemView {
                 }
             }
             refreshHistoryTimelineAfterLocalRemoval();
-            new Notice(t("plugin.chat.notice.messageDeleted"));
+            notify(t("plugin.chat.notice.messageDeleted"), 3000);
         };
 
         const isLegacySourceDecisionResult = (message: PaAgentMessage) => message.role === 'toolResult'
@@ -5134,7 +5177,9 @@ export class LLMView extends ItemView {
                         entry.assistant.canonicalTurn = original.canonicalTurn;
                         entry.assistant.agentExecution = original.agentExecution;
                         entry.assistant.sourceDecision = original.sourceDecision;
-                        new Notice(t('plugin.chat.sourceDecision.cancelFailed'));
+                        if (isCurrentSession() && timelineEntries.includes(entry)) {
+                            notify(t('plugin.chat.sourceDecision.cancelFailed'));
+                        }
                     }
                     renderTimeline();
                 });
@@ -5579,14 +5624,18 @@ export class LLMView extends ItemView {
                         try { for (const taskId of imageTaskIds) await imageGeneration.forget(taskId); }
                         catch (error) {
                             this.host.log('Could not suppress deleted image request', error);
-                            new Notice(t('plugin.chat.createImage.stopFailed'));
+                            if (isCurrentSession() && timelineEntries.includes(entry)) {
+                                notify(t('plugin.chat.createImage.stopFailed'));
+                            }
                             return;
                         }
                         for (const taskId of imageTaskIds) dropImageTaskCard(taskId);
                     }
                     const deleted = await this.conversationPersistence.deletePersistedTurnForEntry(entry);
                     if (!deleted) {
-                        new Notice(t('plugin.chat.notice.deleteMessageFailed'));
+                        if (isCurrentSession() && timelineEntries.includes(entry)) {
+                            notify(t('plugin.chat.notice.deleteMessageFailed'));
+                        }
                         return;
                     }
                     removeTerminalEntry(entry);
@@ -5608,8 +5657,13 @@ export class LLMView extends ItemView {
                 });
                 setIcon(copyErrorButton, 'copy');
                 copyErrorButton.onclick = () => {
+                    const conversationEpoch = recoveryEpoch;
+                    const conversationId = this.conversationPersistence.activeConversationId;
                     navigator.clipboard.writeText(entry.errorDetail ?? entry.content).then(() => {
-                        new Notice(t("plugin.chat.notice.copied"));
+                        if (isCurrentSession() && recoveryEpoch === conversationEpoch) {
+                            if (this.conversationPersistence.activeConversationId !== conversationId) return;
+                            notify(t("plugin.chat.notice.copied"), 3000);
+                        }
                     }).catch(err => {
                         console.error('Could not copy error: ', err);
                     });
@@ -7292,7 +7346,7 @@ export class LLMView extends ItemView {
             }
             if (canonicalTurn?.actionStates?.some(state => state.owner === 'ghost')) await refreshGhostHistoryState();
             if (turn.writingRequestId && !persisted && isCurrentSession()) {
-                new Notice(t(createdWritingVersion
+                notify(t(createdWritingVersion
                     ? 'plugin.chat.writing.historyUnavailable'
                     : 'plugin.chat.writing.versionUnavailable'), 12000);
             }
@@ -8578,7 +8632,7 @@ export class LLMView extends ItemView {
                 isStopping = true;
                 this.abortController.abort();
                 syncComposerControls();
-                new Notice(t("plugin.chat.notice.generationCancelled"));
+                notify(t("plugin.chat.notice.generationCancelled"), 3000);
             }
         };
 
@@ -8602,6 +8656,7 @@ export class LLMView extends ItemView {
             await this.conversationPersistence.waitForPendingWrites();
             if (!isCurrentSession() || recoveryEpoch !== epoch || !composerDraft.isUnchanged(initialDraft)) return;
             leaveRecoveryRoute();
+            const completionEpoch = recoveryEpoch;
             suppressRecovery = true;
             this.clearPendingPageletHandoff();
             this.invalidateActiveTurn();
@@ -8633,6 +8688,7 @@ export class LLMView extends ItemView {
             syncComposerControls();
             renderEmptyState();
             suppressRecovery = false;
+            this.notifications.clearConversationNotices();
             if (conversationIdToDelete) {
                 await this.deleteConversationWithImageDeliveryBoundary(
                     conversationIdToDelete,
@@ -8645,7 +8701,7 @@ export class LLMView extends ItemView {
                 await this.conversationPersistence.clearActiveConversationPointer();
             }
             if (isCurrentSession()) bindRecovery(null, true);
-            new Notice(t("plugin.chat.notice.currentChatCleared"));
+            if (isCurrentSession() && recoveryEpoch === completionEpoch) notify(t("plugin.chat.notice.currentChatCleared"), 3000);
         };
 
         const addContentToEditor = async (content: string) => {
@@ -8655,7 +8711,7 @@ export class LLMView extends ItemView {
                 if (markdownLeaves.length > 0) {
                     targetLeaf = markdownLeaves[0];
                 } else {
-                    new Notice(t("plugin.chat.notice.openMarkdownFirst"));
+                    notify(t("plugin.chat.notice.openMarkdownFirst"));
                     return;
                 }
             }
@@ -8665,11 +8721,14 @@ export class LLMView extends ItemView {
                 const editor = targetLeaf.view.editor;
                 const cursor = editor.getCursor();
                 editor.replaceRange(content, cursor);
-                new Notice(t("plugin.chat.notice.addedResponseToEditor"));
+                notify(t("plugin.chat.notice.addedResponseToEditor"), 3000);
             }
         };
 
         copyConversationButton.onclick = () => {
+            composerMenuAutoClose.close();
+            const conversationEpoch = recoveryEpoch;
+            const conversationId = this.conversationPersistence.activeConversationId;
             const conversationText = timelineEntries.map((entry) => {
                 if (entry.kind === 'history') {
                     return `${t("plugin.chat.role.you")}:\n${entry.user.content}\n\n${t("plugin.chat.role.assistant")}:\n${entry.assistant.content}`;
@@ -8678,7 +8737,10 @@ export class LLMView extends ItemView {
                 return `${t("plugin.chat.role.you")}:\n${entry.prompt}\n\n${label}:\n${entry.content}`;
             }).join('\n\n');
             navigator.clipboard.writeText(conversationText).then(() => {
-                new Notice(t("plugin.chat.notice.conversationCopied"));
+                if (isCurrentSession() && recoveryEpoch === conversationEpoch) {
+                    if (this.conversationPersistence.activeConversationId !== conversationId) return;
+                    notify(t("plugin.chat.notice.conversationCopied"), 3000);
+                }
             }).catch(err => {
                 console.error('Could not copy conversation: ', err);
             });
@@ -9048,6 +9110,7 @@ export class LLMView extends ItemView {
                     this.localRecovery = null;
                     this.recoveryRoute = undefined;
                     resetConversationView();
+                    this.notifications.clearConversationNotices();
                     bindRecovery(null, true);
                 },
             });
@@ -9226,7 +9289,7 @@ export class LLMView extends ItemView {
         const getReadyHistoryManager = async (showNotice = false): Promise<ChatHistoryManager | null> => {
             const manager = await this.conversationPersistence.getReadyManager();
             if (!manager) {
-                if (showNotice) new Notice(t("plugin.chat.notice.historyUnavailable"));
+                if (showNotice && isCurrentSession()) notify(t("plugin.chat.notice.historyUnavailable"));
                 return null;
             }
             return manager;
@@ -9308,13 +9371,14 @@ export class LLMView extends ItemView {
                 this.conversationPersistence.resetActiveConversationState();
                 clearSelectedWritingParent();
                 renderTimeline();
+                this.notifications.clearConversationNotices();
             } finally { suppressRecovery = false; }
             await restoreActiveConversation();
         };
 
         const switchActiveConversation = async (conversationId: string) => {
             if (isGenerating()) {
-                new Notice(t("plugin.chat.notice.waitForSwitch"));
+                notify(t("plugin.chat.notice.waitForSwitch"));
                 return;
             }
             const initialDraft = composerDraft.snapshot(textArea.value);
@@ -9328,12 +9392,12 @@ export class LLMView extends ItemView {
             try {
                 const loaded = await this.conversationPersistence.loadConversation(conversationId);
                 if (!loaded) {
-                    new Notice(t("plugin.chat.notice.conversationMissing"));
+                    if (canSwitch()) notify(t("plugin.chat.notice.conversationMissing"));
                     return;
                 }
                 if (!canSwitch()) return;
                 if (isGenerating()) {
-                    new Notice(t("plugin.chat.notice.waitForSwitch"));
+                    notify(t("plugin.chat.notice.waitForSwitch"));
                     return;
                 }
                 const committed = await this.conversationPersistence.commitActiveConversationPointer(
@@ -9348,16 +9412,18 @@ export class LLMView extends ItemView {
                     textArea.value = '';
                     applyRestoredConversation(loaded.conversation, loaded.turns);
                 } finally { suppressRecovery = false; }
-                await restoreDraftAndReading(bindRecovery(loaded.conversation.id));
+                const recovery = bindRecovery(loaded.conversation.id);
+                this.notifications.clearConversationNotices();
+                await restoreDraftAndReading(recovery);
             } catch (error) {
                 this.host.log?.("Failed to switch chat conversation", error);
-                new Notice(t("plugin.chat.notice.loadConversationFailed"));
+                if (canSwitch()) notify(t("plugin.chat.notice.loadConversationFailed"));
             }
         };
 
         const startNewConversation = async () => {
             if (isGenerating()) {
-                new Notice(t("plugin.chat.notice.waitForNewChat"));
+                notify(t("plugin.chat.notice.waitForNewChat"));
                 return;
             }
             discardPendingOperations();
@@ -9367,10 +9433,14 @@ export class LLMView extends ItemView {
             await this.conversationPersistence.waitForPendingWrites();
             if (!isCurrentSession() || recoveryEpoch !== epoch || !composerDraft.isUnchanged(initialDraft)) return;
             leaveRecoveryRoute();
+            const completionEpoch = recoveryEpoch;
             resetConversationView();
             bindRecovery(null, true);
+            this.notifications.clearConversationNotices();
             await this.conversationPersistence.clearActiveConversationPointer();
-            new Notice(t("plugin.chat.notice.startedNewChat"));
+            if (isCurrentSession() && recoveryEpoch === completionEpoch) {
+                notify(t("plugin.chat.notice.startedNewChat"), 3000);
+            }
         };
 
         this.preparePageletHandoffForOpenView = async (context, signal) => {
@@ -9405,6 +9475,9 @@ export class LLMView extends ItemView {
                         cancelHistoryRendering();
                         this.chatHistory = [];
                         timelineEntries = [];
+                        imageTasksConversationId = null;
+                        imageOperationByTurn.clear();
+                        clearImageTaskCards();
                         clearGhostCards();
                         this.conversationPersistence.resetActiveConversationState();
                         syncSourceScopeControl();
@@ -9422,6 +9495,7 @@ export class LLMView extends ItemView {
                         syncComposerControls();
                         renderEmptyState();
                         suppressRecovery = false;
+                        this.notifications.clearConversationNotices();
                         bindRecovery(null, true);
                         saveCurrentDraft();
                         textArea.focus();
@@ -9474,12 +9548,12 @@ export class LLMView extends ItemView {
                     if (selection.conversationId === this.conversationPersistence.activeConversationId) {
                         await startNewConversation();
                     } else {
-                        new Notice(t("plugin.chat.notice.conversationDeleted"));
+                        notify(t("plugin.chat.notice.conversationDeleted"), 3000);
                     }
                 }
             } catch (error) {
                 this.host.log?.("Failed to open chat history picker", error);
-                new Notice(t("plugin.chat.notice.openHistoryFailed"));
+                if (isCurrentSession()) notify(t("plugin.chat.notice.openHistoryFailed"));
             }
         };
 
@@ -9518,7 +9592,9 @@ export class LLMView extends ItemView {
             }
         };
         technicalMemoryButton.onclick = () => {
-            this.host.memoryStatus.showTechnicalStatus();
+            composerMenuAutoClose.close();
+            this.notifications.setCloseFocusTarget(moreButton);
+            this.host.memoryStatus.showTechnicalStatus(this.notifications.target, 'status');
         };
         settingsButton.onclick = openPluginSettings;
 
@@ -9535,7 +9611,8 @@ export class LLMView extends ItemView {
             else memoryMenu.classList.remove('pa-chat-compact-memory-menu');
             anchor.appendChild(memoryMenu);
             const requestId = ++memoryMenuRequestId;
-            void renderMemoryMenu(requestId).then(() => {
+            const focusTarget = anchor === moreControl ? moreButton : memoryChip;
+            void renderMemoryMenu(requestId, focusTarget).then(() => {
                 if (!isCurrentSession() || requestId !== memoryMenuRequestId) return;
                 memoryMenu.hidden = false;
                 updateChatMenuAvailableWidth(memoryMenu);
@@ -9621,7 +9698,10 @@ export class LLMView extends ItemView {
         this.viewSessionId += 1;
         this.invalidateActiveTurn();
         this.runViewTeardownCallbacks();
-        this.chatService.dispose?.();
+        if (this.chatServiceInitialized) {
+            this.chatService.dispose?.();
+            this.chatServiceInitialized = false;
+        }
         this.cancelScheduledScroll();
         this.viewDisplayLifecycle?.dispose();
         this.viewDisplayLifecycle = null;
@@ -9647,8 +9727,16 @@ export class LLMView extends ItemView {
 
     private startViewSession(): number {
         this.finishRecoverySession();
-        this.runViewTeardownCallbacks();
-        this.chatService.cancelPendingOperations?.();
+        const recreateChatService = this.notifications.targetDisposed || this.notifications.isAttached;
+        if (recreateChatService) {
+            if (this.chatServiceInitialized) this.chatService.cancelPendingOperations?.();
+            this.notifications.dispose();
+            this.runViewTeardownCallbacks();
+            this.chatService = this.host.createChatService(this.notifications.createTarget());
+            this.chatServiceInitialized = true;
+        } else {
+            this.runViewTeardownCallbacks();
+        }
         this.clearPendingPageletHandoff();
         this.cancelScheduledScroll();
         this.mobileInputAdapter.disconnectKeyboardClearance();
@@ -9987,7 +10075,12 @@ export class LLMView extends ItemView {
                 const openInNewLeaf = this.isMemoryReferenceLink(link) || evt.metaKey || evt.ctrlKey;
                 void this.openChatInternalLink(noteHref, openInNewLeaf).catch((error) => {
                     this.host.log?.("Could not open chat internal link", error);
-                    new Notice(pluginT("plugin.chat.notice.openNoteFailed", getPluginUiLanguage(), { note: noteHref }), 4000);
+                    if (link.isConnected) {
+                        this.notifications.notify(
+                            pluginT("plugin.chat.notice.openNoteFailed", getPluginUiLanguage(), { note: noteHref }),
+                            4000,
+                        );
+                    }
                 });
             });
         });

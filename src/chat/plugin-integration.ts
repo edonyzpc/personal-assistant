@@ -35,7 +35,7 @@ import { checkpointTaskSourceRead, type TaskSourceReadGuard } from '../ai-servic
 import type { WritingRecoverySourceReceipt } from "./writing-recovery-sources";
 import type { ChatSourceScope } from "../ai-services/chat-source-scope";
 import type { WritingScene } from "./writing-types";
-import type { MemoryStatusPort } from "../memory/MemoryStatusPort";
+import type { ChatNotificationTarget, MemoryStatusPort } from "../memory/MemoryStatusPort";
 
 type WritingRecoveryInput = Parameters<typeof prepareWritingRecoverySources>[0];
 
@@ -108,7 +108,7 @@ export interface ChatPluginIntegrationDependencies {
     registerOperationsReviewSession?(session: OperationsReviewSession): void;
     openOperationsReview?(reviewId: string): void | Promise<void>;
     invalidateOperationsReviewSession?(reviewId: string): void;
-    createAiServiceHost(): ConstructorParameters<typeof ChatService>[0];
+    createAiServiceHost(target?: ChatNotificationTarget): ConstructorParameters<typeof ChatService>[0];
     hostActions: ChatHostActions;
     writingStyleRuntime: WritingStyleRuntimeDependencies;
     writingRecovery: WritingRecoveryDependencies;
@@ -200,9 +200,9 @@ export class ChatPluginIntegration {
         );
     }
 
-    createChatService(): ChatService {
+    createChatService(target?: ChatNotificationTarget): ChatService {
         return new ChatService(
-            this.dependencies.createAiServiceHost(),
+            this.dependencies.createAiServiceHost(target),
             this.dependencies.createOperationsSession(),
         );
     }
@@ -462,7 +462,7 @@ export class ChatPluginIntegration {
             onWritingReferencesChanged: (listener) => actions.onWritingReferencesChanged(listener),
             prepareWritingStyleForScene: actions.prepareWritingStyleForScene,
             memoryStatus: actions.createMemoryStatus(),
-            createChatService: () => this.createChatService(),
+            createChatService: (target) => this.createChatService(target),
             ...(this.dependencies.registerOperationsReviewSession ? {
                 registerOperationsReviewSession: (session) => this.dependencies.registerOperationsReviewSession?.(session),
             } : {}),

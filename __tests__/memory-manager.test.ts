@@ -16,6 +16,7 @@ import type {
 } from '../src/vss';
 import type { AIConnectionsSettings } from '../src/ai-services/ai-connection-types';
 import { createConnectionDefaults } from '../src/ai-services/provider-definitions';
+import type { ChatMemoryCard } from '../src/memory/MemoryStatusPort';
 
 const mockNoticeMessages: string[] = [];
 const mockProgressSteps: string[] = [];
@@ -70,15 +71,16 @@ jest.mock('obsidian', () => ({
 
         constructor(message?: unknown) {
             mockNoticeMessages.push(String(message));
-            const manager = this;
+            const noticeEl = this.noticeEl;
+            const clickListeners = this.clickListeners;
             const notice = {
                 hide: () => {
-                    manager.noticeEl.isConnected = false;
+                    noticeEl.isConnected = false;
                 },
                 click: (event?: { target?: unknown }) => {
-                    for (const listener of manager.clickListeners) listener(event ?? { target: undefined });
+                    for (const listener of clickListeners) listener(event ?? { target: undefined });
                 },
-                get connected() { return manager.noticeEl.isConnected; },
+                get connected() { return noticeEl.isConnected; },
             };
             mockProgressNotices.push(notice);
             this.noticeHandle = notice;
@@ -826,6 +828,11 @@ describe('MemoryManager chat decisions', () => {
         const manager = createManager(plugin);
         const firstOwner = new AbortController();
         const secondOwner = new AbortController();
+        const passiveCards: Array<ChatMemoryCard | null> = [];
+        const passiveTarget = {
+            notify: jest.fn((message: string, duration?: number) => true),
+            showMemory: (card: ChatMemoryCard | null) => passiveCards.push(card),
+        };
 
         try {
             const firstDecision = manager.ensureReadyForChat(
@@ -851,6 +858,19 @@ describe('MemoryManager chat decisions', () => {
                 message: 'Memory is being prepared in the background. It will be used automatically once ready.',
             });
             await waitForCondition(() => Boolean(preparationSignal));
+            manager.showPreparationDisplay(
+                passiveTarget,
+                'status',
+                state => ({
+                    title: 'Memory diagnostics',
+                    summary: state.active
+                        ? 'Memory action in progress'
+                        : state.lastPreparation?.message ?? 'Memory status',
+                    details: [],
+                    notes: [],
+                }),
+            );
+            expect(passiveCards.at(-1)?.progress).toBeDefined();
 
             firstOwner.abort();
             expect(preparationSignal?.aborted).toBe(false);
@@ -864,6 +884,8 @@ describe('MemoryManager chat decisions', () => {
             await manager.waitForIdle();
             expect(plugin.vss.rebuildLocalIndex).toHaveBeenCalledTimes(1);
             expect(plugin.vss.admitPreparedRebuild).not.toHaveBeenCalled();
+            expect(passiveCards.at(-1)?.progress).toBeUndefined();
+            expect(passiveTarget.notify).not.toHaveBeenCalled();
         } finally {
             firstOwner.abort();
             secondOwner.abort();
@@ -2080,6 +2102,206 @@ describe('MemoryManager command decisions', () => {
         }
     });
 
+    it('keeps Memory progress bound to its target and does not cancel on card close', async () => {
+        const noticeCount = mockNoticeMessages.length;
+        const plugin = createPlugin(createPlan({
+            reason: 'first-use',
+            action: 'rebuild',
+            requiresApproval: true,
+        }));
+        let onProgress: ((event: {
+            phase: 'writing' | 'retrying';
+            filesDone?: number;
+            filesTotal?: number;
+            retryDelayMs?: number;
+        }) => void) | undefined;
+        let resolveRebuild: (summary: ReturnType<typeof createOperationSummary>) => void = () => undefined;
+        let abortSignal: AbortSignal | undefined;
+        plugin.vss.rebuildLocalIndex.mockImplementation(async (options?: {
+            abortSignal?: AbortSignal;
+            onProgress?: (event: {
+                phase: 'writing' | 'retrying';
+                filesDone?: number;
+                filesTotal?: number;
+                retryDelayMs?: number;
+            }) => void;
+        }) => {
+            abortSignal = options?.abortSignal;
+            onProgress = options?.onProgress;
+            return new Promise(resolve => {
+                resolveRebuild = resolve;
+            });
+        });
+        const manager = createManager(plugin);
+        const buildStatusCard: Parameters<typeof manager.showPreparationDisplay>[2] = state => ({
+            title: 'Memory diagnostics',
+            summary: state.active
+                ? 'Memory action in progress'
+                : state.lastPreparation?.message ?? 'Memory status',
+            details: [],
+            notes: [],
+        });
+        const originCards: Array<ChatMemoryCard | null> = [];
+        const statusCards: Array<ChatMemoryCard | null> = [];
+        const originTarget = {
+            notify: jest.fn((message: string, duration?: number) => true),
+            showMemory: (card: ChatMemoryCard | null) => originCards.push(card),
+        };
+        const statusTarget = {
+            notify: jest.fn((message: string, duration?: number) => true),
+            showMemory: (card: ChatMemoryCard | null) => statusCards.push(card),
+        };
+        manager.showPreparationDisplay(
+            statusTarget,
+            'status',
+            buildStatusCard,
+        );
+
+        const preparing = manager.prepareMemory(createPlan({
+            reason: 'first-use',
+            action: 'rebuild',
+            requiresApproval: true,
+        }), originTarget);
+        await waitForCondition(() => onProgress !== undefined);
+        onProgress?.({ phase: 'writing', filesDone: 1, filesTotal: 3 });
+
+        expect(originCards.at(-1)?.progress).toMatchObject({
+            message: 'Saving memory',
+            done: 1,
+            total: 3,
+        });
+        expect(statusCards.at(-1)?.progress).toMatchObject({ done: 1, total: 3 });
+        const originCardCount = originCards.length;
+        onProgress?.({ phase: 'writing', filesDone: 2, filesTotal: 3 });
+        expect(originCards).toHaveLength(originCardCount);
+        expect(originCards.at(-1)?.progress).toMatchObject({ done: 1, total: 3 });
+        originCards.at(-1)?.onClose?.();
+        expect(abortSignal?.aborted).toBe(false);
+        expect(manager.showPreparationProgress(originTarget)).toBe(true);
+        expect(originCards.at(-1)?.progress).toMatchObject({
+            message: 'Saving memory',
+            done: 2,
+            total: 3,
+        });
+        originCards.at(-1)?.onClose?.();
+        expect(abortSignal?.aborted).toBe(false);
+
+        resolveRebuild(createOperationSummary({ updated: 3 }));
+        await preparing;
+
+        expect(originTarget.notify).toHaveBeenCalledTimes(1);
+        expect(originTarget.notify).toHaveBeenCalledWith(
+            'Memory is ready. Your notes were not changed.',
+            3000,
+        );
+        expect(statusCards.at(-1)?.progress).toBeUndefined();
+        expect(statusCards.at(-1)?.summary).toBe('Memory is ready. Your notes were not changed.');
+        expect(statusTarget.notify).not.toHaveBeenCalled();
+        expect(mockNoticeMessages).toHaveLength(noticeCount);
+
+        const laterStatusCards: Array<ChatMemoryCard | null> = [];
+        const laterStatusTarget = {
+            notify: jest.fn((message: string, duration?: number) => true),
+            showMemory: (card: ChatMemoryCard | null) => laterStatusCards.push(card),
+        };
+        manager.showPreparationDisplay(laterStatusTarget, 'status', buildStatusCard);
+        expect(laterStatusCards.at(-1)?.summary).toBe('Memory is ready. Your notes were not changed.');
+
+        const firstSignal = abortSignal;
+        const secondCards: Array<ChatMemoryCard | null> = [];
+        const secondTarget = {
+            notify: jest.fn((message: string, duration?: number) => true),
+            showMemory: (card: ChatMemoryCard | null) => secondCards.push(card),
+        };
+        const secondPreparation = manager.prepareMemory(createPlan({
+            reason: 'first-use',
+            action: 'rebuild',
+            requiresApproval: true,
+        }), secondTarget);
+        await waitForCondition(() => abortSignal !== firstSignal);
+        const settledStatusCardCount = statusCards.length;
+        onProgress?.({ phase: 'retrying', retryDelayMs: 5000 });
+        expect(statusCards).toHaveLength(settledStatusCardCount);
+        expect(secondCards.at(-1)?.progress).toMatchObject({ message: 'Retrying in 5s' });
+        expect(laterStatusCards.at(-1)).toMatchObject({
+            summary: 'Memory action in progress',
+            progress: { message: 'Retrying in 5s' },
+        });
+        resolveRebuild(createOperationSummary({ updated: 3 }));
+        await secondPreparation;
+        expect(laterStatusCards.at(-1)?.progress).toBeUndefined();
+        expect(laterStatusCards.at(-1)?.summary).toBe('Memory is ready. Your notes were not changed.');
+    });
+
+    it('binds lexical progress cancellation to its original run', async () => {
+        const plan = createPlan({
+            reason: 'lexical-profile-stale',
+            action: 'rebuild-lexical',
+            requiresApproval: true,
+        });
+        const plugin = createPlugin(plan);
+        let onProgress: ((event: VSSProgressEvent) => void) | undefined;
+        let preparationSignal: AbortSignal | undefined;
+        let releaseRebuild: ((summary: VSSLexicalRebuildSummary) => void) | undefined;
+        plugin.vss.rebuildLexicalIndex.mockImplementation(async (options?: {
+            signal?: AbortSignal;
+            onProgress?: (event: VSSProgressEvent) => void;
+        }) => new Promise(resolve => {
+            preparationSignal = options?.signal;
+            onProgress = options?.onProgress;
+            releaseRebuild = resolve;
+        }));
+        const manager = createManager(plugin);
+        const firstCards: Array<ChatMemoryCard | null> = [];
+        const lateCards: Array<ChatMemoryCard | null> = [];
+        const secondCards: Array<ChatMemoryCard | null> = [];
+        const firstTarget = {
+            notify: jest.fn((message: string, duration?: number) => true),
+            showMemory: (card: ChatMemoryCard | null) => firstCards.push(card),
+        };
+        const lateTarget = {
+            notify: jest.fn((message: string, duration?: number) => true),
+            showMemory: (card: ChatMemoryCard | null) => lateCards.push(card),
+        };
+        const secondTarget = {
+            notify: jest.fn((message: string, duration?: number) => true),
+            showMemory: (card: ChatMemoryCard | null) => secondCards.push(card),
+        };
+
+        const firstPreparation = manager.prepareMemory(plan, firstTarget);
+        await waitForCondition(() => onProgress !== undefined);
+        const firstSignal = preparationSignal;
+        onProgress?.({ phase: 'lexical-rebuilding', lexicalRowsDone: 1, lexicalRowsTotal: 2 });
+        const staleCancel = firstCards.at(-1)?.progress?.onCancel;
+        onProgress?.({ phase: 'finalizing', lexicalRowsDone: 2, lexicalRowsTotal: 2 });
+
+        expect(manager.showPreparationProgress(lateTarget)).toBe(true);
+        expect(lateCards.at(-1)?.progress).toMatchObject({
+            message: 'Finishing local search setup',
+            cancelDisabled: true,
+        });
+        expect(lateCards.at(-1)?.progress?.done).toBeUndefined();
+        lateCards.at(-1)?.progress?.onCancel?.();
+        expect(firstSignal?.aborted).toBe(false);
+
+        manager.cancelActivePreparation();
+        expect(firstSignal?.aborted).toBe(true);
+        expect(firstCards.at(-1)).toBeNull();
+        releaseRebuild?.({ aborted: true, rowsProcessed: 1, rowsTotal: 2, reason: 'aborted' });
+        await firstPreparation;
+        const clearedCardCount = firstCards.length;
+
+        const secondPreparation = manager.prepareMemory(plan, secondTarget);
+        await waitForCondition(() => preparationSignal !== firstSignal);
+        onProgress?.({ phase: 'lexical-rebuilding', lexicalRowsDone: 1, lexicalRowsTotal: 2 });
+        expect(firstCards).toHaveLength(clearedCardCount);
+        expect(secondCards.at(-1)?.progress).toMatchObject({ done: 1, total: 2 });
+        staleCancel?.();
+        expect(preparationSignal?.aborted).toBe(false);
+        releaseRebuild?.({ aborted: false, rowsProcessed: 2, rowsTotal: 2, generation: 2 });
+        await secondPreparation;
+    });
+
     it('runs a lexical-only rebuild without provider auto-refresh authorization', async () => {
         const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
         Object.defineProperty(globalThis, 'document', {
@@ -2231,6 +2453,10 @@ describe('MemoryManager command decisions', () => {
 
             onProgress?.({ phase: 'lexical-rebuilding', lexicalRowsDone: 1, lexicalRowsTotal: 2 });
             onProgress?.({ phase: 'finalizing', lexicalRowsDone: 2, lexicalRowsTotal: 2 });
+            expect(mockProgressButtons.at(-1)?.disabled).toBe(true);
+            mockProgressButtons.at(-1)!.disabled = false;
+            expect(manager.showPreparationProgress()).toBe(true);
+            expect(mockProgressNotices).toHaveLength(noticeCount);
             expect(mockProgressButtons.at(-1)?.disabled).toBe(true);
 
             activeNotice.hide();

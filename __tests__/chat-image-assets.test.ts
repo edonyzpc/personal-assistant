@@ -614,6 +614,16 @@ describe('image original ownership and recovery', () => {
         expect(await h.service.recoverPending()).toEqual([expect.objectContaining({ recoveryReason: 'input_required' })]);
     });
 
+    it('does not acknowledge a directory notice that was not displayed', async () => {
+        const h = setup();
+        await h.service.importFile(fileInput(), { acquisition: 'original_file', onSyncNotice: () => false });
+        expect(await h.store.getImageSetting('sync-notice:attachments/pa-images')).toBeNull();
+        expect(h.vault.createBinary).toHaveBeenCalledTimes(1);
+
+        await h.service.importFile(fileInput(), { acquisition: 'original_file', onSyncNotice: () => true });
+        expect(await h.store.getImageSetting('sync-notice:attachments/pa-images')).toBe(true);
+    });
+
     it.each([false, true])('checks the final Git directory rule, including a concurrent later override: %s', async (overridden) => {
         const h = setup();
         const ignore = Object.assign(new TFile(), { path: '.gitignore' });

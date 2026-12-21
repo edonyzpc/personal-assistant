@@ -25,7 +25,7 @@ export interface ImageAssetServiceOptions {
 export interface ImportImageOptions {
     anchorPath?: string; anchorKind?: ImageAsset['anchorKind']; acquisition: ImageAcquisition; signal?: AbortSignal;
     /** Resolve only after the host has displayed the directory notice. No approval gate. */
-    onSyncNotice?: (receipt: ImageSyncReceipt) => void | Promise<void>;
+    onSyncNotice?: (receipt: ImageSyncReceipt) => boolean | void | Promise<boolean | void>;
 }
 export interface ImportedImage { asset: ImageAsset; ref: ImageRef; sync: ImageSyncReceipt; }
 export interface OriginalImage { asset: ImageAsset; bytes: ArrayBuffer; }
@@ -124,12 +124,14 @@ export class ImageAssetService {
                 : asset.originalPath.split('/').slice(0, -1).join('/') || '/';
             const sync = await this.syncReceipt(currentDirectory, inManagedDirectory);
             if (sync.noticeRequired && options.onSyncNotice) {
-                await options.onSyncNotice({ ...sync });
-                // Do not enqueue the public acknowledgement from inside this
-                // operation: it would wait on itself. A failed durable marker
-                // merely permits the notice to return on the next import.
-                this.noticeShown.add(sync.directory);
-                try { await this.store.setImageSetting(`sync-notice:${sync.directory}`, true); } catch { /* Source preservation still has its own durable registry. */ }
+                const displayed = await options.onSyncNotice({ ...sync });
+                if (displayed !== false) {
+                    // Do not enqueue the public acknowledgement from inside this
+                    // operation: it would wait on itself. A failed durable marker
+                    // merely permits the notice to return on the next import.
+                    this.noticeShown.add(sync.directory);
+                    try { await this.store.setImageSetting(`sync-notice:${sync.directory}`, true); } catch { /* Source preservation still has its own durable registry. */ }
+                }
             }
             checkImageOperation(options.signal);
             this.assertAllowed(asset.originalPath);

@@ -11,6 +11,11 @@ import type {
 } from "./vss";
 import { getPluginUiLanguage, pluginT, type PluginLocale } from "./locales/plugin";
 import { resolveAIConnection } from "./ai-services/ai-connection-resolver";
+import type {
+    ChatMemoryCard,
+    ChatNotificationTarget,
+    MemoryStatusDisplayMode,
+} from "./memory/MemoryStatusPort";
 import {
     clearPlatformInterval,
     clearPlatformTimeout,
@@ -135,6 +140,7 @@ interface ActivePreparationRun extends ActivePreparationIdentity {
     origin: "chat" | "shared";
     hasSharedConsumer: boolean;
     chatConsumers: Set<number>;
+    notificationTarget?: ChatNotificationTarget;
     embeddingConfigurationIdentity?: string;
     userCancelled?: boolean;
 }
@@ -154,11 +160,26 @@ type ChatOperationResult<T> =
     | { aborted: false; value: T };
 
 interface MemoryProgressDisplay {
-    notice: Notice;
+    notice?: Notice;
     cancelButton?: HTMLButtonElement;
     update(text: string): void;
     showAgain(status: MemoryPreparationStatus): void;
     dispose(): void;
+}
+
+type MemoryPreparationDisplayState = {
+    active: MemoryPreparationStatus | null;
+    lastPreparation: MemoryPreparationOutcome | null;
+};
+type MemoryPreparationCardInput = Omit<ChatMemoryCard, "progress" | "onClose">;
+type MemoryPreparationCardBuilder = (state: MemoryPreparationDisplayState) => MemoryPreparationCardInput | null;
+
+interface MemoryPreparationDisplay {
+    mode: MemoryStatusDisplayMode;
+    buildCard: MemoryPreparationCardBuilder;
+    observedPreparation?: ActivePreparationIdentity;
+    settledPreparation?: boolean;
+    requestClosed?: () => void;
 }
 
 export interface MemoryChatReadinessOptions {
@@ -347,6 +368,7 @@ export class MemoryManager {
     private lastPreparation: MemoryPreparationOutcome | null = null;
     private lastPreparationConfigurationIdentity: string | null = null;
     private activePreparationDisplay: MemoryProgressDisplay | null = null;
+    private readonly preparationDisplays = new Map<ChatNotificationTarget, MemoryPreparationDisplay>();
 
     constructor(host: MemoryHost, vss: VSS) {
         this.host = host;
@@ -363,6 +385,7 @@ export class MemoryManager {
         // notifies this same listener and must be allowed to finish.
         this.embeddingConfigurationIdentity = identity;
         this.embeddingActivationError = null;
+        this.clearPreparationDisplays();
         this.cancelActivePreparation();
         const lifecycle = this.lifecycleVersion;
         const activate = async () => {
@@ -449,11 +472,187 @@ export class MemoryManager {
         return snapshot;
     }
 
-    showPreparationProgress(): boolean {
+    showPreparationProgress(target?: ChatNotificationTarget): boolean {
         const preparation = this.getActivePreparationStatus();
         if (!preparation) return false;
-        this.activePreparationDisplay?.showAgain(preparation);
+        if (!target) {
+            this.activePreparationDisplay?.showAgain(preparation);
+            return true;
+        }
+        if (target.disposed) return false;
+        const display = this.preparationDisplayForActiveRun(target);
+        if (display) {
+            display.observedPreparation = this.activePreparationRun ?? undefined;
+            this.renderPreparationDisplay(target);
+            return true;
+        }
+        return this.showPreparationDisplay(target, "progress", state => (
+            state.active ? this.buildDefaultProgressCardInput(state.active) : null
+        ));
+    }
+
+    showPreparationDisplay(
+        target: ChatNotificationTarget,
+        mode: MemoryStatusDisplayMode,
+        buildCard: MemoryPreparationCardBuilder,
+        requestClosed?: () => void,
+    ): boolean {
+        if (mode === "progress" && !this.getActivePreparationStatus()) return false;
+        if (target.disposed) return false;
+        this.registerPreparationDisplay(target, mode, buildCard, requestClosed);
         return true;
+    }
+
+    private registerPreparationDisplay(
+        target: ChatNotificationTarget,
+        mode: MemoryStatusDisplayMode,
+        buildCard: MemoryPreparationCardBuilder,
+        requestClosed?: () => void,
+        renderImmediately = true,
+    ): void {
+        const previous = this.preparationDisplays.get(target);
+        // Re-registering the same request only refreshes its card. A different
+        // request supersedes this display and must close the previous request.
+        if (previous?.requestClosed !== requestClosed) {
+            previous?.requestClosed?.();
+        }
+        this.preparationDisplays.set(target, {
+            mode,
+            buildCard,
+            ...(this.activePreparationRun ? { observedPreparation: this.activePreparationRun } : {}),
+            ...(requestClosed ? { requestClosed } : {}),
+        });
+        if (renderImmediately) this.renderPreparationDisplay(target);
+    }
+
+    private preparationDisplayForActiveRun(
+        target: ChatNotificationTarget,
+    ): MemoryPreparationDisplay | null {
+        const display = this.preparationDisplays.get(target);
+        const run = this.activePreparationRun;
+        if (!display || !run || !this.isActivePreparationCurrent(run)) return null;
+        return display;
+    }
+
+    private buildDefaultProgressCardInput(status: MemoryPreparationStatus): MemoryPreparationCardInput {
+        return {
+            title: status.action === "rebuild-lexical"
+                ? memoryT("plugin.memory.progress.rebuildingSearch")
+                : memoryT("plugin.memory.progress.preparing"),
+            summary: "",
+            details: [],
+            notes: [],
+        };
+    }
+
+    private renderPreparationDisplay(
+        target: ChatNotificationTarget,
+        activeOverride?: MemoryPreparationStatus | null,
+    ): void {
+        const display = this.preparationDisplays.get(target);
+        if (!display) return;
+        if (target.disposed) {
+            this.preparationDisplays.delete(target);
+            return;
+        }
+        const run = this.activePreparationRun;
+        if (display.observedPreparation
+            && (!run || !this.isSamePreparation(display.observedPreparation, run))) {
+            return;
+        }
+        const active = activeOverride === undefined
+            ? this.getActivePreparationStatus()
+            : activeOverride;
+        const base = display.buildCard({
+            active,
+            lastPreparation: this.getSafeLastPreparation(),
+        });
+        if (!base) {
+            target.showMemory(null);
+            return;
+        }
+        target.showMemory({
+            ...base,
+            ...(active
+                ? { progress: this.createChatMemoryProgress(active, this.activePreparationRun) }
+                : {}),
+            onClose: () => this.closePreparationDisplay(target),
+        });
+    }
+
+    private createChatMemoryProgress(
+        status: MemoryPreparationStatus,
+        run: ActivePreparationRun | null,
+    ): NonNullable<ChatMemoryCard["progress"]> {
+        const hasLexicalCount = typeof status.lexicalRowsDone === "number"
+            && typeof status.lexicalRowsTotal === "number";
+        const hasFileCount = typeof status.filesDone === "number"
+            && typeof status.filesTotal === "number";
+        const hasCount = status.phase !== "retrying"
+            && status.phase !== "finalizing"
+            && status.phase !== "cancelling";
+        return {
+            message: formatChatMemoryProgressMessage(status),
+            ...(hasCount && hasLexicalCount
+                ? { done: status.lexicalRowsDone, total: status.lexicalRowsTotal }
+                : hasCount && hasFileCount
+                    ? { done: status.filesDone, total: status.filesTotal }
+                    : {}),
+            ...(status.action === "rebuild-lexical"
+                ? {
+                    onCancel: () => {
+                        if (status.phase === "finalizing" || status.phase === "cancelling") return;
+                        this.cancelPreparationRun(run);
+                    },
+                    cancelDisabled: status.phase === "finalizing" || status.phase === "cancelling",
+                }
+                : {}),
+        };
+    }
+
+    private cancelPreparationRun(run: ActivePreparationRun | null): void {
+        if (!run || run.action !== "rebuild-lexical") return;
+        if (!this.isActivePreparationCurrent(run)) return;
+        run.userCancelled = true;
+        run.controller?.abort();
+    }
+
+    private closePreparationDisplay(target: ChatNotificationTarget): void {
+        const display = this.preparationDisplays.get(target);
+        if (!display) return;
+        this.preparationDisplays.delete(target);
+        display.requestClosed?.();
+    }
+
+    private updatePreparationDisplays(activeOverride?: MemoryPreparationStatus | null): void {
+        const run = this.activePreparationRun;
+        if (!run) return;
+        for (const [target, display] of [...this.preparationDisplays]) {
+            if (display.observedPreparation
+                && this.isSamePreparation(display.observedPreparation, run)) {
+                this.renderPreparationDisplay(target, activeOverride);
+            }
+        }
+    }
+
+    private clearPreparationDisplays(): void {
+        for (const [target, display] of [...this.preparationDisplays]) {
+            this.preparationDisplays.delete(target);
+            if (!target.disposed) target.showMemory(null);
+            display.requestClosed?.();
+        }
+    }
+
+    private notifyBoundOrNative(
+        message: string,
+        target: ChatNotificationTarget | undefined,
+        duration: number,
+    ): void {
+        if (target) {
+            target.notify(message, duration);
+            return;
+        }
+        new Notice(message, duration);
     }
 
     getSafeLastPreparation(): MemoryPreparationOutcome | null {
@@ -502,6 +701,7 @@ export class MemoryManager {
         this.activeOperationControllers.clear();
         this.activePreparationRun = null;
         this.activePreparationStatus = null;
+        this.clearPreparationDisplays();
     }
 
     stopAutoMaintenance(): void {
@@ -570,6 +770,7 @@ export class MemoryManager {
         signal?: AbortSignal,
         preparationOwnerSignal?: AbortSignal,
         options?: MemoryChatReadinessOptions,
+        target?: ChatNotificationTarget,
     ): Promise<MemoryDecisionResult> {
         if (signal?.aborted) {
             return { decision: "cancel" };
@@ -624,7 +825,7 @@ export class MemoryManager {
             };
         }
         if (plan.reason === "unavailable") {
-            new Notice(memoryT("plugin.memory.notice.unavailableAnswerNow"), 5000);
+            this.notifyBoundOrNative(memoryT("plugin.memory.notice.unavailableAnswerNow"), target, 5000);
             return {
                 decision: "answer-now",
                 message: memoryT("plugin.memory.message.prepareFailedAnswerNow"),
@@ -718,7 +919,7 @@ export class MemoryManager {
                 return { decision: 'answer-now' };
             }
             try {
-                void this.startChatPreparation(plan, effectivePreparationOwnerSignal, options, true).then((result) => {
+                void this.startChatPreparation(plan, effectivePreparationOwnerSignal, options, true, target).then((result) => {
                     if (result === null) return;
                     if (!this.isLifecycleCurrent(prepareLifecycle)) return;
                     if (!result.ok) {
@@ -797,7 +998,7 @@ export class MemoryManager {
 
         if (backgroundPreparation) {
             try {
-                void this.startChatPreparation(plan, preparationOwnerSignal, options, backgroundPreparation).catch((error) => {
+                void this.startChatPreparation(plan, preparationOwnerSignal, options, backgroundPreparation, target).catch((error) => {
                     this.host.log("Background memory prepare failed", error);
                 });
             } catch (error) {
@@ -813,7 +1014,7 @@ export class MemoryManager {
             };
         }
 
-        const result = await this.startChatPreparation(plan, signal, options, false);
+        const result = await this.startChatPreparation(plan, signal, options, false, target);
         if (result === null || signal?.aborted) {
             return { decision: "cancel" };
         }
@@ -836,8 +1037,8 @@ export class MemoryManager {
         };
     }
 
-    async prepareMemory(plan: MemoryMaintenancePlan): Promise<MemoryPrepareResult> {
-        return this.acquirePreparation(plan, "shared").promise;
+    async prepareMemory(plan: MemoryMaintenancePlan, target?: ChatNotificationTarget): Promise<MemoryPrepareResult> {
+        return this.acquirePreparation(plan, "shared", { target }).promise;
     }
 
     private startChatPreparation(
@@ -845,6 +1046,7 @@ export class MemoryManager {
         ownerSignal?: AbortSignal,
         options?: MemoryChatReadinessOptions,
         detached = false,
+        target?: ChatNotificationTarget,
     ): Promise<MemoryPrepareResult | null> {
         if (ownerSignal?.aborted) {
             return Promise.resolve(null);
@@ -852,6 +1054,7 @@ export class MemoryManager {
         const acquisition = this.acquirePreparation(plan, "chat", {
             ownerSignal,
             beforePreparation: options?.beforePreparation,
+            target,
         });
         if (!acquisition.run) {
             return acquisition.promise.then((result) => (
@@ -874,6 +1077,7 @@ export class MemoryManager {
         chatOptions?: {
             ownerSignal?: AbortSignal;
             beforePreparation?: () => void;
+            target?: ChatNotificationTarget;
         },
     ): MemoryPreparationAcquisition {
         if (!this.isMemoryEnabled() || this.shuttingDown) {
@@ -930,9 +1134,32 @@ export class MemoryManager {
             origin,
             hasSharedConsumer: origin === "shared",
             chatConsumers: new Set<number>(),
+            ...(chatOptions?.target ? { notificationTarget: chatOptions.target } : {}),
             ...(embeddingConfigurationIdentity !== undefined ? { embeddingConfigurationIdentity } : {}),
         };
         this.activePreparationRun = run;
+        for (const [target, display] of [...this.preparationDisplays]) {
+            if (target === chatOptions?.target) continue;
+            if (display.mode !== "status" || display.observedPreparation || display.settledPreparation) continue;
+            display.observedPreparation = run;
+            this.renderPreparationDisplay(target);
+        }
+        const target = chatOptions?.target;
+        if (target && !target.disposed) {
+            const display = this.preparationDisplays.get(target);
+            if (display) {
+                display.observedPreparation = run;
+                this.renderPreparationDisplay(target);
+            } else {
+                this.registerPreparationDisplay(
+                    target,
+                    "progress",
+                    state => (state.active ? this.buildDefaultProgressCardInput(state.active) : null),
+                    undefined,
+                    false,
+                );
+            }
+        }
         const clear = () => {
             this.clearActivePreparation(activeIdentity);
         };
@@ -997,7 +1224,11 @@ export class MemoryManager {
             && this.isSamePreparation(activeRun, activePreparation)
             ? activeRun.embeddingConfigurationIdentity
             : undefined;
-        const setActiveStatus = (message: string, event?: VSSProgressEvent) => {
+        const setActiveStatus = (
+            message: string,
+            event?: VSSProgressEvent,
+            notify = true,
+        ) => {
             if (!this.isActivePreparationCurrent(activePreparation)) return;
             this.activePreparationStatus = {
                 id: activePreparation.id,
@@ -1014,7 +1245,9 @@ export class MemoryManager {
                 failed: event?.failed,
                 startedAt,
             };
+            if (!notify) return;
             this.host.notifyStatusChanged();
+            this.updatePreparationDisplays();
         };
         if (!this.isLifecycleCurrent(lifecycleToken)
             || !this.isMemoryEnabled()
@@ -1027,35 +1260,33 @@ export class MemoryManager {
                 message: memoryT("plugin.memory.message.prepareFailedAnswerNow"),
             };
         }
-        const progress = createMemoryProgressNotice(
+        const progress = createMemoryProgressDisplay(
             action === "rebuild-lexical"
                 ? memoryT("plugin.memory.progress.rebuildingSearch")
                 : memoryT("plugin.memory.progress.preparing"),
             action === "rebuild-lexical"
-                ? () => {
-                    if (activeRun && this.isSamePreparation(activeRun, activePreparation)) {
-                        activeRun.userCancelled = true;
-                    }
-                    activePreparation.controller?.abort();
-                }
+                ? () => this.cancelPreparationRun(activeRun)
                 : undefined,
+            activeRun?.notificationTarget === undefined,
         );
         this.activePreparationDisplay = progress;
         setActiveStatus(memoryT("plugin.memory.progress.preparing"));
-        const updateProgress = createMemoryProgressUpdater(progress, () => !this.isLifecycleCurrent(lifecycleToken));
+        const shouldUpdateProgress = createMemoryProgressEventGate(
+            () => !this.isLifecycleCurrent(lifecycleToken),
+        );
         let finalProgressEvent: VSSProgressEvent | undefined;
         const updateProgressAndStatus = (event: VSSProgressEvent) => {
             if (event.phase !== "ready" && event.phase !== "cancelling") {
                 finalProgressEvent = event;
             }
-            if (event.phase === "finalizing" && progress.cancelButton) {
+            if ((event.phase === "finalizing" || event.phase === "cancelling") && progress.cancelButton) {
                 progress.cancelButton.disabled = true;
             }
-            updateProgress(event);
             const text = formatMemoryProgressEvent(event);
-            if (text) {
-                setActiveStatus(text, event);
-            }
+            if (!text) return;
+            const shouldUpdate = shouldUpdateProgress(event);
+            if (shouldUpdate) progress.update(text);
+            setActiveStatus(text, event, shouldUpdate);
         };
         const abortController = activePreparation.controller ?? new AbortController();
         const isRebuild = plan.action !== "refresh";
@@ -1253,25 +1484,25 @@ export class MemoryManager {
         }
     }
 
-    async prepareFromCommand(): Promise<void> {
+    async prepareFromCommand(target?: ChatNotificationTarget): Promise<void> {
         await this.runManualCommand(async () => {
             const activePreparation = this.activePreparationRun;
-            if (await this.reuseActivePreparationForCommand("rebuild")) return;
+            if (await this.reuseActivePreparationForCommand("rebuild", target)) return;
             if (activePreparation && this.isActivePreparationCurrent(activePreparation)) {
-                new Notice(memoryT("plugin.memory.notice.actionAlreadyRunning"), 4000);
+                this.notifyBoundOrNative(memoryT("plugin.memory.notice.actionAlreadyRunning"), target, 4000);
                 return;
             }
             const plan = await this.getMaintenancePlan();
-            await this.runApprovedCommandPlan(plan);
-        });
+            await this.runApprovedCommandPlan(plan, target);
+        }, target);
     }
 
-    async updateFromCommand(): Promise<void> {
+    async updateFromCommand(target?: ChatNotificationTarget): Promise<void> {
         await this.runManualCommand(async () => {
             const activePreparation = this.activePreparationRun;
-            if (await this.reuseActivePreparationForCommand("refresh")) return;
+            if (await this.reuseActivePreparationForCommand("refresh", target)) return;
             if (activePreparation && this.isActivePreparationCurrent(activePreparation)) {
-                new Notice(memoryT("plugin.memory.notice.actionAlreadyRunning"), 4000);
+                this.notifyBoundOrNative(memoryT("plugin.memory.notice.actionAlreadyRunning"), target, 4000);
                 return;
             }
             const plan = await this.getMaintenancePlan();
@@ -1284,13 +1515,13 @@ export class MemoryManager {
                     requiresApproval: true,
                 }
                 : plan;
-            await this.runApprovedCommandPlan(actionPlan);
-        });
+            await this.runApprovedCommandPlan(actionPlan, target);
+        }, target);
     }
 
-    private async runManualCommand(command: () => Promise<void>): Promise<void> {
+    private async runManualCommand(command: () => Promise<void>, target?: ChatNotificationTarget): Promise<void> {
         if (this.manualCommandInFlight) {
-            new Notice(memoryT("plugin.memory.notice.actionAlreadyRunning"), 4000);
+            this.notifyBoundOrNative(memoryT("plugin.memory.notice.actionAlreadyRunning"), target, 4000);
             return;
         }
         this.manualCommandInFlight = true;
@@ -1301,20 +1532,20 @@ export class MemoryManager {
         }
     }
 
-    private async runApprovedCommandPlan(plan: MemoryMaintenancePlan): Promise<void> {
+    private async runApprovedCommandPlan(plan: MemoryMaintenancePlan, target?: ChatNotificationTarget): Promise<void> {
         const requestedAction = this.getPreparationAction(plan);
-        if (await this.reuseActivePreparationForCommand(requestedAction)) return;
+        if (await this.reuseActivePreparationForCommand(requestedAction, target)) return;
         const activePreparation = this.activePreparationRun;
         if (activePreparation && this.isActivePreparationCurrent(activePreparation)) {
-            new Notice(memoryT("plugin.memory.notice.actionAlreadyRunning"), 4000);
+            this.notifyBoundOrNative(memoryT("plugin.memory.notice.actionAlreadyRunning"), target, 4000);
             return;
         }
         if (plan.reason === "ready") {
-            new Notice(memoryT("plugin.memory.notice.readyNotesUnchanged"), 3000);
+            this.notifyBoundOrNative(memoryT("plugin.memory.notice.readyNotesUnchanged"), target, 3000);
             return;
         }
         if (plan.reason === "unavailable") {
-            new Notice(memoryT("plugin.memory.notice.unavailableAskNormally"), 5000);
+            this.notifyBoundOrNative(memoryT("plugin.memory.notice.unavailableAskNormally"), target, 5000);
             return;
         }
         const actionPlan: MemoryMaintenancePlan = plan.action === "none"
@@ -1326,20 +1557,24 @@ export class MemoryManager {
         if (decision !== "use-memory") return;
         if (!this.isMemoryEnabled() || !this.isLifecycleCurrent(lifecycleToken)
             || requestIdentity !== this.vss.getEmbeddingConfigurationIdentity()) return;
-        await this.prepareMemory(actionPlan);
+        await this.prepareMemory(actionPlan, target);
     }
 
-    private async reuseActivePreparationForCommand(requestedAction: MemoryPreparationAction): Promise<boolean> {
+    private async reuseActivePreparationForCommand(
+        requestedAction: MemoryPreparationAction,
+        target?: ChatNotificationTarget,
+    ): Promise<boolean> {
         const activePreparation = this.activePreparationRun;
         if (!activePreparation || !this.isActivePreparationCurrent(activePreparation)) return false;
         if (!this.canReuseActivePreparation(activePreparation, requestedAction)) return false;
+        if (target) this.showPreparationProgress(target);
         await this.prepareMemory({
             reason: "changed-notes",
             action: requestedAction,
             notesToCheck: 0,
             requiresApproval: true,
             canAnswerNow: true,
-        });
+        }, target);
         return true;
     }
 
@@ -1643,8 +1878,36 @@ export class MemoryManager {
             startedAt: progress?.startedAt ?? Date.now(),
             finishedAt: Date.now(),
         };
-        new Notice(message, outcome === "completed" ? 3000 : 5000);
+        const originHasStatusCard = this.settlePreparationDisplays(run ?? null);
+        if (!originHasStatusCard) {
+            this.notifyBoundOrNative(
+                message,
+                run?.notificationTarget,
+                outcome === "completed" ? 3000 : 5000,
+            );
+        }
         this.host.notifyStatusChanged();
+    }
+
+    private settlePreparationDisplays(run: ActivePreparationRun | null): boolean {
+        let originHasStatusCard = false;
+        for (const [target, display] of [...this.preparationDisplays]) {
+            const observesRun = display.observedPreparation !== undefined
+                && run !== null
+                && this.isSamePreparation(display.observedPreparation, run);
+            if (!observesRun) continue;
+            if (display.mode === "progress") {
+                this.preparationDisplays.delete(target);
+                if (!target.disposed) target.showMemory(null);
+                display.requestClosed?.();
+                continue;
+            }
+            display.observedPreparation = undefined;
+            display.settledPreparation = true;
+            this.renderPreparationDisplay(target, null);
+            if (!target.disposed && run?.notificationTarget === target) originHasStatusCard = true;
+        }
+        return originHasStatusCard;
     }
 
     private getPreparationOutcomeMessage(
@@ -1949,6 +2212,12 @@ function createMemoryProgressNotice(
         lastText = undefined;
         notice.containerEl.addEventListener("click", markDismissed);
     };
+    const setCancelButtonState = (status: MemoryPreparationStatus) => {
+        const cancelButton = noticeCancelButtons.get(notice);
+        if (cancelButton) {
+            cancelButton.disabled = status.phase === "finalizing" || status.phase === "cancelling";
+        }
+    };
     return {
         get notice() { return notice; },
         get cancelButton() { return noticeCancelButtons.get(notice); },
@@ -1965,20 +2234,41 @@ function createMemoryProgressNotice(
             if (!dismissed && isNoticeConnected(notice)) {
                 lastText = status.message;
                 setMemoryProgressStep(notice, status.message);
+                setCancelButtonState(status);
                 return;
             }
             dismissed = false;
             replaceNotice();
-            const cancelButton = noticeCancelButtons.get(notice);
-            if (cancelButton) {
-                cancelButton.disabled = status.phase === "finalizing" || status.phase === "cancelling";
-            }
+            setCancelButtonState(status);
             lastText = status.message;
             setMemoryProgressStep(notice, status.message);
         },
         dispose() {
             notice.containerEl.removeEventListener("click", markDismissed);
             notice.hide();
+        },
+    };
+}
+
+function createMemoryProgressDisplay(
+    title: string,
+    onCancel?: () => void,
+    showInitially = true,
+): MemoryProgressDisplay {
+    let native = showInitially ? createMemoryProgressNotice(title, onCancel) : null;
+    return {
+        get notice() { return native?.notice; },
+        get cancelButton() { return native?.cancelButton; },
+        update(text: string) {
+            native?.update(text);
+        },
+        showAgain(status: MemoryPreparationStatus) {
+            native ??= createMemoryProgressNotice(title, onCancel);
+            native.showAgain(status);
+        },
+        dispose() {
+            native?.dispose();
+            native = null;
         },
     };
 }
@@ -2034,21 +2324,35 @@ function setMemoryProgressStep(notice: Notice, text: string): void {
     });
 }
 
-function createMemoryProgressUpdater(
-    progress: MemoryProgressDisplay,
+function createMemoryProgressEventGate(
     shouldStop: () => boolean = () => false,
-): (event: VSSProgressEvent) => void {
+): (event: VSSProgressEvent) => boolean {
     let lastUpdatedAt = 0;
     return (event) => {
-        if (shouldStop()) return;
-        const text = formatMemoryProgressEvent(event);
-        if (!text) return;
+        if (shouldStop()) return false;
         const now = Date.now();
-        const force = event.phase === "retrying" || event.phase === "finalizing" || event.phase === "ready";
-        if (!force && now - lastUpdatedAt < 350) return;
+        const force = event.phase === "retrying"
+            || event.phase === "finalizing"
+            || event.phase === "cancelling"
+            || event.phase === "ready";
+        if (!force && now - lastUpdatedAt < 350) return false;
         lastUpdatedAt = now;
-        progress.update(text);
+        return true;
     };
+}
+
+function formatChatMemoryProgressMessage(status: MemoryPreparationStatus): string {
+    if (status.phase === "retrying") return status.message;
+    if (status.phase === "ready") return memoryT("plugin.memory.progress.ready");
+    if (status.phase === "cancelling") return memoryT("plugin.memory.progress.cancelling");
+    if (status.phase === "finalizing") return memoryT("plugin.memory.progress.finalizingSearch");
+    if (status.phase === "lexical-rebuilding") {
+        return memoryT("plugin.memory.progress.rebuildingSearch");
+    }
+    if (status.phase === "writing") return memoryT("plugin.memory.progress.savingMemory");
+    if (status.phase === "embedding") return memoryT("plugin.memory.progress.preparingNotes");
+    if (status.phase === "scanning") return memoryT("plugin.memory.progress.checking");
+    return status.message;
 }
 
 function formatMemoryProgressEvent(event: VSSProgressEvent): string {

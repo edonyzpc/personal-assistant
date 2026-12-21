@@ -121,6 +121,7 @@ function createHarness() {
     const coordinator = { id: "coordinator" };
     const sessions: object[] = [];
     const aiHosts: object[] = [];
+    const aiHostTargets: Array<{ notify: unknown; showMemory: unknown } | undefined> = [];
     const memoryStatus = { id: "memory-status" };
     const dependencies = {
         app,
@@ -142,9 +143,10 @@ function createHarness() {
             sessions.push(session);
             return session;
         },
-        createAiServiceHost: () => {
+        createAiServiceHost: (target?: { notify: unknown; showMemory: unknown }) => {
             const host = { id: `host-${aiHosts.length + 1}` };
             aiHosts.push(host);
+            aiHostTargets.push(target);
             return host;
         },
         hostActions: {
@@ -189,6 +191,7 @@ function createHarness() {
         dependencies,
         sessions,
         aiHosts,
+        aiHostTargets,
         coordinator,
         setSettings: (next: PluginManagerSettings) => { settings = next; },
         setOwnerCurrent: (value: boolean) => { ownerCurrent = value; },
@@ -346,6 +349,20 @@ describe("ChatPluginIntegration", () => {
             [harness.aiHosts[0], harness.sessions[0]],
             [harness.aiHosts[1], harness.sessions[1]],
         ]);
+    });
+
+    it("passes only the requested Chat notification target to each AI host", () => {
+        const harness = createHarness();
+        const target = {
+            notify: jest.fn(() => true),
+            showMemory: jest.fn(),
+        };
+
+        harness.owner.createChatService(target);
+        harness.owner.createChatService();
+
+        expect(harness.aiHostTargets).toEqual([target, undefined]);
+        expect(mockChatServiceConstructor.mock.calls).toHaveLength(2);
     });
 
     it("runs layout recovery once and preserves history, asset, generation order", async () => {

@@ -81,11 +81,13 @@ Qwen v3/v4 当前使用 `900,000 TPM` 作为安全预算。实现上用保守字
 - `retrying`：embedding batch 遇到可重试错误，包含 `retryDelayMs`。
 - `ready`：准备完成。
 
-`MemoryManager.prepareMemory()` 的 active run 拥有一个进度展示对象。Notice 可关闭；后台事件只更新快照与仍可见的展示，不自动重弹。Chat 标签以 active snapshot 为先；显式“查看进度”或 Status 从当前阶段重开 Notice，lexical finalizing 阶段仍不可取消。具体 Prepare/Update 复用相容任务；被动查看不获得共享所有权。
+按 [DEC-087](../product/decisions/dec-087-chat-notifications.md)，`MemoryManager` 在任务首次准入时确定自动展示位置。Chat 发起的任务在该视图内显示，设置和命令等入口沿用原生 Notice。复用相容任务不改变原展示目标。被动查看只观察本次任务，不获得共享所有权。关闭只隐藏当前展示，手动重看取最新进度，后台事件不会自动重开。
 
 普通 UI 用阶段和 `filesDone/filesTotal` 表示“已处理笔记”，不将动态片段数当成笔记总数，也不将已处理等同成功。未知文件总数只显示阶段；内部事件仍保留诊断计数。
 
-本切片保留原`pa-notice`卡片、三点动画、标题和单行正文；阶段显示`Preparing notes` / `Saving memory`，均取文件计数。与正式3.0.6核对的外观和计数差异见上述最终验证；不把阶段文字恢复称为卡片布局回滚。
+Chat 主动查看状态时，同一任务的进度并入诊断卡。只有本次词法重建可取消时才提供独立操作，收尾或取消中禁用。任务结束后，仍打开的诊断卡移除过期进度和操作，原位展示本次安全结果。观察端不另发终态通知，配置失效时清除对应展示。
+
+读取统计失败时，诊断卡仍展示同一配置下可用的最近操作结果。静态结果不妨碍观察新任务。开始观察后，旧统计请求的成功或失败都不能覆盖新进度或终态。
 
 DOM 更新沿用约 350ms 节流，`retrying`、`finalizing` 和 `ready` 立即显示。Manager 统一发送一次终态通知，并保留当前进程/配置绑定的安全最近结果（completed、partial、failed、cancelled、interrupted）；新 run 替换旧结果，旧配置或生命周期不得发布迟到结果。Status 同时展示当前可用性与最近操作结果，不用历史成功代替当前 Ready。没有持久任务台账或额外轮询。
 

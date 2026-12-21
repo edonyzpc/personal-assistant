@@ -1,7 +1,7 @@
 # PA UI 状态、原生正文与设备本地恢复
 
 Document status: Current
-Updated: 2026-10-20
+Updated: 2026-12-21
 Work item: B-181
 Authority: 已交付 UI 状态、正文、恢复和宿主生命周期的职责与兼容约束。
 Product authority: [DEC-071](../product/decisions/dec-071-pa-ui-state-rendering.md)、[Product Spec](../product/specs/pa-ui-state-rendering-product-spec.md)
@@ -94,6 +94,18 @@ Panel 原生正文按 candidate.id 复用；无 ID 摘要仅在同一 summarySav
 样式统一进入 `src/custom.pcss`，使用 PA 类和主题变量，按实际容器宽度约束、换行，保留焦点、
 语义展开和 reduced-motion。触摸/IME、软键盘及 iPad 旋转的物理设备证据仍有缺口，见
 [T-012](../backlog.md#触发型评估)；桌面窄容器通过不等于硬件验证。
+
+## Chat 通知
+
+按 [DEC-087](../product/decisions/dec-087-chat-notifications.md)，每个 Chat 视图在消息滚动区外持有一个通知区。
+桌面侧栏、主区、独立窗口和移动抽屉都按本面板的可见范围布局，顶部和两侧至少留 12px，
+长路径可换行，长卡正文在输入框上方滚动。空间不足以同时容纳多张卡片时，保留每张卡片的正文高度，通知区整体可纵向滚动。
+「更多」直接查看状态或复制对话时先收起菜单。
+
+手动操作通过 `memoryStatus` 传入展示目标，回合沿视图创建的 ChatService 与 AI Host 传递。
+未绑定视图的调用沿用原有渠道。解绑时释放引用，迟到的通知不转投其他窗口或宿主。
+普通短提示显示约 3 秒，移动窗口沿用原到期时间。图片与历史洞察首次告知实际展示后才记回执。
+诊断和准备任务遵循 [Memory 进度与结果契约](./vss-embedding-refresh.md#进度事件与用户反馈)。
 
 ## 验证与回退
 

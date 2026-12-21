@@ -8,7 +8,7 @@ import type {
 import type { ChatService } from "../ai-services/chat-service";
 import type { ChatContextWindowChange } from "../ai-services/chat-model-context-window";
 import type { PageletReadingTarget } from "../ai-services/pagelet-handoff";
-import type { MemoryStatusPort } from "../memory/MemoryStatusPort";
+import type { ChatNotificationTarget, MemoryStatusPort } from "../memory/MemoryStatusPort";
 import type { ChatHistoryManager } from "./chat-history-manager";
 import type { ImageAssetService } from "./image-assets";
 import type { ImageGenerationService } from "./image-generation-service";
@@ -106,7 +106,7 @@ export interface ChatHost {
     onWritingReferencesChanged?(listener: () => void): () => void;
     prepareWritingStyleForScene?: WritingStyleService['prepare'];
     readonly memoryStatus: MemoryStatusPort;
-    createChatService(): ChatService;
+    createChatService(target?: ChatNotificationTarget): ChatService;
     registerOperationsReviewSession?(session: OperationsReviewSession): void;
     openOperationsReview?(reviewId: string): void | Promise<void>;
     invalidateOperationsReviewSession?(reviewId: string): void;

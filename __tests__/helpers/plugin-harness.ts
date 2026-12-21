@@ -60,7 +60,7 @@ export function installChatPluginIntegration(plugin: any): void {
         hasActiveAIProviderCredentialTransition: () => false,
         showImageSyncNotice: () => undefined,
         createOperationsSession: () => plugin.getOperationsService().createSession({ surface: "chat" }),
-        createAiServiceHost: () => plugin.createAiServiceHost("chat"),
+        createAiServiceHost: (target) => plugin.createAiServiceHost("chat", target),
         hostActions: {
             isOperationsAgentEnabled: () => plugin.isOperationsAgentEnabled,
             log: (message, ...args) => plugin.log(message, ...args),
@@ -87,14 +87,16 @@ export function installChatPluginIntegration(plugin: any): void {
                 getMaintenancePlan: () => plugin.hasStructuralAIConfiguration("memory")
                     ? plugin.memoryManager?.getMaintenancePlan() ?? Promise.resolve(plugin.unavailableMemoryPlan())
                     : Promise.resolve(plugin.unavailableMemoryPlan()),
-                prepareFromCommand: () => plugin.ensureAIConfigured("memory")
+                prepareFromCommand: (target) => plugin.ensureAIConfigured("memory", target)
                     ? plugin.runManualMemoryAction(
-                        () => plugin.memoryManager?.prepareFromCommand() ?? Promise.resolve(),
+                        () => plugin.memoryManager?.prepareFromCommand(target) ?? Promise.resolve(),
+                        target,
                     )
                     : Promise.resolve(),
-                updateFromCommand: () => plugin.ensureAIConfigured("memory")
+                updateFromCommand: (target) => plugin.ensureAIConfigured("memory", target)
                     ? plugin.runManualMemoryAction(
-                        () => plugin.memoryManager?.updateFromCommand() ?? Promise.resolve(),
+                        () => plugin.memoryManager?.updateFromCommand(target) ?? Promise.resolve(),
+                        target,
                     )
                     : Promise.resolve(),
                 getStatusSnapshot: () => plugin.memoryManager?.getStatusSnapshot() ?? {
@@ -103,8 +105,8 @@ export function installChatPluginIntegration(plugin: any): void {
                     dirtyCount: 0,
                     verificationPending: 0,
                 },
-                showPreparationProgress: () => plugin.memoryManager?.showPreparationProgress() ?? false,
-                showTechnicalStatus: () => void plugin.showTechnicalMemoryStatus(),
+                showPreparationProgress: (target) => plugin.memoryManager?.showPreparationProgress(target) ?? false,
+                showTechnicalStatus: (target, mode) => void plugin.showTechnicalMemoryStatus(target, mode),
                 onStatusChanged: (listener) => plugin.onMemoryStatusChanged(listener),
             }),
             onSettingsChanged: (listener) => plugin.onSettingsChanged(listener),

@@ -82,6 +82,11 @@ import {
     type MemoryRecordActionResult,
 } from './memory/plugin-governance-actions';
 import { MemoryPluginIntegration } from './memory/plugin-integration';
+import type {
+    ChatMemoryCard,
+    ChatNotificationTarget,
+    MemoryStatusDisplayMode,
+} from './memory/MemoryStatusPort';
 import { QuickCapturePluginIntegration } from './capture/plugin-integration';
 import { STAT_PREVIEW_TYPE, Stat } from './stats-view'
 import type StatsManager from './stats/stats-manager'
@@ -1147,7 +1152,7 @@ export class PluginManager extends Plugin {
         registerOperationsReviewSession: (session) => this.operationsReviewRouter.register(session),
         openOperationsReview: (reviewId) => this.operationsReviewRouter.open(reviewId, this.app.workspace),
         invalidateOperationsReviewSession: (reviewId) => this.operationsReviewRouter.invalidate(reviewId),
-        createAiServiceHost: () => this.createAiServiceHost("chat"),
+        createAiServiceHost: (target?: ChatNotificationTarget) => this.createAiServiceHost("chat", target),
             hostActions: {
                 openAgentDebug: (conversationId) => this.openAgentDebug(conversationId),
                 recordAgentDebugTextCommitted: (runId) => this.agentDebugIntegration?.service.recordTextCommitted(runId),
@@ -1181,24 +1186,32 @@ export class PluginManager extends Plugin {
                 getMaintenancePlan: () => this.hasStructuralAIConfiguration("memory")
                     ? this.memoryManager?.getMaintenancePlan() ?? Promise.resolve(this.unavailableMemoryPlan())
                     : Promise.resolve(this.unavailableMemoryPlan()),
-                prepareFromCommand: () => this.ensureAIConfigured("memory")
-                    ? this.runManualMemoryAction(
-                        () => this.memoryManager?.prepareFromCommand() ?? Promise.resolve(),
+                prepareFromCommand: (target?: ChatNotificationTarget) => target?.disposed
+                    ? Promise.resolve()
+                    : this.ensureAIConfigured("memory", target)
+                        ? this.runManualMemoryAction(
+                        () => this.memoryManager?.prepareFromCommand(target) ?? Promise.resolve(),
+                        target,
                     )
-                    : Promise.resolve(),
-                updateFromCommand: () => this.ensureAIConfigured("memory")
-                    ? this.runManualMemoryAction(
-                        () => this.memoryManager?.updateFromCommand() ?? Promise.resolve(),
+                        : Promise.resolve(),
+                updateFromCommand: (target?: ChatNotificationTarget) => target?.disposed
+                    ? Promise.resolve()
+                    : this.ensureAIConfigured("memory", target)
+                        ? this.runManualMemoryAction(
+                        () => this.memoryManager?.updateFromCommand(target) ?? Promise.resolve(),
+                        target,
                     )
-                    : Promise.resolve(),
+                        : Promise.resolve(),
                 getStatusSnapshot: () => this.memoryManager?.getStatusSnapshot() ?? {
                     enabled: this.settings.memoryEnabled,
                     status: "disabled",
                     dirtyCount: 0,
                     verificationPending: 0,
                 },
-                showPreparationProgress: () => this.memoryManager?.showPreparationProgress() ?? false,
-                showTechnicalStatus: () => void this.showTechnicalMemoryStatus(),
+                showPreparationProgress: (target?: ChatNotificationTarget) =>
+                    target?.disposed ? false : this.memoryManager?.showPreparationProgress(target) ?? false,
+                showTechnicalStatus: (target?: ChatNotificationTarget, mode?: MemoryStatusDisplayMode) =>
+                    void this.showTechnicalMemoryStatus(target, mode),
                 onStatusChanged: (listener) => this.onMemoryStatusChanged(listener),
             }),
             onSettingsChanged: (listener) => this.onSettingsChanged(listener),
@@ -1464,6 +1477,8 @@ export class PluginManager extends Plugin {
     /** Host-staged typed insights; no durable write occurs before Chat persistence. */
     private readonly stagedAgentInsightProposals = new Map<string, StagedAgentInsightProposal>();
     private chatInsightNoticeChecked = false;
+    private readonly technicalMemoryStatusRequests = new WeakMap<ChatNotificationTarget, number>();
+    private nextTechnicalMemoryStatusRequest = 1;
     private agentInsightSourceConversationIds: Set<string> | null = null;
     private agentInsightHistoryDeletionUnsubscribe: (() => void) | undefined;
     /** Shared provider/policy composition root; mutable intent state stays per surface. */
@@ -5206,7 +5221,7 @@ export class PluginManager extends Plugin {
         };
     }
 
-    private createAiServiceHost(surface: RetrievalDiagnosticSurface): AiServiceHost {
+    private createAiServiceHost(surface: RetrievalDiagnosticSurface, target?: ChatNotificationTarget): AiServiceHost {
         const getSettings = () => this.getEffectiveChatSettings();
         const getOperationsAgentEnabled = () => this.isOperationsAgentEnabled;
         const retrievalDiagnostics = this.retrievalDiagnostics.bindSurface(surface);
@@ -5241,7 +5256,7 @@ export class PluginManager extends Plugin {
             },
             memorySearch: {
                 ensureReadyForChat: (query, signal, preparationOwnerSignal, options) => (
-                    this.ensureMemoryReadyForChat(query, signal, preparationOwnerSignal, options)
+                    this.ensureMemoryReadyForChat(query, signal, preparationOwnerSignal, options, target)
                 ),
                 searchHybrid: (query, opts) =>
                     this.vss?.searchHybrid(query, opts) ?? Promise.resolve([]),
@@ -5328,14 +5343,14 @@ export class PluginManager extends Plugin {
                 log: (message, metadata) => this.log(message, metadata),
             }),
             conversationHistory: {
-                search: (input) => this.searchChatConversations(input),
+                search: (input) => this.searchChatConversations(input, target),
                 captureSources: id => this.captureConversationSources(id),
             },
             agentInsightActions: {
                 stage: input => this.stageAgentInsightProposal(input.proposal, input.binding,
-                    input.toolCallId, input.inputLineage),
+                    input.toolCallId, input.inputLineage, target),
             },
-            getAgentInsightPromptContext: (prompt, allowsDependency) => this.getAgentInsightPromptContext(prompt, allowsDependency),
+            getAgentInsightPromptContext: (prompt, allowsDependency) => this.getAgentInsightPromptContext(prompt, allowsDependency, target),
             getMemoryEvidenceEpoch: () => this.getMemoryGraphTopologyEpoch("chat"),
             getPageletEvidenceEpoch: () => this.getMemoryGraphTopologyEpoch("pagelet"),
             getPageletHistorySourcePolicyPaths: () => {
@@ -5372,6 +5387,7 @@ export class PluginManager extends Plugin {
         signal?: AbortSignal,
         preparationOwnerSignal?: AbortSignal,
         options?: { existingOnly?: boolean },
+        target?: ChatNotificationTarget,
     ): Promise<MemoryDecisionResult> {
         // This bridge is reached only by an admitted AI run. Heal the same
         // retained-token reload state here as a defence in depth for direct
@@ -5382,6 +5398,10 @@ export class PluginManager extends Plugin {
         }
         if (!this.getAIReadiness("memory").ready) {
             return Promise.resolve({ decision: "answer-now" });
+        }
+        if (target) {
+            return this.memoryManager?.ensureReadyForChat(query, signal, preparationOwnerSignal, options, target)
+                ?? Promise.resolve({ decision: "answer-now" });
         }
         return this.memoryManager?.ensureReadyForChat(query, signal, preparationOwnerSignal, ...(options ? [options] : []))
             ?? Promise.resolve({ decision: "answer-now" });
@@ -6639,7 +6659,11 @@ export class PluginManager extends Plugin {
         }
     }
 
-    private getAgentInsightPromptContext(prompt: string, allowsDependency: (dependency: InputDependency) => boolean): {
+    private getAgentInsightPromptContext(
+        prompt: string,
+        allowsDependency: (dependency: InputDependency) => boolean,
+        target?: ChatNotificationTarget,
+    ): {
         context: PaAgentInjectedContext["agentInsightContext"];
         selections: NonNullable<PaAgentInjectedContext["agentInsightSelections"]>;
         dependencies: NonNullable<PaAgentInjectedContext["agentInsightDependencies"]>;
@@ -6669,7 +6693,7 @@ export class PluginManager extends Plugin {
                     this.isAgentInsightEvidenceSourceAvailable(conversationId),
             });
             if (selection.selected.length) {
-                this.surfaceChatInsightNotice();
+                this.surfaceChatInsightNotice(target);
                 if (!this.agentInsightHistoryDeletionUnsubscribe) this.scheduleAgentInsightSourceConversationRefresh();
             }
             return {
@@ -7950,7 +7974,10 @@ export class PluginManager extends Plugin {
         }
     }
 
-    private async searchChatConversations(input: ConversationHistorySearchRequest): Promise<ConversationHistorySearchResult> {
+    private async searchChatConversations(
+        input: ConversationHistorySearchRequest,
+        target?: ChatNotificationTarget,
+    ): Promise<ConversationHistorySearchResult> {
         // Local conversation history is private-capable: a web-only request may
         // not retrieve or inject it, while notes/combined requests may.
         if (input.sourceScope === "web") {
@@ -8051,7 +8078,9 @@ export class PluginManager extends Plugin {
             const currentState = this.chatHistorySuppressionState();
             if (!currentState || (currentState !== initialState
                 && [...this.forgottenChatEvidenceKeys(currentState)].some(key => !forgotten.has(key)))) return unavailable;
-            if (matches.length) this.surfaceChatInsightNotice();
+            if (matches.length && (!target || !input.signal?.aborted)) {
+                this.surfaceChatInsightNotice(target);
+            }
             return {
                 kind: "conversation-search",
                 mode: input.mode ?? "topic",
@@ -8267,6 +8296,7 @@ export class PluginManager extends Plugin {
         binding: MemoryActionHostBinding,
         toolCallId: string,
         inputLineage: InputLineage | undefined,
+        target?: ChatNotificationTarget,
     ): Promise<AgentInsightToolResult> {
         const failed = (reason: string): AgentInsightToolResult => ({
             kind: "agent-insight-action", action: proposal.action, status: "failed", reason,
@@ -8467,7 +8497,9 @@ export class PluginManager extends Plugin {
             sensitivity,
             conflict: proposal.conflict ?? "unknown",
         });
-        this.surfaceChatInsightNotice();
+        if (!target || binding.isCurrent()) {
+            this.surfaceChatInsightNotice(target);
+        }
         return { kind: "agent-insight-action", action: proposal.action, status: "staged", proposalId };
     }
 
@@ -9395,11 +9427,19 @@ export class PluginManager extends Plugin {
         });
     }
 
-    private surfaceChatInsightNotice(): void {
-        if (this.chatInsightNoticeChecked) return;
-        this.chatInsightNoticeChecked = true;
+    private surfaceChatInsightNotice(target?: ChatNotificationTarget): void {
         if (readMemoryNoticeFlag(CHAT_INSIGHT_NOTICE_KEY)) return;
-        new Notice(this.t("plugin.memory.chatInsightNotice"), 12000);
+        if (this.chatInsightNoticeChecked) return;
+        const message = this.t("plugin.memory.chatInsightNotice");
+        if (target) {
+            if (target.disposed) return;
+            if (!target.notify(message, 12000)) return;
+            this.chatInsightNoticeChecked = true;
+            writeMemoryNoticeFlag(CHAT_INSIGHT_NOTICE_KEY);
+            return;
+        }
+        this.chatInsightNoticeChecked = true;
+        new Notice(message, 12000);
         writeMemoryNoticeFlag(CHAT_INSIGHT_NOTICE_KEY);
     }
 
@@ -9580,15 +9620,17 @@ export class PluginManager extends Plugin {
         await this.memoryStatusNotifier.notifyNow();
     }
 
-    async showTechnicalMemoryStatus() {
+    async showTechnicalMemoryStatus(
+        target?: ChatNotificationTarget,
+        mode: MemoryStatusDisplayMode = "status",
+    ) {
+        if (target?.disposed) return;
+        if (target) {
+            await this.showChatTechnicalMemoryStatus(target, mode);
+            return;
+        }
         if (!this.vss) {
-            this.showTechnicalMemoryNotice({
-                title: this.t("plugin.memory.diagnostics.title"),
-                summary: this.t("plugin.memory.diagnostics.notInitializedSummary"),
-                summaryTone: "warning",
-                details: [],
-                notes: [],
-            }, 5000);
+            this.showTechnicalMemoryNotice(this.buildTechnicalMemoryNotInitializedModel(), 5000);
             return;
         }
 
@@ -9614,10 +9656,160 @@ export class PluginManager extends Plugin {
         );
     }
 
-    async runManualMemoryAction(action: () => Promise<void>): Promise<void> {
+    private async showChatTechnicalMemoryStatus(
+        target: ChatNotificationTarget,
+        mode: MemoryStatusDisplayMode,
+    ): Promise<void> {
+        if (mode === "progress") {
+            if (this.memoryManager?.showPreparationProgress(target)) return;
+            await this.showChatTechnicalMemoryStatus(target, "status");
+            return;
+        }
+
+        const request = this.nextTechnicalMemoryStatusRequest++;
+        this.technicalMemoryStatusRequests.set(target, request);
+        const vss = this.vss;
+        const memoryManager = this.memoryManager;
+        const configurationIdentity = vss?.getEmbeddingConfigurationIdentity();
+        let closed = false;
+        let observedActive = false;
+        let currentStatus: TechnicalMemoryNoticeModel | null = null;
+        let readFailureModel: TechnicalMemoryNoticeModel | null = null;
+        const isCurrent = () => !closed
+            && !this.unloading
+            && this.technicalMemoryStatusRequests.get(target) === request
+            && !target.disposed
+            && this.vss === vss
+            && this.memoryManager === memoryManager
+            && this.vss?.getEmbeddingConfigurationIdentity() === configurationIdentity;
+        const requestClosed = () => {
+            closed = true;
+            if (this.technicalMemoryStatusRequests.get(target) === request) {
+                this.technicalMemoryStatusRequests.delete(target);
+            }
+        };
+        if (!vss) {
+            target.showMemory({
+                ...this.buildTechnicalMemoryNotInitializedModel(),
+                onClose: requestClosed,
+            });
+            return;
+        }
+        const currentVss = vss;
+
+        const buildCard = (state: {
+            active: MemoryPreparationStatus | null;
+            lastPreparation: MemoryPreparationOutcome | null;
+        }): Omit<ChatMemoryCard, "progress" | "onClose"> | null => {
+            if (!isCurrent()) return null;
+            if (state.active) {
+                // The Manager observes the active run and immediately pushes its
+                // state here. A stats read started before this run is stale.
+                observedActive = true;
+                // Chat already renders the live phase and counts as card progress.
+                return this.buildTechnicalMemoryInProgressModel(
+                    state.active,
+                    currentVss.getMaintenanceState(),
+                    true,
+                );
+            }
+            if (!observedActive && readFailureModel) {
+                return state.lastPreparation
+                    ? this.withTechnicalMemoryLastPreparation(readFailureModel, state.lastPreparation)
+                    : readFailureModel;
+            }
+            if (state.lastPreparation) {
+                return !observedActive && currentStatus
+                    ? this.withTechnicalMemoryLastPreparation(currentStatus, state.lastPreparation)
+                    : this.buildTechnicalMemoryOutcomeModel(state.lastPreparation);
+            }
+            return !observedActive && currentStatus
+                ? currentStatus
+                : this.buildTechnicalMemoryReadPendingModel();
+        };
+        const register = () => {
+            if (!isCurrent()) return;
+            if (memoryManager) {
+                memoryManager.showPreparationDisplay(target, "status", buildCard, requestClosed);
+                return;
+            }
+            const model = buildCard({
+                active: null,
+                lastPreparation: null,
+            });
+            if (model) {
+                target.showMemory({ ...model, onClose: requestClosed });
+            }
+        };
+
+        register();
+        if (memoryManager?.getActivePreparationStatus()) return;
+
+        let stats: TechnicalMemoryStats;
+        try {
+            stats = await vss.getStats({ mode: "manual" });
+        } catch (error) {
+            this.log("Failed to read Memory diagnostics", error);
+            if (isCurrent() && !observedActive) {
+                readFailureModel = this.buildTechnicalMemoryReadFailedModel();
+                register();
+            }
+            return;
+        }
+        if (!isCurrent() || observedActive) return;
+        currentStatus = this.buildTechnicalMemoryStatusModel(
+            stats,
+            vss.getMaintenanceState(),
+        );
+        register();
+    }
+
+    private buildTechnicalMemoryNotInitializedModel(): TechnicalMemoryNoticeModel {
+        return {
+            title: this.t("plugin.memory.diagnostics.title"),
+            summary: this.t("plugin.memory.diagnostics.notInitializedSummary"),
+            summaryTone: "warning",
+            details: [],
+            notes: [],
+        };
+    }
+
+    private buildTechnicalMemoryReadPendingModel(): TechnicalMemoryNoticeModel {
+        return {
+            title: this.t("plugin.memory.diagnostics.title"),
+            summary: this.t("plugin.memory.diagnostics.readPendingSummary"),
+            details: [],
+            notes: [],
+        };
+    }
+
+    private buildTechnicalMemoryReadFailedModel(): TechnicalMemoryNoticeModel {
+        return {
+            title: this.t("plugin.memory.diagnostics.title"),
+            summary: this.t("plugin.memory.diagnostics.readFailedSummary"),
+            summaryTone: "danger",
+            details: [],
+            notes: [],
+        };
+    }
+
+    private buildTechnicalMemoryOutcomeModel(
+        lastPreparation: MemoryPreparationOutcome,
+    ): TechnicalMemoryNoticeModel {
+        return {
+            title: this.t("plugin.memory.diagnostics.title"),
+            summary: this.t(`plugin.memory.diagnostics.outcome.${lastPreparation.outcome}`),
+            summaryTone: lastPreparation.outcome === "failed" ? "danger"
+                : lastPreparation.outcome === "completed" ? undefined : "warning",
+            details: this.buildTechnicalMemoryLastPreparationDetails(lastPreparation),
+            notes: [],
+        };
+    }
+
+    async runManualMemoryAction(action: () => Promise<void>, target?: ChatNotificationTarget): Promise<void> {
         await this.memoryIntegration.runManualAction(action, () => {
-            if (this.memoryManager?.showPreparationProgress()) return;
-            new Notice(this.t("plugin.memory.notice.actionAlreadyRunning"), 4000);
+            if (this.memoryManager?.showPreparationProgress(target)) return;
+            this.notifyBoundOrNative(this.t("plugin.memory.notice.actionAlreadyRunning"), target, 4000);
         });
     }
 
@@ -9702,6 +9894,7 @@ export class PluginManager extends Plugin {
     private buildTechnicalMemoryInProgressModel(
         activePreparation: MemoryPreparationStatus,
         maintenance: TechnicalMemoryMaintenance,
+        omitProgressDetail = false,
     ): TechnicalMemoryNoticeModel {
         const maintenanceText = this.formatTechnicalMaintenanceState(maintenance);
         const details: TechnicalMemoryDetail[] = [
@@ -9712,11 +9905,13 @@ export class PluginManager extends Plugin {
                     : this.t("plugin.memory.diagnostics.operation.prepare"),
                 tone: "warning",
             },
-            {
+            // Chat renders the live phase and counts in its progress component;
+            // native notices keep the readable progress detail row.
+            ...(!omitProgressDetail ? [{
                 label: this.t("plugin.memory.diagnostics.progress"),
                 value: activePreparation.message,
-                tone: "warning",
-            },
+                tone: "warning" as const,
+            }] : []),
             {
                 label: this.t("plugin.memory.diagnostics.maintenance"),
                 value: maintenanceText,
@@ -10074,10 +10269,10 @@ export class PluginManager extends Plugin {
         return issue === null || issue === "token_unknown" || issue === "token_missing";
     }
 
-    private ensureAIConfigured(scope: AIReadinessScope = "chat"): boolean {
+    private ensureAIConfigured(scope: AIReadinessScope = "chat", target?: ChatNotificationTarget): boolean {
         if (this.hasActiveAIProviderCredentialTransition()) {
             const issue = this.getAISetupIssue(scope);
-            if (issue) new Notice(issue, 5000);
+            if (issue) this.notifyBoundOrNative(issue, target, 5000);
             return false;
         }
         if (this.getAIReadiness(scope).issue === "token_unknown") {
@@ -10087,8 +10282,20 @@ export class PluginManager extends Plugin {
         }
         const issue = this.getAISetupIssue(scope);
         if (!issue) return true;
-        new Notice(issue, 5000);
+        this.notifyBoundOrNative(issue, target, 5000);
         return false;
+    }
+
+    private notifyBoundOrNative(
+        message: string,
+        target: ChatNotificationTarget | undefined,
+        duration: number,
+    ): void {
+        if (target) {
+            target.notify(message, duration);
+            return;
+        }
+        new Notice(message, duration);
     }
 
     /**

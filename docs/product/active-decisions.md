@@ -1,7 +1,7 @@
 # Active Decision Register
 
 Document status: Current
-Updated: 2026-12-08
+Updated: 2026-12-20
 Authority: PA 跨 feature 的当前产品、架构和延期决策 repo-local 摘要。
 
 本文件与 [Decision index](./decisions/README.md) 是仓库内权威。Chat、Issue、Claude/Codex Memory 或其他外部工具只能提供输入；若外部记录与本文件、Accepted Decision 或当前 Product Spec 冲突，必须先在仓库内完成 Decision/Spec 校准。
@@ -18,6 +18,7 @@ Authority: PA 跨 feature 的当前产品、架构和延期决策 repo-local 摘
 
 | ID | Decision | Boundary / rationale | Current evidence | Revisit trigger |
 | --- | --- | --- | --- | --- |
+| DEC-087 | Chat 通知跟随发起视图 | 双端通知按 Chat 面板布局，其他入口不变 | [Decision](./decisions/dec-087-chat-notifications.md), [Spec](./specs/pa-chat-notifications-product-spec.md) | 展示调整涉及其他入口、取消权限或告知条件 |
 | DEC-086 | Chat 输入区常驻用量入口 | 图片与「更多」相邻，圆环常驻且唯一，发送与停止按草稿和回合状态出现 | [Decision](./decisions/dec-086-chat-composer-controls.md), [Spec](./specs/pa-chat-composer-controls-product-spec.md) | 调整布局需要改变现有工具的可达性或用量披露规则 |
 | DEC-085 | 第二轮社区复查目标 | 继承 B-201 的产品兼容性边界，分别核验约 50 条的目标和 Review 评级 | [Decision](./decisions/dec-085-community-review-warning-target.md), [Spec](./specs/pa-community-review-warning-target-product-spec.md) | 修复需改变产品能力，或达到数量目标后公开评分卡仍提示 Caution |
 | DEC-084 | 社区告警修复兼容性 | 分批修复 175 处，保留 20 处标签配色 `:has()` 和 2 处分享卡冻结动效的 `!important`，本次回归证据临时保存 | [Decision](./decisions/dec-084-community-warning-compatibility.md), [Spec](./specs/pa-community-warning-compatibility-product-spec.md) | 消警要求改变现有行为，或维护者另行要求评估保留项 |

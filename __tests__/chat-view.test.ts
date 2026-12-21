@@ -13,6 +13,7 @@ import { ChatConfirmationModal, ChatHistoryPickerModal, getDistinctChatHistoryPr
 import { getChatRoleIdenticonModel } from '../src/chat/role-identicons';
 import { ChatHistoryManager } from '../src/chat/chat-history-manager';
 import type { ChatHost } from '../src/chat/ChatHost';
+import type { ChatNotificationTarget, MemoryStatusPort } from '../src/memory/MemoryStatusPort';
 import { MemoryChatHistoryStore } from '../src/chat/chat-history-store';
 import { WritingVersionService } from '../src/chat/writing-versions';
 import { WritingRecoveryModal, WritingSaveModal, WritingStyleModal, WritingVersionModal } from '../src/chat/writing-modal';
@@ -617,9 +618,14 @@ class MockElement {
 }
 
 function withMockDomHelpers<T extends object>(properties: T) {
+    const existingDocumentElement = (properties as { documentElement?: unknown }).documentElement;
+    const documentElement = 'documentElement' in properties
+        ? existingDocumentElement
+        : { clientWidth: 1000, clientHeight: 800 };
     const documentLike = Object.assign(properties, {
         addEventListener: 'addEventListener' in properties ? properties.addEventListener : () => {},
         removeEventListener: 'removeEventListener' in properties ? properties.removeEventListener : () => {},
+        documentElement,
         createElement: 'createElement' in properties
             ? properties.createElement as (tagName: string) => MockElement
             : (tagName: string) => new MockElement(tagName),
@@ -712,6 +718,31 @@ function prefillWriting(view: LLMView, prompt: string): boolean {
 
 function allText(root: MockElement): string {
     return [root.textContent, ...root.children.map(allText)].join('');
+}
+
+function getVisibleChatNotifications(root: MockElement): MockElement[] {
+    return walkAll(root, element => {
+        if (!element.classList.contains('pa-chat-notification')) return false;
+        let current: MockElement | null = element;
+        while (current) {
+            if (current.hidden) return false;
+            current = current.parentElement;
+        }
+        return true;
+    });
+}
+
+function visibleChatNotificationByText(root: MockElement, text: string): MockElement[] {
+    return getVisibleChatNotifications(root).filter(element => allText(element).includes(text));
+}
+
+function getChatNotificationTarget(
+    plugin: { createChatService: jest.Mock },
+    callIndex = 0,
+): ChatNotificationTarget {
+    const target = plugin.createChatService.mock.calls[callIndex]?.[0] as ChatNotificationTarget | undefined;
+    if (!target) throw new Error('Chat service target was not passed');
+    return target;
 }
 
 function getRoleIdenticonShapeSignature(root: MockElement, className: string): string {
@@ -1034,16 +1065,16 @@ function createView(options: {
                 requiresApproval: false,
                 canAnswerNow: true,
             })),
-            prepareFromCommand: jest.fn(async () => undefined),
-            updateFromCommand: jest.fn(async () => undefined),
+            prepareFromCommand: jest.fn<MemoryStatusPort['prepareFromCommand']>(async () => undefined),
+            updateFromCommand: jest.fn<MemoryStatusPort['updateFromCommand']>(async () => undefined),
             getStatusSnapshot: jest.fn((): MemoryStatusSnapshot => ({
                 enabled: true,
                 status: 'unknown',
                 dirtyCount: 0,
                 verificationPending: 0,
             })),
-            showPreparationProgress: jest.fn(() => false),
-            showTechnicalStatus: jest.fn(() => undefined),
+            showPreparationProgress: jest.fn<MemoryStatusPort['showPreparationProgress']>(() => false),
+            showTechnicalStatus: jest.fn<MemoryStatusPort['showTechnicalStatus']>(() => undefined),
             onStatusChanged: jest.fn((listener: () => void | Promise<void>) => {
                 memoryStatusListeners.add(listener);
                 return () => {
@@ -2069,6 +2100,7 @@ describe('LLMView turn lifecycle', () => {
         const manager = new ChatHistoryManager({ store, generateId: () => 'ordinary-conversation' });
         const versions = new WritingVersionService(store);
         const { view, plugin, containerEl } = createView({ chatHistoryManager: manager });
+        const target = getChatNotificationTarget(plugin);
         Object.assign(plugin, { writingVersions: versions, writingOutputProtocol: 'native',
             prepareWritingStyleForScene: jest.fn() });
         await view.onOpen();
@@ -3110,8 +3142,6 @@ describe('LLMView turn lifecycle', () => {
             throw new Error('IDB quota');
         });
         const versions = new WritingVersionService(store);
-        const notices = (Notice as unknown as { messages: Array<{ message: unknown }> }).messages;
-        const previousNoticeCount = notices.length;
         const { view, plugin, containerEl } = createView({ chatHistoryManager: manager });
         Object.assign(plugin, { writingVersions: versions, writingSave: { subscribeState: () => () => {}, listReceipts: async () => [] } as unknown as WritingSaveAction });
         await view.onOpen();
@@ -3150,7 +3180,7 @@ describe('LLMView turn lifecycle', () => {
             expect(modalRoot.children.length).toBeGreaterThan(0);
             expect(getButtonByText(modalRoot, 'Save as a note')).toBeDefined();
             expect(await store.getTurns('history-failure-conversation')).toEqual([]);
-            expect(notices.slice(previousNoticeCount).some((notice) => String(notice.message).includes('chat history could not be saved'))).toBe(true);
+            expect(visibleChatNotificationByText(containerEl, 'chat history could not be saved')).not.toHaveLength(0);
         } finally {
             if (openedModal) openedModal.onClose();
             renderModal.mockRestore();
@@ -3164,8 +3194,6 @@ describe('LLMView turn lifecycle', () => {
         const manager = new ChatHistoryManager({ store, generateId: () => 'version-failure-conversation' });
         jest.spyOn(store, 'putWritingVersion').mockRejectedValue(new Error('IDB quota'));
         const versions = new WritingVersionService(store);
-        const notices = (Notice as unknown as { messages: Array<{ message: unknown }> }).messages;
-        const previousNoticeCount = notices.length;
         const { view, plugin, containerEl } = createView({ chatHistoryManager: manager });
         Object.assign(plugin, { writingVersions: versions, writingSave: { subscribeState: () => () => {}, listReceipts: async () => [] } as unknown as WritingSaveAction });
         await view.onOpen();
@@ -3182,7 +3210,7 @@ describe('LLMView turn lifecycle', () => {
         expect(view.chatHistory[1].writingVersionId).toBeUndefined();
         expect(getElementsByClass(containerEl, 'pa-chat-writing-action')).toHaveLength(0);
         expect(await versions.list('version-failure-conversation')).toEqual([]);
-        expect(notices.slice(previousNoticeCount).some((notice) => String(notice.message).includes('version could not be saved'))).toBe(true);
+        expect(visibleChatNotificationByText(containerEl, 'version could not be saved')).not.toHaveLength(0);
     });
 
     it.each(['cancel', 'error'])('keeps writing recovery after a thrown %s without accepting a candidate', async (failure) => {
@@ -3839,9 +3867,7 @@ describe('LLMView turn lifecycle', () => {
 
     it.each(['files', 'vault'] as const)('discloses before the first %s image and not on later imports or view/service reopen', async (firstEntry) => {
         const store = new MemoryChatHistoryStore();
-        const notices = (Notice as unknown as { messages: Array<{ message: unknown }> }).messages;
-        const initial = notices.length;
-        const providerNotices = () => notices.slice(initial).filter((item) => String(item.message).includes('AI provider receives'));
+        const providerNoticeRecords: Array<{ message: string; duration?: number }> = [];
         const contexts: Array<ReturnType<typeof createView>> = [];
         const services: ImageAssetService[] = [];
         let sourceChoice = 'From vault';
@@ -3863,11 +3889,19 @@ describe('LLMView turn lifecycle', () => {
                 if (reopening) {
                     contexts.push(context);
                     const attached = attachDisclosureService(context, store); service = attached.service; services.push(service);
+                    const target = getChatNotificationTarget(context.plugin);
+                    const originalNotify = target.notify;
+                    target.notify = (message, duration) => {
+                        const displayed = originalNotify(message, duration);
+                        if (displayed) providerNoticeRecords.push({ message, duration });
+                        return displayed;
+                    };
                     const asset = { acquisition: 'original_file' } as Awaited<ReturnType<ImageAssetService['importFile']>>['asset'];
                     const assertDisclosed = () => {
-                        expect(providerNotices()).toHaveLength(1);
-                        expect(String(providerNotices()[0].message)).toContain('does not hide visible text');
-                        expect(String(providerNotices()[0].message)).toContain('Original files are kept unchanged');
+                        expect(providerNoticeRecords).toHaveLength(1);
+                        expect(providerNoticeRecords[0].duration).toBe(18000);
+                        expect(providerNoticeRecords[0].message).toContain('does not hide visible text');
+                        expect(providerNoticeRecords[0].message).toContain('Original files are kept unchanged');
                     };
                     jest.spyOn(service, 'importFile').mockImplementation(async () => { assertDisclosed(); return { ref: attached.ref, asset } as Awaited<ReturnType<ImageAssetService['importFile']>>; });
                     jest.spyOn(service, 'addVaultReference').mockImplementation(async () => { assertDisclosed(); return { ref: attached.ref, asset }; });
@@ -3885,7 +3919,10 @@ describe('LLMView turn lifecycle', () => {
                     getButtonByClass(context.containerEl, 'pa-chat-add-images').click();
                 }
                 for (let i = 0; i < 5; i++) await flushPromises();
-                expect(providerNotices()).toHaveLength(1);
+                expect(providerNoticeRecords).toHaveLength(1);
+                if (index === 0) {
+                    expect(visibleChatNotificationByText(context.containerEl, 'AI provider receives')).not.toHaveLength(0);
+                }
                 expect(mockStreamLLM).not.toHaveBeenCalled();
                 if (index === 1) { await context.view.onClose(); await service.dispose(); }
             }
@@ -4005,8 +4042,6 @@ describe('LLMView turn lifecycle', () => {
     it.each([false, true])('discloses before old-history image reuse, without late notices or sends after close: %s', async (closeBeforeRead) => {
         const context = createView(), store = new MemoryChatHistoryStore();
         const { service, ref } = attachDisclosureService(context, store);
-        const notices = (Notice as unknown as { messages: Array<{ message: unknown }> }).messages;
-        const initial = notices.length;
         let finishRead!: (value: null) => void;
         const read = new Promise<null>((resolve) => { finishRead = resolve; });
         jest.spyOn(store, 'getImageSetting').mockImplementationOnce(() => read);
@@ -4020,7 +4055,7 @@ describe('LLMView turn lifecycle', () => {
         if (closeBeforeRead) await context.view.onClose();
         finishRead(null);
         for (let i = 0; i < 4; i++) await flushPromises();
-        const observed = notices.slice(initial).filter((item) => String(item.message).includes('AI provider receives'));
+        const observed = visibleChatNotificationByText(context.containerEl, 'AI provider receives');
         expect(observed).toHaveLength(closeBeforeRead ? 0 : 1);
         if (closeBeforeRead) {
             expect(mockStreamLLM).not.toHaveBeenCalled();
@@ -4039,8 +4074,6 @@ describe('LLMView turn lifecycle', () => {
     it('does not block an existing-image conversation text request when disclosure storage initialization fails', async () => {
         const context = createView(), store = new MemoryChatHistoryStore();
         const { service, ref } = attachDisclosureService(context, store);
-        const notices = (Notice as unknown as { messages: Array<{ message: unknown }> }).messages;
-        const initial = notices.length;
         jest.spyOn(store, 'initialize').mockRejectedValue(new Error('storage unavailable'));
         const persist = jest.spyOn(store, 'setImageSetting');
         await context.view.onOpen();
@@ -4049,7 +4082,7 @@ describe('LLMView turn lifecycle', () => {
         context.view.prefillComposer('Summarize the earlier answer in one sentence');
         getButtonByText(context.containerEl, 'Ask').click();
         for (let i = 0; i < 4; i++) await flushPromises();
-        expect(notices.slice(initial).filter((item) => String(item.message).includes('AI provider receives'))).toHaveLength(1);
+        expect(visibleChatNotificationByText(context.containerEl, 'AI provider receives')).toHaveLength(1);
         expect(persist).not.toHaveBeenCalled();
         expect(mockStreamLLM).toHaveBeenCalledTimes(1);
         expect(streamCalls[0].prompt).toBe('Summarize the earlier answer in one sentence');
@@ -5727,7 +5760,7 @@ describe('LLMView turn lifecycle', () => {
         await view.onClose();
     });
 
-    it('does not deliver a scoped saved image after revocation during copy conversion or a preview lease', async () => {
+    it('keeps scoped image action failures current across copy, preview, and Pagelet handoff', async () => {
         const store = new MemoryChatHistoryStore();
         const manager = new ChatHistoryManager({ store, generateId: () => 'scoped-image-conversation' });
         const { view, plugin, containerEl } = createView({ chatHistoryManager: manager });
@@ -5811,6 +5844,7 @@ describe('LLMView turn lifecycle', () => {
             pendingConversions.shift()?.();
             await flushPromises();
             expect(clipboardWrite).toHaveBeenCalledTimes(1);
+            expect(visibleChatNotificationByText(containerEl, 'Image copy unavailable.')).toHaveLength(1);
             createUrl.mockClear();
             finishPreview({ blob: new Blob(['preview']), mime: 'image/png', width: 1, height: 1,
                 persistent: false, release: releasePreview });
@@ -5822,6 +5856,16 @@ describe('LLMView turn lifecycle', () => {
             expect(mount.props.canDeliverOutputs).toBe(false);
             streamCalls[0].resolve();
             await flushPromises();
+            sourceCurrent = true;
+            copy();
+            await flushPromises();
+            expect(pendingConversions).toHaveLength(1);
+            await expect(view.preparePageletHandoff(createPageletHandoffContext()))
+                .resolves.toEqual({ status: 'prepared' });
+            sourceCurrent = false;
+            pendingConversions.shift()?.();
+            await flushPromises();
+            expect(visibleChatNotificationByText(containerEl, 'Image copy unavailable.')).toHaveLength(0);
         } finally {
             await view.onClose();
             createUrl.mockRestore();
@@ -8122,7 +8166,8 @@ describe('LLMView turn lifecycle', () => {
     it.each(['aborted', 'error'] as const)(
         'does not offer Share Card for a non-empty canonical %s answer',
         async (status) => {
-            const { view, containerEl } = createView();
+            const { view, containerEl, plugin } = createView();
+            const target = getChatNotificationTarget(plugin);
             await view.onOpen();
 
             getTextArea(containerEl).value = `share only if not ${status}`;
@@ -9291,7 +9336,8 @@ describe('LLMView turn lifecycle', () => {
     it('keeps cancelled partial text and releases its markdown render owners on close', async () => {
         const unloadSpy = jest.spyOn(Component.prototype, 'unload');
         try {
-            const { view, containerEl } = createView();
+            const { view, containerEl, plugin } = createView();
+            const target = getChatNotificationTarget(plugin);
             await view.onOpen();
 
             getTextArea(containerEl).value = 'cancel after partial render';
@@ -9679,6 +9725,66 @@ describe('LLMView turn lifecycle', () => {
         await restored.view.onOpen();
         for (let index = 0; index < 6; index++) await flushPromises();
         expect(allText(restored.containerEl)).not.toContain('The answer did not finish.');
+    });
+
+    it('does not deliver terminal image deletion failure after switching conversations', async () => {
+        const store = new MemoryChatHistoryStore();
+        const manager = new ChatHistoryManager({
+            store,
+            generateId: () => 'terminal-image-delete-switch',
+        });
+        let task: ImageGenerationTask | undefined;
+        let notifyTask: ((updated: ImageGenerationTask) => void) | undefined;
+        let failForget!: () => void;
+        const { view, plugin, containerEl } = createView({ chatHistoryManager: manager });
+        Object.assign(plugin, {
+            confirmImageGenerationFirstUse: async () => true,
+            imageGenerationService: {
+                list: async (conversationId: string) => task?.conversationId === conversationId ? [task] : [],
+                subscribe: (listener: (updated: ImageGenerationTask) => void) => {
+                    notifyTask = listener;
+                    return () => { notifyTask = undefined; };
+                },
+                submit: async (request: ImageGenerationSubmitInput) => {
+                    task = {
+                        schemaVersion: 1, taskId: 'terminal_delete_image_task', operationId: request.operationId,
+                        conversationId: request.conversationId, stableMessageId: request.stableMessageId,
+                        createdAt: '2026-09-18T00:00:00.000Z', updatedAt: '2026-09-18T00:00:00.000Z', revision: 1,
+                        request: { userPrompt: request.userPrompt, submittedPrompt: request.submittedPrompt,
+                            operation: request.operation, model: 'wan2.7-image', count: request.count, inputRefs: [] },
+                        connection: { mode: 'inherit-chat', endpointIdentity: 'https://dashscope.aliyuncs.com',
+                            credentialSlot: 'chat', revision: 0 },
+                        state: 'running', outputs: [],
+                    };
+                    notifyTask?.(task);
+                    return { taskId: task.taskId };
+                },
+                forget: () => new Promise<void>((_resolve, reject) => {
+                    failForget = () => reject(new Error('forget failed'));
+                }),
+            },
+        });
+        await view.onOpen();
+        view.prefillComposer('@CreateImage terminal deletion');
+        getElementByClass(containerEl, 'send-button-visible').click();
+        for (let index = 0; index < 5; index++) await flushPromises();
+        await streamCalls[0].options.createImage!.submit({
+            prompt: 'terminal deletion', operation: 'generate', count: 1, referenceImageRefs: [],
+        });
+        streamCalls[0].reject(new Error('provider failed'));
+        for (let index = 0; index < 8; index++) await flushPromises();
+        runAnimationFrames();
+
+        getButtonsByClass(containerEl, 'delete-message-button').at(-1)!.click();
+        await flushPromises();
+        getButtonByClass(containerEl, 'pa-chat-more-button').click();
+        getButtonByText(containerEl, 'New Chat').click();
+        for (let index = 0; index < 10; index++) await flushPromises();
+        expect(allText(containerEl)).toContain('Started a new chat');
+
+        failForget();
+        await flushPromises();
+        expect(visibleChatNotificationByText(containerEl, 'Could not stop image task.')).toHaveLength(0);
     });
 
     it('keeps reasoning scoped to canonical messages and temporary fragments', async () => {
@@ -11918,6 +12024,7 @@ describe('LLMView turn lifecycle', () => {
         const list = jest.fn(async (_conversationId: string) => [task]);
         let notifyImageTask: ((updated: ImageGenerationTask) => void) | undefined;
         const { view, plugin, containerEl } = createView({ chatHistoryManager: manager });
+        const target = getChatNotificationTarget(plugin);
         Object.assign(plugin, {
             imageGenerationService: {
                 list,
@@ -12087,7 +12194,8 @@ describe('LLMView turn lifecycle', () => {
         });
 
         try {
-            const { view, containerEl } = createView();
+            const { view, containerEl, plugin } = createView();
+            const target = getChatNotificationTarget(plugin);
             await view.onOpen();
 
             getTextArea(containerEl).value = 'first prompt';
@@ -12098,9 +12206,12 @@ describe('LLMView turn lifecycle', () => {
             await flushPromises();
             await flushPromises();
             const firstAssistantShape = getRoleIdenticonShapeSignature(containerEl, 'pa-chat-role-identicon-assistant');
+            expect(target.notify('Old conversation notice', 12000)).toBe(true);
 
             getButtonByText(containerEl, 'New Chat').click();
             await flushPromises();
+            expect(visibleChatNotificationByText(containerEl, 'Old conversation notice')).toHaveLength(0);
+            expect(visibleChatNotificationByText(containerEl, 'Started a new chat')).not.toHaveLength(0);
             getTextArea(containerEl).value = 'second prompt';
             void getButtonByText(containerEl, 'Ask').click();
             await flushPromises();
@@ -12158,6 +12269,7 @@ describe('LLMView turn lifecycle', () => {
         const manager = new ChatHistoryManager({ store,
             generateId: () => `clear-image-${++nextConversationId}` });
         const { view, plugin, containerEl } = createView({ chatHistoryManager: manager });
+        const target = getChatNotificationTarget(plugin);
         const boundary = { confirmConversationDeleted: jest.fn(), abandonConversationDeletion: jest.fn() };
         const beginConversationDeletionBoundary = jest.fn((_conversationId: string) => boundary);
         Object.assign(plugin, { imageGenerationService: {
@@ -12186,11 +12298,14 @@ describe('LLMView turn lifecycle', () => {
         const conversationId = (view as unknown as { conversationPersistence: ConversationPersistence })
             .conversationPersistence.activeConversationId;
         if (!conversationId) throw new Error('Clear boundary test conversation was not persisted');
+        expect(target.notify('Old conversation notice', 12000)).toBe(true);
         await getButtonByText(containerEl, 'Clear Chat').click() as unknown as Promise<void>;
         expect(beginConversationDeletionBoundary).toHaveBeenCalledTimes(1);
         expect(beginConversationDeletionBoundary).toHaveBeenCalledWith(conversationId);
         expect(boundary.confirmConversationDeleted).toHaveBeenCalledTimes(1);
         expect(boundary.abandonConversationDeletion).not.toHaveBeenCalled();
+        expect(visibleChatNotificationByText(containerEl, 'Old conversation notice')).toHaveLength(0);
+        expect(visibleChatNotificationByText(containerEl, 'Current chat cleared')).not.toHaveLength(0);
         view.prefillComposer('second clear image');
         getButtonByText(containerEl, 'Ask').click();
         await waitForStreamCallCount(streamCalls, 3);
@@ -14903,6 +15018,10 @@ describe('LLMView turn lifecycle', () => {
         const { view, containerEl, plugin, app } = createView();
         await view.onOpen();
 
+        const notices = (Notice as unknown as { messages: Array<{ message: unknown }> }).messages;
+        const previousNoticeCount = notices.length;
+        const target = getChatNotificationTarget(plugin);
+        const writeText = globalThis.navigator.clipboard.writeText as jest.MockedFunction<(text: string) => Promise<void>>;
         const moreButton = getButtonByClass(containerEl, 'pa-chat-more-button');
         const composerMenu = getElementByClass(containerEl, 'pa-chat-composer-menu');
         expect(composerMenu.hidden).toBe(true);
@@ -14914,6 +15033,16 @@ describe('LLMView turn lifecycle', () => {
         expect(composerMenu.hidden).toBe(false);
         expect(moreButton.getAttribute('aria-expanded')).toBe('true');
 
+        getButtonByText(composerMenu, 'Copy conversation').click();
+        await flushPromises();
+        expect(writeText).toHaveBeenCalledTimes(1);
+        expect(composerMenu.hidden).toBe(true);
+        expect(moreButton.getAttribute('aria-expanded')).toBe('false');
+        expect(visibleChatNotificationByText(containerEl, 'Conversation copied')).not.toHaveLength(0);
+        expect(notices.slice(previousNoticeCount).some((notice) => String(notice.message).includes('Conversation copied'))).toBe(false);
+
+        moreButton.click();
+        expect(composerMenu.hidden).toBe(false);
         const memoryStatusButton = getButtonByText(containerEl, 'Show Memory Status');
         const memoryStatusIcon = getElementByClass(memoryStatusButton, 'pa-chat-menu-item-icon');
         const memoryStatusText = getElementByClass(memoryStatusButton, 'pa-chat-menu-item-text');
@@ -14922,11 +15051,312 @@ describe('LLMView turn lifecycle', () => {
         expect(memoryStatusButton.children).toEqual([memoryStatusIcon, memoryStatusText]);
         memoryStatusButton.click();
         expect(plugin.memoryStatus.showTechnicalStatus).toHaveBeenCalledTimes(1);
+        expect(plugin.memoryStatus.showTechnicalStatus).toHaveBeenCalledWith(target, 'status');
+        expect(composerMenu.hidden).toBe(true);
+        expect(moreButton.getAttribute('aria-expanded')).toBe('false');
+
+        moreButton.click();
+        expect(composerMenu.hidden).toBe(false);
 
         getButtonByText(composerMenu, 'Open settings').click();
         expect(app.setting.open).toHaveBeenCalledTimes(1);
         expect(app.setting.openTabById).toHaveBeenCalledWith('personal-assistant');
         expect(plugin.openMemorySettings).not.toHaveBeenCalled();
+    });
+
+    it('keeps Chat notices local, concurrent, timed and scoped to the view target', async () => {
+        jest.useFakeTimers();
+        try {
+            const { view, containerEl, plugin } = createView();
+            const target = getChatNotificationTarget(plugin);
+            const notices = (Notice as unknown as { messages: Array<{ message: unknown }> }).messages;
+            const initialNoticeCount = notices.length;
+
+            expect(target.notify('Before open', 3000)).toBe(false);
+            await view.onOpen();
+            expect(plugin.createChatService).toHaveBeenCalledTimes(1);
+            expect(target.notify('Long provider disclosure', 12000)).toBe(true);
+            expect(target.notify('Default warning')).toBe(true);
+            expect(target.notify('Copied', 3000)).toBe(true);
+
+            expect(getElementsByClass(containerEl, 'pa-chat-notification-area')).toHaveLength(1);
+            expect(getVisibleChatNotifications(containerEl)).toHaveLength(3);
+            const shortNotice = getElementsByClass(containerEl, 'pa-chat-notification--short')[0];
+            expect(shortNotice.getAttribute('role')).toBe('status');
+            expect(shortNotice.getAttribute('aria-live')).toBe('polite');
+            expect(allText(shortNotice)).toContain('Copied');
+
+            jest.advanceTimersByTime(1000);
+            expect(target.notify('Copied', 3000)).toBe(true);
+            jest.advanceTimersByTime(2999);
+            expect(getVisibleChatNotifications(containerEl)).toHaveLength(3);
+            jest.advanceTimersByTime(1);
+            expect(visibleChatNotificationByText(containerEl, 'Copied')).toHaveLength(0);
+            expect(visibleChatNotificationByText(containerEl, 'Default warning')).toHaveLength(1);
+            expect(visibleChatNotificationByText(containerEl, 'Long provider disclosure')).toHaveLength(1);
+            jest.advanceTimersByTime(1000);
+            expect(visibleChatNotificationByText(containerEl, 'Default warning')).toHaveLength(0);
+            expect(visibleChatNotificationByText(containerEl, 'Long provider disclosure')).toHaveLength(1);
+            jest.advanceTimersByTime(6999);
+            expect(visibleChatNotificationByText(containerEl, 'Long provider disclosure')).toHaveLength(1);
+            jest.advanceTimersByTime(1);
+            expect(getVisibleChatNotifications(containerEl)).toHaveLength(0);
+            expect(notices.slice(initialNoticeCount)).toHaveLength(0);
+
+            await view.onClose();
+            expect(target.notify('After close', 3000)).toBe(false);
+            expect(getElementsByClass(containerEl, 'pa-chat-notification-area')).toHaveLength(0);
+        } finally {
+            jest.useRealTimers();
+        }
+    });
+
+    it('moves timed Chat notices to a new window without resetting their deadline', async () => {
+        const oldWindow = {
+            setTimeout: jest.fn<Window['setTimeout']>(() => 1),
+            clearTimeout: jest.fn(),
+        };
+        const newWindow = {
+            setTimeout: jest.fn<Window['setTimeout']>(() => 2),
+            clearTimeout: jest.fn(),
+        };
+        const documentElement = { clientWidth: 1000, clientHeight: 800 };
+        const oldDocument = {
+            documentElement,
+            defaultView: oldWindow,
+            createElement: (tagName: string) => new MockElement(tagName),
+        } as unknown as Document;
+        const newDocument = { documentElement, defaultView: newWindow } as unknown as Document;
+        const { view, containerEl, plugin, emitWorkspaceEvent } = createView();
+        const target = getChatNotificationTarget(plugin);
+        containerEl.ownerDocument = oldDocument;
+
+        await view.onOpen();
+        expect(target.notify('Move this notice', 5000)).toBe(true);
+        expect(oldWindow.setTimeout).toHaveBeenCalledTimes(1);
+        const originalDeadline = Date.now() + 5000;
+
+        containerEl.ownerDocument = newDocument;
+        emitWorkspaceEvent('layout-change');
+        expect(oldWindow.clearTimeout).toHaveBeenCalledWith(1);
+        expect(newWindow.setTimeout).toHaveBeenCalledTimes(1);
+        const movedDeadline = Date.now() + (newWindow.setTimeout.mock.calls[0]?.[1] ?? 0);
+        expect(Math.abs(movedDeadline - originalDeadline)).toBeLessThanOrEqual(50);
+
+        await view.onClose();
+        expect(newWindow.clearTimeout).toHaveBeenCalledWith(2);
+        expect(getElementsByClass(containerEl, 'pa-chat-notification-area')).toHaveLength(0);
+    });
+
+    it('renders, updates and closes the Memory card in place', async () => {
+        const { view, containerEl, plugin } = createView();
+        const target = getChatNotificationTarget(plugin);
+        const showTechnicalStatus = plugin.memoryStatus.showTechnicalStatus;
+        showTechnicalStatus.mockImplementationOnce((displayTarget, mode) => {
+            expect(mode).toBe('status');
+            expect(displayTarget).toBe(target);
+            if (!displayTarget) throw new Error('Memory status target was not passed');
+            displayTarget.showMemory({
+                title: 'Memory status',
+                summary: 'Memory needs update',
+                summaryTone: 'warning',
+                details: [{ label: 'Indexed', value: '0 files', tone: 'warning' }],
+                notes: ['Original notes are unchanged.'],
+                progress: { message: 'Preparing notes 12/48', done: 12, total: 48, onCancel: jest.fn(), cancelDisabled: true },
+            });
+        });
+        await view.onOpen();
+
+        getButtonByClass(containerEl, 'pa-chat-more-button').click();
+        getButtonByText(containerEl, 'Show Memory Status').click();
+        expect(showTechnicalStatus).toHaveBeenCalledWith(target, 'status');
+        expect(getElementByClass(containerEl, 'pa-chat-composer-menu').hidden).toBe(true);
+
+        const memoryCard = getElementsByClass(containerEl, 'pa-chat-notification--memory')[0];
+        expect(memoryCard.getAttribute('role')).toBe('region');
+        expect(memoryCard.getAttribute('aria-label')).toBe('Memory status');
+        expect(allText(memoryCard)).toContain('Memory needs update');
+        expect(allText(memoryCard)).toContain('Indexed');
+        expect(allText(memoryCard)).toContain('0 files');
+        expect(allText(memoryCard)).toContain('Original notes are unchanged.');
+        const track = getElementByClass(memoryCard, 'pa-chat-notification__progress-track');
+        expect(track.getAttribute('role')).toBe('progressbar');
+        expect(track.getAttribute('aria-valuemin')).toBe('0');
+        expect(track.getAttribute('aria-valuemax')).toBe('48');
+        expect(track.getAttribute('aria-valuenow')).toBe('12');
+        expect(getElementByClass(memoryCard, 'pa-chat-notification__progress-fill')
+            .style.getPropertyValue('width')).toBe('25%');
+        expect(getElementByClass(memoryCard, 'pa-chat-notification__cancel').disabled).toBe(true);
+        expect(getElementByClass(memoryCard, 'pa-chat-notification__progress-count').hidden).toBe(true);
+        expect(getElementByClass(memoryCard, 'pa-chat-notification__progress-announcer').textContent)
+            .toBe('Preparing notes');
+        const memoryBody = getElementByClass(memoryCard, 'pa-chat-notification__body');
+        const closeButton = getElementByClass(memoryCard, 'pa-chat-notification__close');
+        memoryBody.scrollTop = 42;
+        closeButton.focus();
+
+        const updatedOnClose = jest.fn();
+        const cancel = jest.fn();
+        target.showMemory({
+            title: 'Memory status',
+            summary: 'Preparing Memory',
+            details: [{ label: 'Processed', value: '24 notes' }],
+            notes: [],
+            progress: { message: 'Processing notes 24/48', done: 24, total: 48, onCancel: cancel },
+            onClose: updatedOnClose,
+        });
+        expect(getElementsByClass(containerEl, 'pa-chat-notification--memory')[0]).toBe(memoryCard);
+        expect(updatedOnClose).not.toHaveBeenCalled();
+        expect(allText(memoryCard)).toContain('Processing notes');
+        expect(getElementByClass(memoryCard, 'pa-chat-notification__progress-count').hidden).toBe(true);
+        expect(getElementByClass(memoryCard, 'pa-chat-notification__progress-announcer').textContent)
+            .toBe('Processing notes');
+        expect(getElementByClass(memoryCard, 'pa-chat-notification__body')).toBe(memoryBody);
+        expect(memoryBody.scrollTop).toBe(42);
+        expect(document.activeElement).toBe(closeButton);
+        target.showMemory({
+            title: 'Memory status',
+            summary: 'Preparing Memory',
+            details: [{ label: 'Processed', value: '25 notes' }],
+            notes: [],
+            progress: { message: 'Processing notes 25/48', done: 25, total: 48, onCancel: cancel },
+            onClose: updatedOnClose,
+        });
+        expect(getElementByClass(memoryCard, 'pa-chat-notification__progress-announcer').textContent)
+            .toBe('Processing notes');
+        expect(getElementByClass(memoryCard, 'pa-chat-notification__progress-count').hidden).toBe(true);
+        getElementByClass(memoryCard, 'pa-chat-notification__cancel').click();
+        expect(cancel).toHaveBeenCalledTimes(1);
+
+        const documentLike = globalThis.document as unknown as { activeElement?: MockElement };
+        const moreButton = getButtonByClass(containerEl, 'pa-chat-more-button');
+        documentLike.activeElement = getElementByClass(memoryCard, 'pa-chat-notification__close');
+        memoryCard.dispatchEvent('keydown', {
+            key: 'Escape',
+            isComposing: false,
+            keyCode: 0,
+            preventDefault: jest.fn(),
+        });
+        expect(updatedOnClose).toHaveBeenCalledTimes(1);
+        expect(memoryCard.parentElement).toBeNull();
+        expect(documentLike.activeElement).toBe(moreButton);
+
+        const clearedOnClose = jest.fn();
+        target.showMemory({ title: 'Memory status', summary: 'Latest result', details: [], notes: [], onClose: clearedOnClose });
+        const secondCard = getElementsByClass(containerEl, 'pa-chat-notification--memory')[0];
+        target.showMemory(null);
+        expect(clearedOnClose).not.toHaveBeenCalled();
+        expect(secondCard.parentElement).toBeNull();
+    });
+
+    it('bounds local notifications to the visible Chat panel above the input', async () => {
+        const { view, containerEl, plugin } = createView({ panelWidth: 320 });
+        const rect = (left: number, top: number, width: number, height: number): MockRect => ({
+            left, top, right: left + width, bottom: top + height, width, height,
+        });
+        const target = getChatNotificationTarget(plugin);
+        const originalInnerWidth = window.innerWidth;
+        const originalInnerHeight = window.innerHeight;
+        const documentWithViewport = globalThis.document as Document & { defaultView?: Window };
+        const originalDefaultView = documentWithViewport.defaultView;
+        window.innerWidth = 500;
+        window.innerHeight = 768;
+        documentWithViewport.defaultView = window;
+
+        try {
+            await view.onOpen();
+            containerEl.clientWidth = 320;
+            containerEl.clientHeight = 500;
+            containerEl.boundingRect = rect(0, 0, 320, 500);
+            const chatContainer = getElementByClass(containerEl, 'pa-chat-container');
+            chatContainer.boundingRect = rect(0, 0, 320, 400);
+            const input = getElementByClass(containerEl, 'pa-chat-input');
+            input.boundingRect = rect(0, 400, 320, 100);
+            expect(target.notify('Bounded notice', 5000)).toBe(true);
+            const area = getElementByClass(containerEl, 'pa-chat-notification-area');
+            expect(area.style.getPropertyValue('--pa-chat-notification-top')).toBe('12px');
+            expect(area.style.getPropertyValue('--pa-chat-notification-right')).toBe('12px');
+            expect(area.style.getPropertyValue('--pa-chat-notification-left')).toBe('12px');
+            expect(area.style.getPropertyValue('--pa-chat-notification-bottom')).toBe('112px');
+
+            containerEl.boundingRect = rect(-100, -20, 420, 520);
+            chatContainer.boundingRect = rect(-100, -20, 420, 420);
+            input.boundingRect = rect(-100, 400, 420, 120);
+            expect(target.notify('Partly offscreen notice', 5000)).toBe(true);
+            expect(area.style.getPropertyValue('--pa-chat-notification-top')).toBe('32px');
+            expect(area.style.getPropertyValue('--pa-chat-notification-right')).toBe('12px');
+            expect(area.style.getPropertyValue('--pa-chat-notification-left')).toBe('112px');
+            expect(area.style.getPropertyValue('--pa-chat-notification-bottom')).toBe('112px');
+
+            window.innerHeight = 350;
+            expect(target.notify('Keyboard-bounded notice', 5000)).toBe(true);
+            expect(area.style.getPropertyValue('--pa-chat-notification-bottom')).toBe('162px');
+            area.boundingRect = rect(0, 30, 320, 0);
+            expect(target.notify('Zero-height area notice', 5000)).toBe(false);
+        } finally {
+            documentWithViewport.defaultView = originalDefaultView;
+            window.innerWidth = originalInnerWidth;
+            window.innerHeight = originalInnerHeight;
+        }
+    });
+
+    it('keeps hidden Memory state current without displaying timed notices', async () => {
+        const { view, containerEl, plugin, emitWorkspaceEvent } = createView();
+        const target = getChatNotificationTarget(plugin);
+        plugin.memoryStatus.showTechnicalStatus.mockImplementationOnce(displayTarget => {
+            expect(displayTarget).toBe(target);
+            if (!displayTarget) throw new Error('Memory status target was not passed');
+            displayTarget.showMemory({
+                title: 'Memory status',
+                summary: 'Preparing Memory',
+                details: [{ label: 'Processed', value: '12 notes' }],
+                notes: [],
+                progress: { message: 'Processing notes 12/48', done: 12, total: 48, onCancel: jest.fn() },
+            });
+        });
+        containerEl.clientHeight = 0;
+        await view.onOpen();
+        expect(target.notify('Hidden short notice', 3000)).toBe(false);
+        expect(getVisibleChatNotifications(containerEl)).toHaveLength(0);
+
+        containerEl.clientHeight = 80;
+        emitWorkspaceEvent('active-leaf-change');
+        getButtonByClass(containerEl, 'pa-chat-more-button').click();
+        getButtonByText(containerEl, 'Show Memory Status').click();
+        const memoryCard = getElementsByClass(containerEl, 'pa-chat-notification--memory')[0];
+        expect(allText(memoryCard)).toContain('Processing notes 12/48');
+
+        containerEl.clientHeight = 0;
+        emitWorkspaceEvent('active-leaf-change');
+        expect(target.notify('Hidden final notice', 3000)).toBe(false);
+        target.showMemory({
+            title: 'Memory status',
+            summary: 'Memory ready',
+            details: [{ label: 'Processed', value: '48 notes' }],
+            notes: [],
+        });
+        containerEl.clientHeight = 80;
+        emitWorkspaceEvent('active-leaf-change');
+        expect(visibleChatNotificationByText(containerEl, 'Memory ready')).toHaveLength(1);
+        expect(allText(memoryCard)).toContain('48 notes');
+        expect(getElementByClass(memoryCard, 'pa-chat-notification__progress').hidden).toBe(true);
+        expect(getElementByClass(memoryCard, 'pa-chat-notification__cancel').hidden).toBe(true);
+    });
+
+    it('invalidates the previous target when the same view reopens', async () => {
+        const { view, containerEl, plugin } = createView();
+        const firstTarget = getChatNotificationTarget(plugin);
+        await view.onOpen();
+        await view.onOpen();
+        expect(plugin.createChatService).toHaveBeenCalledTimes(2);
+        const secondTarget = getChatNotificationTarget(plugin, 1);
+        expect(secondTarget).toBeDefined();
+        expect(secondTarget).not.toBe(firstTarget);
+        expect((firstTarget as { disposed?: boolean }).disposed).toBe(true);
+        expect(firstTarget.notify('Old target notice', 3000)).toBe(false);
+        expect(secondTarget?.notify('New target notice', 3000)).toBe(true);
+        expect(visibleChatNotificationByText(containerEl, 'New target notice')).toHaveLength(1);
+        expect(visibleChatNotificationByText(containerEl, 'Old target notice')).toHaveLength(0);
     });
 
     it.each([null, 'completed', 'prepared', 'partial', 'failed'])('shows unfinished saves only for a real pending record: %s', async (state) => {
@@ -15429,6 +15859,7 @@ describe('LLMView turn lifecycle', () => {
 
     it('opens the Memory chip menu with product state and update action', async () => {
         const { view, containerEl, plugin } = createView();
+        const target = getChatNotificationTarget(plugin);
         plugin.memoryStatus.getMaintenancePlan.mockResolvedValue({
             reason: 'changed-notes',
             action: 'refresh',
@@ -15452,10 +15883,12 @@ describe('LLMView turn lifecycle', () => {
         await flushPromises();
 
         expect(plugin.memoryStatus.updateFromCommand).toHaveBeenCalledTimes(1);
+        expect(plugin.memoryStatus.updateFromCommand).toHaveBeenCalledWith(target);
     });
 
     it('keeps Memory state and update reachable through More in a compact sidebar', async () => {
         const { view, containerEl, plugin } = createView({ panelWidth: 340 });
+        const target = getChatNotificationTarget(plugin);
         plugin.memoryStatus.getMaintenancePlan.mockResolvedValue({
             reason: 'changed-notes',
             action: 'refresh',
@@ -15484,11 +15917,13 @@ describe('LLMView turn lifecycle', () => {
         getButtonByText(memoryMenu, 'Update memory').click();
         await flushPromises();
         expect(plugin.memoryStatus.updateFromCommand).toHaveBeenCalledTimes(1);
+        expect(plugin.memoryStatus.updateFromCommand).toHaveBeenCalledWith(target);
         expect(memoryMenu.hidden).toBe(true);
     });
 
     it.each([false, true])('keeps lexical preparation actionable and refreshes its result (completed: %s)', async (completed) => {
         const { view, containerEl, plugin } = createView();
+        const target = getChatNotificationTarget(plugin);
         plugin.memoryStatus.getMaintenancePlan.mockResolvedValue({
             reason: 'lexical-profile-stale',
             action: 'rebuild-lexical',
@@ -15522,6 +15957,7 @@ describe('LLMView turn lifecycle', () => {
         await flushPromises();
 
         expect(plugin.memoryStatus.prepareFromCommand).toHaveBeenCalledTimes(1);
+        expect(plugin.memoryStatus.prepareFromCommand).toHaveBeenCalledWith(target);
         expect(plugin.memoryStatus.updateFromCommand).not.toHaveBeenCalled();
         expect(memoryMenu.hidden).toBe(true);
         expect(memoryChip.getAttribute('aria-label')).toBe(completed ? 'Memory ready' : 'Memory needs update');
@@ -15682,6 +16118,7 @@ describe('LLMView turn lifecycle', () => {
         expect(allText(memoryMenu)).toContain('Show Memory Status');
         getButtonByText(memoryMenu, 'View progress').click();
         expect(plugin.memoryStatus.showTechnicalStatus).toHaveBeenCalledTimes(1);
+        expect(plugin.memoryStatus.showTechnicalStatus).toHaveBeenCalledWith(getChatNotificationTarget(plugin), 'progress');
         expect(plugin.memoryStatus.showPreparationProgress).not.toHaveBeenCalled();
     });
 
@@ -16475,11 +16912,12 @@ describe('mobile tab bar auto-hide', () => {
         const keyboardSpacer = walk(containerEl, (el) => el.classList.contains('pa-chat-keyboard-spacer'));
         expect(keyboardSpacer).not.toBeNull();
         expect(keyboardSpacer!.getAttribute('aria-hidden')).toBe('true');
-        expect(containerEl.children).toHaveLength(4);
+        expect(containerEl.children).toHaveLength(5);
         expect(containerEl.children[0].classList.contains('llm-chat-container')).toBe(true);
         expect(containerEl.children[1].classList.contains('llm-input')).toBe(true);
         expect(containerEl.children[2]).toBe(handle);
         expect(containerEl.children[3]).toBe(keyboardSpacer);
+        expect(containerEl.children[4].classList.contains('pa-chat-notification-area')).toBe(true);
 
         const listenersBefore = tabOptions.listeners.get('click')?.length ?? 0;
         expect(listenersBefore).toBeGreaterThan(0);
@@ -16539,11 +16977,12 @@ describe('mobile tab bar auto-hide', () => {
         expect(containerEl.style.getPropertyValue('--pa-chat-keyboard-accessory-clearance')).toBe('0px');
         expect(containerEl.classList.contains('is-keyboard-open')).toBe(true);
         expect(containerEl.classList.contains('is-keyboard-native-fallback')).toBe(true);
-        expect(containerEl.children).toHaveLength(4);
+        expect(containerEl.children).toHaveLength(5);
         expect(containerEl.children[0].classList.contains('llm-chat-container')).toBe(true);
         expect(containerEl.children[1].classList.contains('llm-input')).toBe(true);
         expect(containerEl.children[2].classList.contains('pa-tab-bar-handle')).toBe(true);
         expect(containerEl.children[3].classList.contains('pa-chat-keyboard-spacer')).toBe(true);
+        expect(containerEl.children[4].classList.contains('pa-chat-notification-area')).toBe(true);
 
         await view.onClose();
     });

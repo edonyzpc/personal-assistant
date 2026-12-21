@@ -6,6 +6,7 @@ import { stableHash as semanticSourceHash } from '../src/pa/helpers';
 import { ChatHistoryManager } from '../src/chat/chat-history-manager';
 import { MemoryChatHistoryStore } from '../src/chat/chat-history-store';
 import { ChatService } from '../src/ai-services/chat-service';
+import type { ChatMemoryCard } from '../src/memory/MemoryStatusPort';
 import { AIUtils } from '../src/ai-services/ai-utils';
 import { RetrievalDiagnosticsController } from '../src/ai-services/retrieval-diagnostics';
 import { completeInputLineage, type InputLineage } from '../src/ai-services/input-lineage';
@@ -1681,12 +1682,46 @@ describe('Memory governance plugin bootstrap', () => {
             policyStates: { test: { mode: 'effect_based', contextProjectionMode: 'governed' } },
         };
         plugin.currentDeviceMemoryGovernanceState = state;
-        const search = () => plugin.searchChatConversations({ query: '槐棠 交接 第二批 数据组 验收 第三批', limit: 1, sourceScope: 'notes',
-            allowsLineage: async (lineage: InputLineage) => lineage.dependencies.every(item => item.kind !== 'vault') });
+        const searchRequest = {
+            query: '槐棠 交接 第二批 数据组 验收 第三批',
+            limit: 1,
+            sourceScope: 'notes',
+            allowsLineage: async (lineage: InputLineage) => lineage.dependencies.every(item => item.kind !== 'vault'),
+        };
+        const search = () => plugin.searchChatConversations(searchRequest);
         const initial = await search();
         expect(initial.matches[0]).toMatchObject({ message: { messageId: 'user-2', snippet: firstBatch },
             neighbors: expect.arrayContaining([expect.objectContaining({ messageId: 'assistant-2', snippet: '第一批验收在等待接口资料。' })]) });
         expect(JSON.stringify(initial)).not.toContain('受限交接');
+        expect(plugin.surfaceChatInsightNotice).toHaveBeenCalledTimes(1);
+
+        const controller = new AbortController();
+        const originalGetTurns = history.getTurns.bind(history);
+        const getTurnsSpy = jest.spyOn(history, 'getTurns');
+        getTurnsSpy.mockImplementationOnce(async (...args: Parameters<typeof originalGetTurns>) => {
+            const turns = await originalGetTurns(...args);
+            controller.abort();
+            return turns;
+        });
+        const target = {
+            notify: jest.fn<(message: string, duration?: number) => boolean>(() => true),
+            showMemory: jest.fn(),
+        };
+        try {
+            const abortedRead = await plugin.searchChatConversations({
+                ...searchRequest,
+                signal: controller.signal,
+            }, target);
+            expect(abortedRead).toMatchObject({
+                kind: 'conversation-search',
+                matches: [{ message: { messageId: 'user-2' } }],
+            });
+            expect(plugin.surfaceChatInsightNotice).toHaveBeenCalledTimes(1);
+            expect(target.notify).not.toHaveBeenCalled();
+        } finally {
+            getTurnsSpy.mockRestore();
+        }
+
         const retained = await plugin.captureConversationSources(conversation.id);
         const source = { kind: 'conversation' as const, conversationId: conversation.id, messageId: 'user-2',
             role: 'user' as const, contentHash: semanticSourceHash(firstBatch) };
@@ -10614,6 +10649,39 @@ describe('Pagelet feature event scope', () => {
     });
 });
 
+const createMemoryApp = () => ({
+    vault: {
+        on: jest.fn(),
+        getMarkdownFiles: jest.fn(() => []),
+        getAbstractFileByPath: jest.fn(() => null),
+        cachedRead: jest.fn(async () => ''),
+    },
+    workspace: {
+        on: jest.fn(),
+        getActiveFile: jest.fn(() => null),
+        getActiveViewOfType: jest.fn(() => null),
+    },
+    metadataCache: {
+        resolvedLinks: {},
+        unresolvedLinks: {},
+        getFileCache: jest.fn(() => null),
+    },
+    fileManager: {},
+});
+
+const createMemoryTarget = () => {
+    const target = {
+        notify: jest.fn<(message: string, duration?: number) => boolean>(() => true),
+        showMemory: jest.fn<(card: ChatMemoryCard | null) => void>(),
+        disposed: false,
+    };
+    const cards: (ChatMemoryCard | null)[] = [];
+    target.showMemory.mockImplementation(card => {
+        cards.push(card);
+    });
+    return { target, cards };
+};
+
 describe('manual Memory action guard', () => {
     it('prevents a second manual Memory action while the first one is still running', async () => {
         mockNoticeMessages.length = 0;
@@ -10723,6 +10791,429 @@ describe('manual Memory action guard', () => {
 
         releaseChatAction();
         await chatRun;
+    });
+
+    it('routes a Chat Memory configuration failure to its bound target without a native Notice', async () => {
+        mockNoticeMessages.length = 0;
+        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        installPluginShellOwners(plugin);
+        plugin.app = {};
+        plugin.settings = {};
+        plugin.chatHistoryManager = {};
+        plugin.log = jest.fn();
+        plugin.getAISetupIssue = jest.fn(() => 'Configure Memory before using it.');
+        plugin.getAIReadiness = jest.fn(() => ({ ready: false }));
+        plugin.showTechnicalMemoryStatus = jest.fn(async () => undefined);
+        plugin.onMemoryStatusChanged = jest.fn(() => jest.fn());
+        plugin.onSettingsChanged = jest.fn(() => jest.fn());
+        plugin.scheduleMemoryExtractionAfterChatTurn = jest.fn();
+        plugin.createAiServiceHost = jest.fn(() => ({}));
+        plugin.memoryManager = {
+            prepareFromCommand: jest.fn(async () => undefined),
+            showPreparationProgress: jest.fn(() => false),
+        };
+        const target = {
+            notify: jest.fn<(message: string, duration?: number) => boolean>(() => true),
+            showMemory: jest.fn<(card: import('../src/memory/MemoryStatusPort').ChatMemoryCard | null) => void>(),
+        };
+
+        const host = plugin.createChatHost();
+        await host.memoryStatus.prepareFromCommand(target);
+
+        expect(target.notify).toHaveBeenCalledWith('Configure Memory before using it.', 5000);
+        expect(plugin.memoryManager.prepareFromCommand).not.toHaveBeenCalled();
+        expect(mockNoticeMessages).toEqual([]);
+    });
+
+    it('routes Chat Memory preparation through the production Chat service wiring', async () => {
+        const { DEFAULT_SETTINGS } = jest.requireActual<typeof import('../src/settings')>('../src/settings');
+        const plugin = new PluginManager(createMemoryApp() as never, { id: 'personal-assistant' } as never);
+        plugin.settings = {
+            ...DEFAULT_SETTINGS,
+            aiProvider: 'openai',
+            baseURL: 'https://example.invalid',
+            chatModelName: 'chat-model',
+            policyModelName: 'policy-model',
+            embeddingModelName: 'embedding-model',
+            qwenThinkingEnabled: false,
+            webSearchEnabled: false,
+            operationsProactiveSaveSuggestionsEnabled: false,
+            memoryEnabled: true,
+            memoryAutoCheckBeforeChat: true,
+            memoryApprovalPolicy: 'always',
+            debug: false,
+        } as never;
+        (plugin as unknown as { unloading: boolean }).unloading = false;
+        plugin.log = jest.fn();
+        plugin.getAIReadiness = jest.fn(() => ({ ready: true })) as unknown as typeof plugin.getAIReadiness;
+        plugin.getAISetupIssue = jest.fn(() => null);
+        (plugin as unknown as { agentDebugIntegration: unknown }).agentDebugIntegration = {
+            service: { startRun: jest.fn(() => undefined) },
+        };
+        (plugin as unknown as { memoryStatusNotifier: { schedule: () => void } }).memoryStatusNotifier = {
+            schedule: jest.fn(),
+        };
+        let onProgress: ((event: { phase: 'writing'; filesDone?: number; filesTotal?: number }) => void) | undefined;
+        let resolveRebuildStarted!: () => void;
+        const rebuildStarted = new Promise<void>(resolve => { resolveRebuildStarted = resolve; });
+        let resolveRebuild: (summary: {
+            aborted: boolean;
+            updated: number;
+            failed: number;
+            preparedRebuildHandle: string;
+        }) => void = () => undefined;
+        const vss = {
+            getEmbeddingConfigurationIdentity: jest.fn(() => 'connection-a'),
+            getMemoryReadiness: jest.fn(async () => ({
+                reason: 'first-use',
+                action: 'rebuild',
+                notesToCheck: 3,
+                requiresApproval: true,
+                canAnswerNow: true,
+            })),
+            getMemoryStatusSnapshot: jest.fn(() => ({
+                status: 'unknown',
+                dirtyCount: 0,
+                verificationPending: 0,
+            })),
+            getStats: jest.fn(async () => ({
+                status: 'ready',
+                backend: 'sqlite-wasm-opfs-sahpool',
+                chunkCount: 6,
+                fileCount: 5,
+                storagePersisted: true,
+                fallbackMode: false,
+            })),
+            getMaintenanceState: jest.fn(() => ({
+                dirtyCount: 0,
+                verificationPending: 0,
+            })),
+            consumeFirstUseEligibility: jest.fn(async () => true),
+            recordPreparationAttempt: jest.fn(async () => undefined),
+            rebuildLocalIndex: jest.fn(async (options?: {
+                onProgress?: (event: { phase: 'writing'; filesDone?: number; filesTotal?: number }) => void;
+            }) => {
+                onProgress = options?.onProgress;
+                resolveRebuildStarted();
+                return new Promise(resolve => {
+                    resolveRebuild = resolve;
+                });
+            }),
+            admitPreparedRebuild: jest.fn(async () => true),
+            rollbackPreparedRebuild: jest.fn(async () => true),
+            searchHybrid: jest.fn(async () => []),
+        };
+        plugin.vss = vss as never;
+        plugin.saveSettings = jest.fn(async () => undefined);
+        (plugin as unknown as { persistMemoryAdmissionSettings: () => Promise<void> })
+            .persistMemoryAdmissionSettings = jest.fn(async () => plugin.saveSettings());
+        (plugin as unknown as { updateMemorySetting: (key: string, value: unknown) => void })
+            .updateMemorySetting = jest.fn((key: string, value: unknown) => {
+                (plugin.settings as unknown as Record<string, unknown>)[key] = value;
+            });
+        (plugin as unknown as { notifyStatusChanged: () => void }).notifyStatusChanged = jest.fn();
+        const ActualMemoryManager = jest.requireActual<typeof import('../src/memory-manager')>(
+            '../src/memory-manager',
+        ).MemoryManager;
+        const memoryManager = new ActualMemoryManager(plugin as never, vss as never);
+        plugin.memoryManager = memoryManager;
+
+        const a = createMemoryTarget();
+        const b = createMemoryTarget();
+        const chatHost = (plugin as unknown as {
+            createChatHost: () => import('../src/chat/ChatHost').ChatHost;
+        }).createChatHost();
+        const aService = chatHost.createChatService(a.target);
+        const bService = chatHost.createChatService(b.target);
+        const aServiceHost = (aService as unknown as {
+            host: import('../src/ai-services/AiServiceHost').AiServiceHost;
+        }).host;
+
+        try {
+            const decision = await aServiceHost.memorySearch.ensureReadyForChat(
+                'bridge query',
+                undefined,
+                new AbortController().signal,
+                { backgroundPreparation: true },
+            );
+            expect(decision).toMatchObject({
+                decision: 'answer-now',
+                preparationState: 'running',
+            });
+
+            await rebuildStarted;
+            expect(memoryManager.getActivePreparationStatus()).toMatchObject({
+                action: 'rebuild',
+            });
+            onProgress?.({ phase: 'writing', filesDone: 2, filesTotal: 3 });
+            expect(a.cards.at(-1)?.progress).toMatchObject({
+                message: 'Saving memory',
+                done: 2,
+                total: 3,
+            });
+
+            resolveRebuild({
+                aborted: false,
+                updated: 3,
+                failed: 0,
+                preparedRebuildHandle: 'prepared-rebuild',
+            });
+            await memoryManager.waitForIdle();
+
+            expect(memoryManager.getStatusSnapshot().lastPreparation).toMatchObject({
+                action: 'rebuild',
+                outcome: 'completed',
+            });
+            expect(a.target.notify).toHaveBeenCalledTimes(1);
+            expect(a.target.notify).toHaveBeenCalledWith('Memory is ready. Your notes were not changed.', 3000);
+            expect(a.cards.at(-1)).toBeNull();
+            expect(b.target.notify).not.toHaveBeenCalled();
+            expect(b.target.showMemory).not.toHaveBeenCalled();
+            expect(vss.searchHybrid).not.toHaveBeenCalled();
+            expect(mockNoticeMessages).toEqual([]);
+
+            await plugin.showTechnicalMemoryStatus(a.target, 'status');
+            expect(a.cards.at(-1)).toMatchObject({
+                title: 'Memory diagnostics',
+                summary: 'Ready',
+                details: expect.arrayContaining([
+                    { label: 'Indexed', value: '6 chunks across 5 files' },
+                    { label: 'Last operation', value: 'Prepare memory' },
+                    { label: 'Last result', value: 'Completed' },
+                ]),
+            });
+        } finally {
+            aService.dispose();
+            bService.dispose();
+        }
+    });
+
+    it('keeps real Manager diagnostics cards current across deferred stats reads', async () => {
+        const { DEFAULT_SETTINGS } = jest.requireActual<typeof import('../src/settings')>('../src/settings');
+        const plugin = new PluginManager(createMemoryApp() as never, { id: 'personal-assistant' } as never);
+        plugin.settings = {
+            ...DEFAULT_SETTINGS,
+            memoryEnabled: true,
+        } as never;
+        plugin.log = jest.fn();
+        (plugin as unknown as { notifyStatusChanged: () => void }).notifyStatusChanged = jest.fn();
+
+        type StatsResult = {
+            status: 'ready';
+            backend: string;
+            chunkCount: number;
+            fileCount: number;
+            storagePersisted: boolean;
+            fallbackMode: boolean;
+        };
+        type DeferredStats = {
+            resolve: (stats: StatsResult) => void;
+            reject: (error: Error) => void;
+        };
+        const statsReads: DeferredStats[] = [];
+        const vss = {
+            getEmbeddingConfigurationIdentity: jest.fn(() => 'status-connection'),
+            getMaintenanceState: jest.fn(() => ({
+                dirtyCount: 1,
+                verificationPending: 2,
+            })),
+            getMemoryStatusSnapshot: jest.fn(() => ({
+                status: 'ready',
+                dirtyCount: 1,
+                verificationPending: 2,
+            })),
+            getStats: jest.fn(() => new Promise<StatsResult>((resolve, reject) => {
+                statsReads.push({ resolve, reject });
+            })),
+            rebuildLexicalIndex: jest.fn(async () => ({ aborted: false })),
+        };
+        plugin.vss = vss as never;
+        const ActualMemoryManager = jest.requireActual<typeof import('../src/memory-manager')>(
+            '../src/memory-manager',
+        ).MemoryManager;
+        const memoryManager = new ActualMemoryManager(plugin as never, vss as never);
+        plugin.memoryManager = memoryManager;
+
+        const success = createMemoryTarget();
+        const successRead = plugin.showTechnicalMemoryStatus(success.target, 'status');
+        statsReads[0]!.resolve({
+            status: 'ready',
+            backend: 'sqlite-wasm-opfs-sahpool',
+            chunkCount: 6,
+            fileCount: 5,
+            storagePersisted: true,
+            fallbackMode: false,
+        });
+        await successRead;
+        expect(success.cards.at(-1)).toMatchObject({
+            title: 'Memory diagnostics',
+            summary: 'Ready',
+            details: expect.arrayContaining([
+                { label: 'Indexed', value: '6 chunks across 5 files' },
+                { label: 'Backend', value: 'sqlite-wasm-opfs-sahpool' },
+                { label: 'Maintenance', value: '1 dirty, 2 verification pending', tone: 'warning' },
+            ]),
+            notes: [],
+        });
+
+        const closed = createMemoryTarget();
+        const closedRead = plugin.showTechnicalMemoryStatus(closed.target, 'status');
+        expect(closed.cards).toHaveLength(1);
+        closed.cards[0]?.onClose?.();
+        statsReads[1]!.reject(new Error('closed read'));
+        await closedRead;
+        expect(closed.cards).toHaveLength(1);
+
+        const failed = createMemoryTarget();
+        const failedRead = plugin.showTechnicalMemoryStatus(failed.target, 'status');
+        statsReads[2]!.reject(new Error('failed read'));
+        await failedRead;
+        expect(failed.cards.at(-1)).toMatchObject({
+            title: 'Memory diagnostics',
+            summary: 'Could not read Memory status.',
+            summaryTone: 'danger',
+            details: [],
+            notes: [],
+        });
+
+        const preparation = createMemoryTarget();
+        const preparationRead = plugin.showTechnicalMemoryStatus(preparation.target, 'status');
+        const diagnosticTarget = createMemoryTarget();
+        const prepareResult = await memoryManager.prepareMemory({
+            reason: 'lexical-profile-stale',
+            action: 'rebuild-lexical',
+            notesToCheck: 0,
+            requiresApproval: false,
+            canAnswerNow: true,
+        }, diagnosticTarget.target);
+
+        expect(prepareResult).toMatchObject({ ok: true, partial: false });
+        const inProgress = preparation.cards.find(card => card?.summary === 'Memory action in progress');
+        expect(inProgress).toMatchObject({
+            progress: { message: 'Preparing memory...' },
+        });
+        expect(inProgress?.details).not.toContainEqual(
+            expect.objectContaining({ label: 'Progress' }),
+        );
+
+        const settledCard = preparation.cards.at(-1);
+        expect(settledCard).toMatchObject({
+            title: 'Memory diagnostics',
+            summary: 'Completed',
+            details: expect.arrayContaining([
+                { label: 'Last operation', value: 'Prepare memory' },
+                { label: 'Last result', value: 'Completed' },
+            ]),
+        });
+        expect(settledCard?.progress).toBeUndefined();
+        expect(diagnosticTarget.target.notify).toHaveBeenCalledWith(
+            'Memory search is ready. Your notes were not changed.',
+            3000,
+        );
+
+        statsReads[3]!.reject(new Error('late read failure'));
+        await preparationRead;
+        expect(preparation.cards.at(-1)).toBe(settledCard);
+
+        const failedWithHistory = createMemoryTarget();
+        const failedWithHistoryRead = plugin.showTechnicalMemoryStatus(failedWithHistory.target, 'status');
+        statsReads[4]!.reject(new Error('failed read with history'));
+        await failedWithHistoryRead;
+        expect(failedWithHistory.cards.at(-1)).toMatchObject({
+            title: 'Memory diagnostics',
+            summary: 'Could not read Memory status.',
+            summaryTone: 'danger',
+            details: expect.arrayContaining([
+                { label: 'Last operation', value: 'Prepare memory' },
+                { label: 'Last result', value: 'Completed' },
+            ]),
+        });
+    });
+
+    it('does not consume the first Chat insight notice receipt when its target cannot display it', () => {
+        mockNoticeMessages.length = 0;
+        const localStorageHarness = installMockWindowLocalStorage();
+        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        installPluginShellOwners(plugin);
+        plugin.t = jest.fn(() => 'Chat can now learn from your conversations.');
+        plugin.chatInsightNoticeChecked = false;
+        const hiddenTarget = {
+            notify: jest.fn<(message: string, duration?: number) => boolean>(() => false),
+            showMemory: jest.fn(),
+        };
+        const visibleTarget = {
+            notify: jest.fn<(message: string, duration?: number) => boolean>(() => true),
+            showMemory: jest.fn(),
+        };
+
+        try {
+            plugin.surfaceChatInsightNotice(hiddenTarget);
+            expect(hiddenTarget.notify).toHaveBeenCalledWith('Chat can now learn from your conversations.', 12000);
+            expect(localStorageHarness.storage.setItem).not.toHaveBeenCalled();
+            expect(plugin.chatInsightNoticeChecked).toBe(false);
+
+            plugin.surfaceChatInsightNotice(visibleTarget);
+            expect(visibleTarget.notify).toHaveBeenCalledWith('Chat can now learn from your conversations.', 12000);
+            expect(localStorageHarness.storage.setItem).toHaveBeenCalledWith('pa-chat-insight-memory-notice', '1');
+            expect(plugin.chatInsightNoticeChecked).toBe(true);
+
+            plugin.surfaceChatInsightNotice(visibleTarget);
+            expect(visibleTarget.notify).toHaveBeenCalledTimes(1);
+            expect(mockNoticeMessages).toEqual([]);
+        } finally {
+            localStorageHarness.restore();
+        }
+    });
+
+    it('does not surface the first Chat insight notice from a stale insight action binding', async () => {
+        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        installPluginShellOwners(plugin);
+        let bindingCurrent = true;
+        const userPrompt = 'Use alpha for the handoff.';
+        const binding = {
+            runId: 'run',
+            userMessageId: 'user-1',
+            userPrompt,
+            userPromptHash: semanticSourceHash(userPrompt),
+            conversationId: 'conversation',
+            isCurrent: () => bindingCurrent,
+        };
+        plugin.settings = { memoryEnabled: true };
+        plugin.chatHistoryManager = {};
+        plugin.memoryAdmissionCoordinator = {};
+        plugin.deviceMemoryGovernanceRepository = {
+            initialize: jest.fn(async () => {
+                bindingCurrent = false;
+                return {
+                    revisions: [{ claimId: 'claim', id: 'revision', agentInsight: { dependencies: [] } }],
+                    suppressionMarkers: [],
+                };
+            }),
+        };
+        plugin.memoryGovernanceOpaqueVaultKey = 'test';
+        plugin.memoryGovernanceBootstrapState = 'ready';
+        plugin.stagedAgentInsightProposals = new Map();
+        plugin.canRunMemoryExtractionRuntime = () => true;
+        plugin.surfaceChatInsightNotice = jest.fn();
+        const target = {
+            notify: jest.fn<(message: string, duration?: number) => boolean>(() => true),
+            showMemory: jest.fn(),
+        };
+
+        const result = await plugin.stageAgentInsightProposal({
+            action: 'propose',
+            subject: 'Alpha',
+            applicability: 'handoff planning',
+            conclusion: 'Use alpha for the handoff.',
+            evidence: [{ conversationId: 'current', messageId: 'current-user', current: true }],
+            targetClaimId: 'claim',
+            expectedRevisionId: 'revision',
+            assessment: 'low',
+        }, binding, 'tool-call', completeInputLineage([{ kind: 'user-text', messageId: 'user-1' }]), target);
+
+        expect(result).toMatchObject({ kind: 'agent-insight-action', status: 'staged' });
+        expect(plugin.stagedAgentInsightProposals.size).toBe(1);
+        expect(plugin.surfaceChatInsightNotice).not.toHaveBeenCalled();
     });
 });
 
