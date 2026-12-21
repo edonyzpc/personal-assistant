@@ -16,10 +16,10 @@ const mockNoticeMessages: string[] = [];
 jest.mock('obsidian', () => {
     class MockTFile {
         path: string;
-        stat: any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        stat: any;
         extension: string;
         name: string;
-        constructor(path: string, stat: any = {}, extension: string = 'md', name: string = path) { // eslint-disable-line @typescript-eslint/no-explicit-any
+        constructor(path: string, stat: any = {}, extension: string = 'md', name: string = path) {
             this.path = path;
             this.stat = stat;
             this.extension = extension;
@@ -49,7 +49,7 @@ jest.mock('obsidian', () => {
 jest.mock('../src/ai-services/service', () => {
     return {
         AIService: class {
-            constructor(..._args: any[]) { } // eslint-disable-line @typescript-eslint/no-explicit-any
+            constructor(..._args: any[]) { }
         }
     };
 });
@@ -57,7 +57,7 @@ jest.mock('../src/ai-services/service', () => {
 jest.mock('../src/ai-services/ai-utils', () => {
     return {
         AIUtils: class {
-            constructor(..._args: any[]) { } // eslint-disable-line @typescript-eslint/no-explicit-any
+            constructor(..._args: any[]) { }
             getDocumentContent(markdown: string) { return { content: markdown }; }
             cleanMarkdownContent(content: string) { return content; }
             createEmbeddings = jest.fn(async () => ({
@@ -673,7 +673,7 @@ const createPlugin = (overrides: Record<string, unknown> = {}) => {
         read: jest.fn<(file: TFile) => Promise<string>>(async (file) => mockAdapter.read(file.path)),
     };
 
-    const plugin: any = { // eslint-disable-line @typescript-eslint/no-explicit-any
+    const plugin: any = {
         settings: {
             apiToken: 'token',
             vssCacheExcludePath: [],
@@ -704,8 +704,8 @@ const clearMockSqliteIndex = (): void => {
     delete (globalThis as { __mockSqliteVectorIndexFactory?: () => VectorIndex }).__mockSqliteVectorIndexFactory;
 };
 
-const createTFile = (path: string, stat: any = {}, extension: string = 'md', name: string = path): TFile => { // eslint-disable-line @typescript-eslint/no-explicit-any
-    const FileCtor = TFile as unknown as { new(path: string, stat: any, extension?: string, name?: string): TFile }; // eslint-disable-line @typescript-eslint/no-explicit-any
+const createTFile = (path: string, stat: any = {}, extension: string = 'md', name: string = path): TFile => {
+    const FileCtor = TFile as unknown as { new(path: string, stat: any, extension?: string, name?: string): TFile };
     return new FileCtor(path, stat, extension, name);
 };
 
@@ -726,20 +726,20 @@ function createReadyMarker(overrides: Partial<VSSIndexMarker> = {}): VSSIndexMar
 }
 
 function attachReadyIndex(vss: VSS, index: FakeVectorIndex): void {
-    (vss as any).initialized = true; // eslint-disable-line @typescript-eslint/no-explicit-any
-    (vss as any).deviceId = 'device-1'; // eslint-disable-line @typescript-eslint/no-explicit-any
-    (vss as any).profile = { // eslint-disable-line @typescript-eslint/no-explicit-any
+    (vss as any).initialized = true;
+    (vss as any).deviceId = 'device-1';
+    (vss as any).profile = {
         provider: 'openai',
         baseURL: '',
         model: 'model',
         dimensions: 1024,
         distanceMetric: 'COSINE',
     };
-    (vss as any).index = index; // eslint-disable-line @typescript-eslint/no-explicit-any
-    (vss as any).status = 'ready'; // eslint-disable-line @typescript-eslint/no-explicit-any
-    (vss as any).localStateReady = true; // eslint-disable-line @typescript-eslint/no-explicit-any
-    (vss as any).localStateHydrated = true; // eslint-disable-line @typescript-eslint/no-explicit-any
-    (vss as any).marker = createReadyMarker({ // eslint-disable-line @typescript-eslint/no-explicit-any
+    (vss as any).index = index;
+    (vss as any).status = 'ready';
+    (vss as any).localStateReady = true;
+    (vss as any).localStateHydrated = true;
+    (vss as any).marker = createReadyMarker({
         deviceId: 'device-1',
         chunkCount: index.records.size,
         fileCount: index.records.size,
@@ -761,8 +761,8 @@ describe('VSS SQLite/WASM lifecycle', () => {
             memorySelection: { revision: 'a', cause: 'configuration-change' }, migrationVersion: 1,
         };
         const vss = new VSS(plugin, 'cache');
-        const storage = (vss as any).getLegacyStorageTarget(); // eslint-disable-line @typescript-eslint/no-explicit-any
-        const scope = (vss as any).getVaultStorageScope().safeName; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const storage = (vss as any).getLegacyStorageTarget();
+        const scope = (vss as any).getVaultStorageScope().safeName;
         const profile = (model: string): EmbeddingProfile => ({ provider: 'openai', baseURL: 'https://api.openai.com/v1', model, dimensions: 1024, distanceMetric: 'COSINE' });
         const entryA = createMemoryProfileEntry(scope, profile(modelA), 'configuration-change');
         const entryB = createMemoryProfileEntry(scope, profile(modelB), 'configuration-change');
@@ -802,7 +802,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
         await expect(bState.getRebuildGuard()).resolves.toEqual(guard);
         expect(a.reset).not.toHaveBeenCalled();
         expect(b.reset).not.toHaveBeenCalled();
-        expect((vss as any).aiUtils.createEmbeddings).not.toHaveBeenCalled(); // eslint-disable-line @typescript-eslint/no-explicit-any
+        expect((vss as any).aiUtils.createEmbeddings).not.toHaveBeenCalled();
         await vss.dispose();
         const reloaded = new VSS(plugin, 'cache');
         await expect(reloaded.getMemoryReadiness()).resolves.toMatchObject({ reason: 'ready' });
@@ -832,7 +832,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
             started.resolve();
             return embedding.promise;
         });
-        (vss as any).aiUtils.createEmbeddings.mockResolvedValue({ embedQuery }); // eslint-disable-line @typescript-eslint/no-explicit-any
+        (vss as any).aiUtils.createEmbeddings.mockResolvedValue({ embedQuery });
         const executeEmbeddingInvoke = jest.fn((invoke: () => Promise<number[]>) => invoke());
         const queryEmbeddingOut: { value?: number[]; profileSignature?: string; sourceEpoch?: string } = {};
         const file = createTFile('note.md', { mtime: 1, ctime: 1, size: 8 });
@@ -891,7 +891,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
     it('preserves an unknown legacy copy while a new profile remains manual preparation only', async () => {
         const { plugin, vss, vssStateStore, legacy, entryA } = await createProfiles();
         await vssStateStore.setProfileCatalog({ version: 1, entries: [], firstUse: 'consumed',
-            legacy: { state: 'unknown', storage: (vss as any).getLegacyStorageTarget() } }); // eslint-disable-line @typescript-eslint/no-explicit-any
+            legacy: { state: 'unknown', storage: (vss as any).getLegacyStorageTarget() } });
         await vssStateStore.forProfile(entryA.profileId).replaceRebuildState({ marker: null, dirtyJournal: new Map(), guard: null });
         legacy.inspectStorage.mockResolvedValue({ state: 'unknown', reason: 'locked' });
         const empty = new FakeVectorIndex();
@@ -901,7 +901,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
         expect(legacy.initialize).not.toHaveBeenCalled();
         expect(legacy.reset).not.toHaveBeenCalled();
         expect(legacy.removeStorage).not.toHaveBeenCalled();
-        expect((vss as any).aiUtils.createEmbeddings).not.toHaveBeenCalled(); // eslint-disable-line @typescript-eslint/no-explicit-any
+        expect((vss as any).aiUtils.createEmbeddings).not.toHaveBeenCalled();
         await vss.dispose();
         const reloaded = new VSS(plugin, 'cache');
         await expect(reloaded.getMemoryReadiness()).resolves.toMatchObject({ reason: 'settings-changed' });
@@ -922,8 +922,8 @@ describe('VSS SQLite/WASM lifecycle', () => {
             await blocked;
             await original(dirty);
         });
-        (vss as any).markDirtyPath('a-change.md'); // eslint-disable-line @typescript-eslint/no-explicit-any
-        const saving = (vss as any).persistDirtyJournal(); // eslint-disable-line @typescript-eslint/no-explicit-any
+        (vss as any).markDirtyPath('a-change.md');
+        const saving = (vss as any).persistDirtyJournal();
         await entered;
         select('b');
         const switching = vss.getMemoryReadiness();
@@ -945,12 +945,12 @@ describe('VSS SQLite/WASM lifecycle', () => {
         const failed = new VSS(plugin, 'cache');
         await expect(failed.getMemoryReadiness()).resolves.toMatchObject({ reason: 'unavailable', action: 'none' });
         expect(index.reset).not.toHaveBeenCalled();
-        expect((failed as any).aiUtils.createEmbeddings).not.toHaveBeenCalled(); // eslint-disable-line @typescript-eslint/no-explicit-any
+        expect((failed as any).aiUtils.createEmbeddings).not.toHaveBeenCalled();
         await failed.dispose();
         fail.mockRestore();
         const reloaded = new VSS(plugin, 'cache');
         await expect(reloaded.getMemoryReadiness()).resolves.toMatchObject({ reason: 'settings-changed', requiresApproval: true });
-        expect((reloaded as any).aiUtils.createEmbeddings).not.toHaveBeenCalled(); // eslint-disable-line @typescript-eslint/no-explicit-any
+        expect((reloaded as any).aiUtils.createEmbeddings).not.toHaveBeenCalled();
         await reloaded.dispose();
     });
 
@@ -960,7 +960,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
         await vssStateStore.setProfileCatalog({ ...catalog, entries: [], legacy: { ...catalog.legacy, state: 'unknown' } });
         await vssStateStore.forProfile(entryA.profileId).replaceRebuildState({ marker: null, dirtyJournal: new Map(), guard: null });
         await vssStateStore.forProfile(entryB.profileId).replaceRebuildState({ marker: null, dirtyJournal: new Map(), guard: null });
-        const scope = (vss as any).getVaultStorageScope().safeName; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const scope = (vss as any).getVaultStorageScope().safeName;
         await vssStateStore.setMarker(createReadyMarker({ profileSignature: getEmbeddingProfileSignature(entryB.profile), opfsScope: scope }));
         const empty = new FakeVectorIndex();
         (globalThis as { __mockSqliteVectorIndexFactory?: (options?: { databaseName?: string }) => unknown }).__mockSqliteVectorIndexFactory =
@@ -973,7 +973,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
         await expect(vssStateStore.getMarker()).resolves.toMatchObject({ profileSignature: getEmbeddingProfileSignature(entryB.profile) });
         expect(a.reset).not.toHaveBeenCalled();
         expect(b.reset).not.toHaveBeenCalled();
-        expect((vss as any).aiUtils.createEmbeddings).not.toHaveBeenCalled(); // eslint-disable-line @typescript-eslint/no-explicit-any
+        expect((vss as any).aiUtils.createEmbeddings).not.toHaveBeenCalled();
         await vss.dispose();
     });
 
@@ -1031,7 +1031,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
         const unavailable = jest.spyOn(state, 'setProfileCatalog').mockRejectedValueOnce(new Error('write unavailable'));
         await expect(initial.consumeFirstUseEligibility()).resolves.toBe(false);
         expect(empty.reset).not.toHaveBeenCalled();
-        expect((initial as any).aiUtils.createEmbeddings).not.toHaveBeenCalled(); // eslint-disable-line @typescript-eslint/no-explicit-any
+        expect((initial as any).aiUtils.createEmbeddings).not.toHaveBeenCalled();
         unavailable.mockRestore();
         await expect(initial.consumeFirstUseEligibility()).resolves.toBe(true);
         await initial.dispose();
@@ -1055,7 +1055,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
         setMockSqliteIndex(new FakeVectorIndex());
         const vss = new VSS(plugin, 'cache');
         await expect(vss.getMemoryReadiness()).resolves.toMatchObject({ reason: 'settings-changed', action: 'rebuild', requiresApproval: true });
-        expect((vss as any).aiUtils.createEmbeddings).not.toHaveBeenCalled(); // eslint-disable-line @typescript-eslint/no-explicit-any
+        expect((vss as any).aiUtils.createEmbeddings).not.toHaveBeenCalled();
         await vss.dispose();
     });
 
@@ -1130,7 +1130,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
     it('returns cloned cached readiness and maintenance counts', () => {
         const { plugin } = createPlugin();
         const vss = new VSS(plugin, 'cache');
-        const internal = vss as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const internal = vss as any;
         internal.initialized = true;
         internal.localStateHydrated = true;
         internal.status = 'ready';
@@ -1195,7 +1195,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
     ] as const)('maps hydrated %s state to %s', (internalStatus, expectedStatus) => {
         const { plugin } = createPlugin();
         const vss = new VSS(plugin, 'cache');
-        const internal = vss as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const internal = vss as any;
         internal.initialized = true;
         internal.localStateHydrated = true;
         internal.status = internalStatus;
@@ -1258,7 +1258,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
         const vss = new VSS(plugin, 'cache');
         const marker = createReadyMarker({
             deviceId: 'previous-device',
-            opfsScope: (vss as any).getVaultStorageScope().safeName, // eslint-disable-line @typescript-eslint/no-explicit-any
+            opfsScope: (vss as any).getVaultStorageScope().safeName,
         });
         await vssStateStore.setMarker(marker);
 
@@ -1266,7 +1266,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
         await expect(vssStateStore.getMarker()).resolves.toEqual(marker);
         expect(vss.getMemoryStatusSnapshot()).toMatchObject({ status: 'ready' });
         expect(index.reset).not.toHaveBeenCalled();
-        expect((vss as any).aiUtils.createEmbeddings).not.toHaveBeenCalled(); // eslint-disable-line @typescript-eslint/no-explicit-any
+        expect((vss as any).aiUtils.createEmbeddings).not.toHaveBeenCalled();
         await vss.dispose();
     });
 
@@ -1287,7 +1287,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
         index.records.set(changed.path, { path: changed.path, contentHash: 'old-hash', mtime: 1, size: 1, status: 'ready', updatedAt: 1 });
         setMockSqliteIndex(index);
         const vss = new VSS(plugin, 'cache');
-        const internal = vss as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const internal = vss as any;
         internal.waitForEmbeddingThrottle = jest.fn(async () => undefined);
         const embedDocuments = jest.fn(async (texts: string[]) => texts.map(() => [1, 0]));
         internal.aiUtils.createEmbeddings.mockResolvedValue({ embedDocuments, embedQuery: jest.fn() });
@@ -1321,7 +1321,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
         expect(index.initialize).not.toHaveBeenCalled();
         await expect(vss.getMemoryReadiness()).resolves.toMatchObject({ reason: 'ready', action: 'none' });
         expect(index.reset).not.toHaveBeenCalled();
-        expect((vss as any).aiUtils.createEmbeddings).not.toHaveBeenCalled(); // eslint-disable-line @typescript-eslint/no-explicit-any
+        expect((vss as any).aiUtils.createEmbeddings).not.toHaveBeenCalled();
         await vss.dispose();
     });
 
@@ -1337,7 +1337,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
         await expect(vss.getMemoryReadiness()).resolves.toMatchObject({ reason: 'unavailable', action: 'none' });
         await expect(vss.getMemoryReadiness()).resolves.toMatchObject({ reason: 'ready', action: 'none' });
         expect(index.reset).not.toHaveBeenCalled();
-        expect((vss as any).aiUtils.createEmbeddings).not.toHaveBeenCalled(); // eslint-disable-line @typescript-eslint/no-explicit-any
+        expect((vss as any).aiUtils.createEmbeddings).not.toHaveBeenCalled();
         await vss.dispose();
     });
 
@@ -1358,7 +1358,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
         await expect(vss.getMemoryReadiness()).resolves.toMatchObject({ reason: 'ready', action: 'none' });
         expect(index.initialize).toHaveBeenCalledTimes(1);
         expect(index.reset).not.toHaveBeenCalled();
-        expect((vss as any).markerRecoverySuppressed).toBe(false); // eslint-disable-line @typescript-eslint/no-explicit-any
+        expect((vss as any).markerRecoverySuppressed).toBe(false);
         await vss.dispose();
     });
 
@@ -1373,7 +1373,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
         const reading = vss.getMemoryReadiness();
         await stateStore.waitForMarkerWrite();
         expect(vss.getMemoryStatusSnapshot().status).not.toBe('ready');
-        if (outcome === 'generation-change') (vss as any).stateGeneration++; // eslint-disable-line @typescript-eslint/no-explicit-any
+        if (outcome === 'generation-change') (vss as any).stateGeneration++;
         if (outcome === 'profile-change') plugin.settings.embeddingModelName = 'new-model';
         const disposing = outcome === 'closing' ? vss.dispose() : null;
         stateStore.releaseMarkerWrite();
@@ -1403,7 +1403,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
         await expect(vssStateStore.getMarker()).resolves.toBeNull();
         expect(openingIndex.dispose).toHaveBeenCalledTimes(phase === 'opening' ? 1 : 0);
         expect(openingIndex.reset).not.toHaveBeenCalled();
-        expect((vss as any).aiUtils.createEmbeddings).not.toHaveBeenCalled(); // eslint-disable-line @typescript-eslint/no-explicit-any
+        expect((vss as any).aiUtils.createEmbeddings).not.toHaveBeenCalled();
 
         const incompatibleIndex = new FakeVectorIndex();
         incompatibleIndex.status = 'stale';
@@ -1422,7 +1422,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
         setMockSqliteIndex(index);
         const vss = new VSS(plugin, 'cache');
         await vss.initialize();
-        const opening = (vss as any).ensureIndex({ allowFallback: false, mode: 'foreground' }); // eslint-disable-line @typescript-eslint/no-explicit-any
+        const opening = (vss as any).ensureIndex({ allowFallback: false, mode: 'foreground' });
         await index.waitForInitializeStarted();
         const readiness = vss.getMemoryReadiness();
         const stats = vss.getStats({ mode: 'manual' });
@@ -1455,9 +1455,9 @@ describe('VSS SQLite/WASM lifecycle', () => {
             action: 'rebuild',
             requiresApproval: true,
         });
-        expect((vss as any).marker).toBeNull(); // eslint-disable-line @typescript-eslint/no-explicit-any
+        expect((vss as any).marker).toBeNull();
         expect(index.reset).not.toHaveBeenCalled();
-        expect((vss as any).aiUtils.createEmbeddings).not.toHaveBeenCalled(); // eslint-disable-line @typescript-eslint/no-explicit-any
+        expect((vss as any).aiUtils.createEmbeddings).not.toHaveBeenCalled();
         await vss.dispose();
     });
 
@@ -1507,7 +1507,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
         await expect(disposing).resolves.toBeUndefined();
         expect(index.dispose).toHaveBeenCalledTimes(1);
         expect(index.getStats).not.toHaveBeenCalled();
-        expect((vss as any).index).toBeNull(); // eslint-disable-line @typescript-eslint/no-explicit-any
+        expect((vss as any).index).toBeNull();
         expect(plugin.log).not.toHaveBeenCalledWith(
             "Could not recover Memory state from local index",
             expect.anything(),
@@ -1528,7 +1528,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
             throw createMissingFileError();
         });
         const vss = new VSS(plugin, 'cache');
-        const createEmbeddings = (vss as any).aiUtils.createEmbeddings as jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const createEmbeddings = (vss as any).aiUtils.createEmbeddings as jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>;
 
         const summary = await vss.rebuildLocalIndex({ silent: true });
         const readiness = await vss.getMemoryReadiness();
@@ -1601,7 +1601,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
         await reset;
 
         await expect(stateStore.getDirtyJournal()).resolves.toEqual(new Map());
-        expect(((vss as any).dirty as Map<string, DirtyTimestamps>).size).toBe(0); // eslint-disable-line @typescript-eslint/no-explicit-any
+        expect(((vss as any).dirty as Map<string, DirtyTimestamps>).size).toBe(0);
         vss.dispose();
     });
 
@@ -1629,8 +1629,8 @@ describe('VSS SQLite/WASM lifecycle', () => {
 
         await expect(stateStore.getMarker()).resolves.toBeNull();
         await expect(stateStore.getDirtyJournal()).resolves.toEqual(new Map());
-        expect((vss as any).marker).toBeNull(); // eslint-disable-line @typescript-eslint/no-explicit-any
-        expect(((vss as any).dirty as Map<string, DirtyTimestamps>).size).toBe(0); // eslint-disable-line @typescript-eslint/no-explicit-any
+        expect((vss as any).marker).toBeNull();
+        expect(((vss as any).dirty as Map<string, DirtyTimestamps>).size).toBe(0);
         vss.dispose();
     });
 
@@ -1648,7 +1648,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
         const vss = new VSS(plugin, 'cache');
         attachReadyIndex(vss, index);
 
-        const markerWrite = (vss as any).writeLocalIndexState(); // eslint-disable-line @typescript-eslint/no-explicit-any
+        const markerWrite = (vss as any).writeLocalIndexState();
         await index.waitForStatsStarted();
         const reset = vss.resetLocalIndex();
         index.release();
@@ -1656,7 +1656,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
         await reset;
 
         await expect(vssStateStore.getMarker()).resolves.toBeNull();
-        expect((vss as any).marker).toBeNull(); // eslint-disable-line @typescript-eslint/no-explicit-any
+        expect((vss as any).marker).toBeNull();
         vss.dispose();
     });
 
@@ -1682,8 +1682,8 @@ describe('VSS SQLite/WASM lifecycle', () => {
         const { plugin } = createPlugin();
         setMockSqliteIndex(new FakeVectorIndex());
         const vss = new VSS(plugin, 'cache');
-        (vss as any).marker = createReadyMarker(); // eslint-disable-line @typescript-eslint/no-explicit-any
-        (vss as any).status = 'ready'; // eslint-disable-line @typescript-eslint/no-explicit-any
+        (vss as any).marker = createReadyMarker();
+        (vss as any).status = 'ready';
 
         const disposing = vss.dispose();
         const stats = await vss.getStats({ mode: 'manual' });
@@ -1778,8 +1778,8 @@ describe('VSS SQLite/WASM lifecycle', () => {
             if (path === 'second.md') return 'second memory note';
             throw createMissingFileError();
         });
-        (vss as any).waitForEmbeddingThrottle = jest.fn(async () => undefined); // eslint-disable-line @typescript-eslint/no-explicit-any
-        const createEmbeddings = (vss as any).aiUtils.createEmbeddings as jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>; // eslint-disable-line @typescript-eslint/no-explicit-any
+        (vss as any).waitForEmbeddingThrottle = jest.fn(async () => undefined);
+        const createEmbeddings = (vss as any).aiUtils.createEmbeddings as jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>;
 
         await vss.rebuildLocalIndex({ silent: true });
 
@@ -1806,7 +1806,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
         const index = new FakeVectorIndex();
         attachReadyIndex(vss, index);
         mockAdapter.read.mockResolvedValue(exactMarkdown);
-        const createEmbeddings = (vss as any).aiUtils.createEmbeddings as jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const createEmbeddings = (vss as any).aiUtils.createEmbeddings as jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>;
 
         const summary = await vss.rebuildLocalIndex({ silent: true });
 
@@ -1842,8 +1842,8 @@ describe('VSS SQLite/WASM lifecycle', () => {
         const waitForEmbeddingThrottle = jest.fn(async () => {
             boundaryTightened = true;
         });
-        (vss as any).waitForEmbeddingThrottle = waitForEmbeddingThrottle; // eslint-disable-line @typescript-eslint/no-explicit-any
-        const createEmbeddings = (vss as any).aiUtils.createEmbeddings as jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>; // eslint-disable-line @typescript-eslint/no-explicit-any
+        (vss as any).waitForEmbeddingThrottle = waitForEmbeddingThrottle;
+        const createEmbeddings = (vss as any).aiUtils.createEmbeddings as jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>;
 
         const summary = await vss.rebuildLocalIndex({ silent: true });
 
@@ -1877,21 +1877,21 @@ describe('VSS SQLite/WASM lifecycle', () => {
         const vss = new VSS(plugin, 'cache');
         const index = new FakeVectorIndex();
         attachReadyIndex(vss, index);
-        (vss as any).profile = { // eslint-disable-line @typescript-eslint/no-explicit-any
+        (vss as any).profile = {
             provider: 'qwen',
             baseURL: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
             model: 'text-embedding-v4',
             dimensions: 1024,
             distanceMetric: 'COSINE',
         };
-        (vss as any).waitForEmbeddingThrottle = jest.fn(async () => undefined); // eslint-disable-line @typescript-eslint/no-explicit-any
+        (vss as any).waitForEmbeddingThrottle = jest.fn(async () => undefined);
         plugin.getVSSFiles.mockReturnValue(files);
         mockAdapter.read.mockImplementation(async (path) => {
             if (path.startsWith('note-')) return `memory text for ${path}`;
             throw createMissingFileError();
         });
         const embedDocuments = jest.fn(async (texts: string[]) => texts.map((_, index) => [texts.length, index]));
-        const createEmbeddings = (vss as any).aiUtils.createEmbeddings as jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const createEmbeddings = (vss as any).aiUtils.createEmbeddings as jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>;
         createEmbeddings.mockResolvedValue({ embedDocuments, embedQuery: jest.fn() });
         const progressEvents: unknown[] = [];
 
@@ -1926,7 +1926,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
         const index = new FakeVectorIndex();
         attachReadyIndex(vss, index);
         plugin.getVSSFiles.mockReturnValue([staleFile, freshFile]);
-        (vss as any).waitForEmbeddingThrottle = jest.fn(async () => undefined); // eslint-disable-line @typescript-eslint/no-explicit-any
+        (vss as any).waitForEmbeddingThrottle = jest.fn(async () => undefined);
         mockAdapter.read.mockImplementation(async (path) => {
             if (path === 'stale-rebuild.md') return 'stale memory note';
             if (path === 'fresh-rebuild.md') {
@@ -1937,12 +1937,12 @@ describe('VSS SQLite/WASM lifecycle', () => {
             throw createMissingFileError();
         });
         const embedDocuments = jest.fn(async (texts: string[]) => texts.map((_, index) => [index, 1]));
-        const createEmbeddings = (vss as any).aiUtils.createEmbeddings as jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const createEmbeddings = (vss as any).aiUtils.createEmbeddings as jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>;
         createEmbeddings.mockResolvedValue({ embedDocuments, embedQuery: jest.fn() });
 
         const summary = await vss.rebuildLocalIndex({ silent: true });
 
-        const dirtyMap = (vss as any).dirty as Map<string, DirtyTimestamps>; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const dirtyMap = (vss as any).dirty as Map<string, DirtyTimestamps>;
         expect(summary.updated).toBe(1);
         expect(summary.skipped).toBe(1);
         expect(dirtyMap.has('stale-rebuild.md')).toBe(true);
@@ -1962,7 +1962,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
         const index = new FakeVectorIndex();
         attachReadyIndex(vss, index);
         plugin.getVSSFiles.mockReturnValue([renamedFile, freshFile]);
-        (vss as any).waitForEmbeddingThrottle = jest.fn(async () => undefined); // eslint-disable-line @typescript-eslint/no-explicit-any
+        (vss as any).waitForEmbeddingThrottle = jest.fn(async () => undefined);
         mockAdapter.read.mockImplementation(async (path) => {
             if (path === 'rename-source.md') return 'rename source memory';
             if (path === 'fresh-after-rename.md') {
@@ -1975,12 +1975,12 @@ describe('VSS SQLite/WASM lifecycle', () => {
             throw createMissingFileError();
         });
         const embedDocuments = jest.fn(async (texts: string[]) => texts.map((_, index) => [index, 1]));
-        const createEmbeddings = (vss as any).aiUtils.createEmbeddings as jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const createEmbeddings = (vss as any).aiUtils.createEmbeddings as jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>;
         createEmbeddings.mockResolvedValue({ embedDocuments, embedQuery: jest.fn() });
 
         const summary = await vss.rebuildLocalIndex({ silent: true });
 
-        const dirtyMap = (vss as any).dirty as Map<string, DirtyTimestamps>; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const dirtyMap = (vss as any).dirty as Map<string, DirtyTimestamps>;
         expect(summary.updated).toBe(1);
         expect(summary.skipped).toBe(1);
         expect(dirtyMap.has('renamed-target.md')).toBe(true);
@@ -2000,20 +2000,20 @@ describe('VSS SQLite/WASM lifecycle', () => {
         const index = new FakeVectorIndex();
         attachReadyIndex(vss, index);
         mockAdapter.read.mockResolvedValue('memory text for rebuild');
-        (vss as any).waitForEmbeddingThrottle = jest.fn(async () => undefined); // eslint-disable-line @typescript-eslint/no-explicit-any
+        (vss as any).waitForEmbeddingThrottle = jest.fn(async () => undefined);
         const embedStarted = createDeferred<void>();
         const embedRelease = createDeferred<number[][]>();
         const embedDocuments = jest.fn(async () => {
             embedStarted.resolve();
             return embedRelease.promise;
         });
-        const createEmbeddings = (vss as any).aiUtils.createEmbeddings as jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const createEmbeddings = (vss as any).aiUtils.createEmbeddings as jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>;
         createEmbeddings.mockResolvedValue({ embedDocuments, embedQuery: jest.fn() });
 
         const rebuild = vss.rebuildLocalIndex({ silent: true });
         await embedStarted.promise;
 
-        expect((vss as any).status).toBe('initializing'); // eslint-disable-line @typescript-eslint/no-explicit-any
+        expect((vss as any).status).toBe('initializing');
         await expect(vss.searchSimilarity('query')).resolves.toEqual([]);
         await expect(vss.getMemoryReadiness()).resolves.toMatchObject({
             reason: 'unavailable',
@@ -2022,7 +2022,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
 
         embedRelease.resolve([[1, 0]]);
         await rebuild;
-        expect((vss as any).status).toBe('ready'); // eslint-disable-line @typescript-eslint/no-explicit-any
+        expect((vss as any).status).toBe('ready');
         vss.dispose();
     });
 
@@ -2037,7 +2037,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
             embedStarted.resolve();
             return embedRelease.promise;
         });
-        const createEmbeddings = (vss as any).aiUtils.createEmbeddings as jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const createEmbeddings = (vss as any).aiUtils.createEmbeddings as jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>;
         createEmbeddings.mockResolvedValue({ embedDocuments: jest.fn(), embedQuery });
 
         const search = vss.searchSimilarity('query');
@@ -2057,7 +2057,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
         const longFile = createTFile('long.md', { size: 9_000, mtime: 1, ctime: 1 }, 'md', 'long.md');
         const shortFile = createTFile('short.md', { size: 20, mtime: 2, ctime: 1 }, 'md', 'short.md');
         attachReadyIndex(vss, index);
-        (vss as any).waitForEmbeddingThrottle = jest.fn(async () => undefined); // eslint-disable-line @typescript-eslint/no-explicit-any
+        (vss as any).waitForEmbeddingThrottle = jest.fn(async () => undefined);
         plugin.getVSSFiles.mockReturnValue([longFile, shortFile]);
         mockAdapter.read.mockImplementation(async (path) => {
             if (path === 'long.md') return 'A'.repeat(9_000);
@@ -2065,7 +2065,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
             throw createMissingFileError();
         });
         const embedDocuments = jest.fn(async (texts: string[]) => texts.map((_, index) => [index, 1]));
-        const createEmbeddings = (vss as any).aiUtils.createEmbeddings as jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const createEmbeddings = (vss as any).aiUtils.createEmbeddings as jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>;
         createEmbeddings.mockResolvedValue({ embedDocuments, embedQuery: jest.fn() });
 
         await vss.rebuildLocalIndex({ silent: true });
@@ -2089,13 +2089,13 @@ describe('VSS SQLite/WASM lifecycle', () => {
         const index = new FakeVectorIndex();
         const file = createTFile('retry.md', { size: 20, mtime: 1, ctime: 1 }, 'md', 'retry.md');
         attachReadyIndex(vss, index);
-        (vss as any).getEmbeddingBatchPolicy = jest.fn(() => ({ // eslint-disable-line @typescript-eslint/no-explicit-any
+        (vss as any).getEmbeddingBatchPolicy = jest.fn(() => ({
             maxBatchItems: 8,
             minRequestGapMs: 0,
             retryDelaysMs: [1],
             createOptions: { batchSize: 8, maxConcurrency: 1, maxRetries: 0 },
         }));
-        (vss as any).waitForEmbeddingThrottle = jest.fn(async () => undefined); // eslint-disable-line @typescript-eslint/no-explicit-any
+        (vss as any).waitForEmbeddingThrottle = jest.fn(async () => undefined);
         plugin.getVSSFiles.mockReturnValue([file]);
         mockAdapter.read.mockImplementation(async (path) => {
             if (path === 'retry.md') return 'retry memory';
@@ -2105,7 +2105,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
         const embedDocuments = jest.fn<(texts: string[]) => Promise<number[][]>>()
             .mockRejectedValueOnce(rateLimitError)
             .mockResolvedValueOnce([[1, 0]]);
-        const createEmbeddings = (vss as any).aiUtils.createEmbeddings as jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const createEmbeddings = (vss as any).aiUtils.createEmbeddings as jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>;
         createEmbeddings.mockResolvedValue({ embedDocuments, embedQuery: jest.fn() });
         const progressEvents: unknown[] = [];
 
@@ -2130,13 +2130,13 @@ describe('VSS SQLite/WASM lifecycle', () => {
         const index = new FakeVectorIndex();
         const file = createTFile('bad.md', { size: 20, mtime: 1, ctime: 1 }, 'md', 'bad.md');
         attachReadyIndex(vss, index);
-        (vss as any).getEmbeddingBatchPolicy = jest.fn(() => ({ // eslint-disable-line @typescript-eslint/no-explicit-any
+        (vss as any).getEmbeddingBatchPolicy = jest.fn(() => ({
             maxBatchItems: 8,
             minRequestGapMs: 0,
             retryDelaysMs: [1],
             createOptions: { batchSize: 8, maxConcurrency: 1, maxRetries: 0 },
         }));
-        (vss as any).waitForEmbeddingThrottle = jest.fn(async () => undefined); // eslint-disable-line @typescript-eslint/no-explicit-any
+        (vss as any).waitForEmbeddingThrottle = jest.fn(async () => undefined);
         plugin.getVSSFiles.mockReturnValue([file]);
         mockAdapter.read.mockImplementation(async (path) => {
             if (path === 'bad.md') return 'bad memory';
@@ -2144,7 +2144,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
         });
         const embedDocuments = jest.fn<(texts: string[]) => Promise<number[][]>>()
             .mockRejectedValue(new Error('invalid embedding input'));
-        const createEmbeddings = (vss as any).aiUtils.createEmbeddings as jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const createEmbeddings = (vss as any).aiUtils.createEmbeddings as jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>;
         createEmbeddings.mockResolvedValue({ embedDocuments, embedQuery: jest.fn() });
 
         const summary = await vss.rebuildLocalIndex({ silent: true });
@@ -2177,11 +2177,11 @@ describe('VSS SQLite/WASM lifecycle', () => {
         });
         const vss = new VSS(plugin, 'cache');
         attachReadyIndex(vss, index);
-        (vss as any).waitForEmbeddingThrottle = jest.fn(async () => undefined); // eslint-disable-line @typescript-eslint/no-explicit-any
+        (vss as any).waitForEmbeddingThrottle = jest.fn(async () => undefined);
         const embedDocuments = jest.fn(async () => {
             throw new Error('invalid embedding input');
         });
-        const createEmbeddings = (vss as any).aiUtils.createEmbeddings as jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const createEmbeddings = (vss as any).aiUtils.createEmbeddings as jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>;
         createEmbeddings.mockResolvedValue({ embedDocuments, embedQuery: jest.fn() });
 
         const summary = await vss.rebuildLocalIndex({ silent: true });
@@ -2234,20 +2234,20 @@ describe('VSS SQLite/WASM lifecycle', () => {
         const index = new FakeVectorIndex();
         const vss = new VSS(plugin, 'cache');
         attachReadyIndex(vss, index);
-        (vss as any).getEmbeddingBatchPolicy = jest.fn(() => ({ // eslint-disable-line @typescript-eslint/no-explicit-any
+        (vss as any).getEmbeddingBatchPolicy = jest.fn(() => ({
             maxBatchItems: 1,
             minRequestGapMs: 0,
             retryDelaysMs: [],
             createOptions: { batchSize: 1, maxConcurrency: 1, maxRetries: 0 },
         }));
-        (vss as any).waitForEmbeddingThrottle = jest.fn(async () => undefined); // eslint-disable-line @typescript-eslint/no-explicit-any
+        (vss as any).waitForEmbeddingThrottle = jest.fn(async () => undefined);
         const embedDocuments = jest.fn(async (texts: string[]) => {
             if (texts.some(text => text.includes('failed partial'))) {
                 throw new Error('invalid embedding input');
             }
             return texts.map(() => [1, 0]);
         });
-        const createEmbeddings = (vss as any).aiUtils.createEmbeddings as jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const createEmbeddings = (vss as any).aiUtils.createEmbeddings as jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>;
         createEmbeddings.mockResolvedValue({ embedDocuments, embedQuery: jest.fn() });
 
         const summary = await vss.rebuildLocalIndex({ silent: true });
@@ -2326,7 +2326,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
         const index = new FakeVectorIndex();
         const vss = new VSS(plugin, 'cache');
         attachReadyIndex(vss, index);
-        const createEmbeddings = (vss as any).aiUtils.createEmbeddings as jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const createEmbeddings = (vss as any).aiUtils.createEmbeddings as jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>;
 
         const summary = await vss.rebuildLocalIndex({
             silent: true,
@@ -2351,14 +2351,14 @@ describe('VSS SQLite/WASM lifecycle', () => {
         const index = new FakeVectorIndex();
         const vss = new VSS(plugin, 'cache');
         attachReadyIndex(vss, index);
-        (vss as any).waitForEmbeddingThrottle = jest.fn(async () => undefined); // eslint-disable-line @typescript-eslint/no-explicit-any
+        (vss as any).waitForEmbeddingThrottle = jest.fn(async () => undefined);
         const providerStarted = createDeferred<void>();
         const providerResult = createDeferred<number[][]>();
         const embedDocuments = jest.fn(async () => {
             providerStarted.resolve();
             return providerResult.promise;
         });
-        const createEmbeddings = (vss as any).aiUtils.createEmbeddings as jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const createEmbeddings = (vss as any).aiUtils.createEmbeddings as jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>;
         createEmbeddings.mockResolvedValue({ embedDocuments, embedQuery: jest.fn() });
         const controller = new AbortController();
 
@@ -2400,18 +2400,18 @@ describe('VSS SQLite/WASM lifecycle', () => {
         const index = new FakeVectorIndex();
         const vss = new VSS(plugin, 'cache');
         attachReadyIndex(vss, index);
-        (vss as any).getEmbeddingBatchPolicy = jest.fn(() => ({ // eslint-disable-line @typescript-eslint/no-explicit-any
+        (vss as any).getEmbeddingBatchPolicy = jest.fn(() => ({
             maxBatchItems: 8,
             minRequestGapMs: 0,
             retryDelaysMs: [10_000],
             createOptions: { batchSize: 8, maxConcurrency: 1, maxRetries: 0 },
         }));
-        (vss as any).waitForEmbeddingThrottle = jest.fn(async () => undefined); // eslint-disable-line @typescript-eslint/no-explicit-any
+        (vss as any).waitForEmbeddingThrottle = jest.fn(async () => undefined);
         const rateLimitError = Object.assign(new Error('rate limit'), { status: 429 });
         const embedDocuments = jest.fn<(texts: string[]) => Promise<number[][]>>()
             .mockRejectedValueOnce(rateLimitError)
             .mockResolvedValueOnce([[1, 0]]);
-        const createEmbeddings = (vss as any).aiUtils.createEmbeddings as jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const createEmbeddings = (vss as any).aiUtils.createEmbeddings as jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>;
         createEmbeddings.mockResolvedValue({ embedDocuments, embedQuery: jest.fn() });
         const controller = new AbortController();
 
@@ -2440,7 +2440,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
         const index = new FakeVectorIndex();
         const vss = new VSS(plugin, 'cache');
         attachReadyIndex(vss, index);
-        (vss as any).waitForEmbeddingThrottle = jest.fn(async () => undefined); // eslint-disable-line @typescript-eslint/no-explicit-any
+        (vss as any).waitForEmbeddingThrottle = jest.fn(async () => undefined);
         stateStore.blockNextMarkerWrite();
         const controller = new AbortController();
 
@@ -2551,12 +2551,12 @@ describe('VSS SQLite/WASM lifecycle', () => {
         });
         const vss = new VSS(plugin, 'cache');
         attachReadyIndex(vss, index);
-        (vss as any).marker = null; // eslint-disable-line @typescript-eslint/no-explicit-any
+        (vss as any).marker = null;
         stateStore.blockNextMarkerWrite();
         const controller = new AbortController();
 
-        const publishing = (vss as any).writeLocalIndexState( // eslint-disable-line @typescript-eslint/no-explicit-any
-            (vss as any).stateGeneration, // eslint-disable-line @typescript-eslint/no-explicit-any
+        const publishing = (vss as any).writeLocalIndexState(
+            (vss as any).stateGeneration,
             controller.signal,
         ) as Promise<boolean>;
         await stateStore.waitForMarkerWrite();
@@ -2564,17 +2564,17 @@ describe('VSS SQLite/WASM lifecycle', () => {
         stateStore.releaseMarkerWrite();
         await expect(publishing).resolves.toBe(false);
         await expect(stateStore.getMarker()).resolves.toMatchObject({ chunkCount: 1, fileCount: 1 });
-        expect((vss as any).markerRemovalPending).toBe(true); // eslint-disable-line @typescript-eslint/no-explicit-any
+        expect((vss as any).markerRemovalPending).toBe(true);
 
         stateStore.failNextTransition = true;
-        await expect((vss as any).beginRebuildState('first-use')).rejects.toThrow( // eslint-disable-line @typescript-eslint/no-explicit-any
+        await expect((vss as any).beginRebuildState('first-use')).rejects.toThrow(
             'Memory local state could not enter fail-closed rebuild state.',
         );
-        expect((vss as any).markerRemovalPending).toBe(true); // eslint-disable-line @typescript-eslint/no-explicit-any
+        expect((vss as any).markerRemovalPending).toBe(true);
 
         await vss.getMemoryReadiness();
 
-        expect((vss as any).markerRemovalPending).toBe(false); // eslint-disable-line @typescript-eslint/no-explicit-any
+        expect((vss as any).markerRemovalPending).toBe(false);
         await expect(stateStore.getMarker()).resolves.toBeNull();
         await vss.dispose();
     });
@@ -2599,7 +2599,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
         });
         setMockSqliteIndex(index);
         const vss = new VSS(plugin, 'cache');
-        const createEmbeddings = (vss as any).aiUtils.createEmbeddings as jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const createEmbeddings = (vss as any).aiUtils.createEmbeddings as jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>;
 
         await expect(vss.rebuildLocalIndex({ silent: true })).rejects.toThrow(
             'Memory local state could not enter fail-closed rebuild state.',
@@ -2678,7 +2678,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
         });
         setMockSqliteIndex(index);
         const vss = new VSS(plugin, 'cache');
-        const createEmbeddings = (vss as any).aiUtils.createEmbeddings as jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const createEmbeddings = (vss as any).aiUtils.createEmbeddings as jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>;
 
         await expect(vss.rebuildLocalIndex({ silent: true })).rejects.toThrow(
             'Memory local state could not enter fail-closed rebuild state.',
@@ -2711,7 +2711,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
         const index = new FakeVectorIndex();
         const vss = new VSS(plugin, 'cache');
         attachReadyIndex(vss, index);
-        (vss as any).waitForEmbeddingThrottle = jest.fn(async () => undefined); // eslint-disable-line @typescript-eslint/no-explicit-any
+        (vss as any).waitForEmbeddingThrottle = jest.fn(async () => undefined);
 
         await expect(vss.rebuildLocalIndex({ silent: true })).rejects.toThrow(
             'Memory local state could not publish the prepared index marker.',
@@ -2732,14 +2732,14 @@ describe('VSS SQLite/WASM lifecycle', () => {
         const index = new FakeVectorIndex();
         const file = createTFile('many-chunks.md', { size: 20, mtime: 1, ctime: 1 }, 'md', 'many-chunks.md');
         attachReadyIndex(vss, index);
-        (vss as any).getEmbeddingBatchPolicy = jest.fn(() => ({ // eslint-disable-line @typescript-eslint/no-explicit-any
+        (vss as any).getEmbeddingBatchPolicy = jest.fn(() => ({
             maxBatchItems: 2,
             minRequestGapMs: 0,
             retryDelaysMs: [1],
             createOptions: { batchSize: 2, maxConcurrency: 1, maxRetries: 0 },
         }));
-        (vss as any).waitForEmbeddingThrottle = jest.fn(async () => undefined); // eslint-disable-line @typescript-eslint/no-explicit-any
-        (vss as any).prepareFileChunks = jest.fn(async () => Array.from({ length: 5 }, (_, index): VSSChunk => ({ // eslint-disable-line @typescript-eslint/no-explicit-any
+        (vss as any).waitForEmbeddingThrottle = jest.fn(async () => undefined);
+        (vss as any).prepareFileChunks = jest.fn(async () => Array.from({ length: 5 }, (_, index): VSSChunk => ({
             path: file.path,
             chunkIndex: index,
             content: `chunk ${index}`,
@@ -2761,7 +2761,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
         });
         const embedDocuments = jest.fn<(texts: string[]) => Promise<number[][]>>()
             .mockRejectedValue(new Error('invalid embedding input'));
-        const createEmbeddings = (vss as any).aiUtils.createEmbeddings as jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const createEmbeddings = (vss as any).aiUtils.createEmbeddings as jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>;
         createEmbeddings.mockResolvedValue({ embedDocuments, embedQuery: jest.fn() });
 
         const summary = await vss.rebuildLocalIndex({ silent: true });
@@ -2787,7 +2787,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
         mockVault.getAbstractFileByPath.mockReturnValue(largeFile);
 
         const firstTs = Date.now() - 60_000;
-        const dirtyMap = (vss as any).dirty as Map<string, DirtyTimestamps>; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const dirtyMap = (vss as any).dirty as Map<string, DirtyTimestamps>;
         dirtyMap.set(largeFile.path, { first: firstTs, last: firstTs });
 
         await vss.flush({ limit: 5, reason: 'test-large-file' });
@@ -2868,7 +2868,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
 
         const status = await vss.refreshFileCache(file);
 
-        const dirtyMap = (vss as any).dirty as Map<string, DirtyTimestamps>; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const dirtyMap = (vss as any).dirty as Map<string, DirtyTimestamps>;
         expect(status).toBe('removed');
         expect(dirtyMap.has('empty-race.md')).toBe(true);
         expect(index.deleteFile).toHaveBeenCalledWith('empty-race.md', expect.objectContaining({ lexicalMaintenanceEnabled: true }));
@@ -2887,11 +2887,11 @@ describe('VSS SQLite/WASM lifecycle', () => {
             file.stat.size = 24;
             return 'old memory';
         });
-        const createEmbeddings = (vss as any).aiUtils.createEmbeddings as jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const createEmbeddings = (vss as any).aiUtils.createEmbeddings as jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>;
 
         const status = await vss.refreshFileCache(file);
 
-        const dirtyMap = (vss as any).dirty as Map<string, DirtyTimestamps>; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const dirtyMap = (vss as any).dirty as Map<string, DirtyTimestamps>;
         expect(status).toBe('skipped');
         expect(dirtyMap.has('race-refresh.md')).toBe(true);
         expect(index.upsertFile).not.toHaveBeenCalled();
@@ -2911,7 +2911,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
             if (path === 'pre-embed-race.md') return content;
             throw createMissingFileError();
         });
-        (vss as any).prepareFileChunks = jest.fn(async (): Promise<VSSChunk[]> => { // eslint-disable-line @typescript-eslint/no-explicit-any
+        (vss as any).prepareFileChunks = jest.fn(async (): Promise<VSSChunk[]> => {
             file.stat.mtime = now + 1_000;
             file.stat.size = content.length + 5;
             return [{
@@ -2930,11 +2930,11 @@ describe('VSS SQLite/WASM lifecycle', () => {
                 },
             }];
         });
-        const createEmbeddings = (vss as any).aiUtils.createEmbeddings as jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const createEmbeddings = (vss as any).aiUtils.createEmbeddings as jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>;
 
         const status = await vss.refreshFileCache(file);
 
-        const dirtyMap = (vss as any).dirty as Map<string, DirtyTimestamps>; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const dirtyMap = (vss as any).dirty as Map<string, DirtyTimestamps>;
         expect(status).toBe('skipped');
         expect(dirtyMap.has('pre-embed-race.md')).toBe(true);
         expect(createEmbeddings).not.toHaveBeenCalled();
@@ -2958,12 +2958,12 @@ describe('VSS SQLite/WASM lifecycle', () => {
             file.stat.size = content.length + 5;
             return texts.map((_, index) => [index, 1]);
         });
-        const createEmbeddings = (vss as any).aiUtils.createEmbeddings as jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const createEmbeddings = (vss as any).aiUtils.createEmbeddings as jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>;
         createEmbeddings.mockResolvedValue({ embedDocuments, embedQuery: jest.fn() });
 
         const status = await vss.refreshFileCache(file);
 
-        const dirtyMap = (vss as any).dirty as Map<string, DirtyTimestamps>; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const dirtyMap = (vss as any).dirty as Map<string, DirtyTimestamps>;
         expect(status).toBe('skipped');
         expect(embedDocuments).toHaveBeenCalled();
         expect(dirtyMap.has('race-upsert.md')).toBe(true);
@@ -2979,7 +2979,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
 
         await vss.markDirtyIfEligible(file);
 
-        expect(((vss as any).dirty as Map<string, DirtyTimestamps>).has('note.md')).toBe(true); // eslint-disable-line @typescript-eslint/no-explicit-any
+        expect(((vss as any).dirty as Map<string, DirtyTimestamps>).has('note.md')).toBe(true);
         expect((await vssStateStore.getDirtyJournal()).has('note.md')).toBe(true);
         expect(mockAdapter.write).not.toHaveBeenCalledWith('cache/dirty.json', expect.any(String));
     });
@@ -3021,7 +3021,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
         const vss = new VSS(plugin, 'cache');
         const index = new FakeVectorIndex();
         attachReadyIndex(vss, index);
-        const dirtyMap = (vss as any).dirty as Map<string, DirtyTimestamps>; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const dirtyMap = (vss as any).dirty as Map<string, DirtyTimestamps>;
         dirtyMap.set('note.md', { first: 1, last: 1 });
 
         const plan = await vss.getMemoryReadiness();
@@ -3053,7 +3053,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
             status: 'ready',
             updatedAt: now,
         });
-        const dirtyMap = (vss as any).dirty as Map<string, DirtyTimestamps>; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const dirtyMap = (vss as any).dirty as Map<string, DirtyTimestamps>;
         dirtyMap.set('same.md', { first: now - 60_000, last: now - 60_000 });
         await vssStateStore.setDirtyJournal(new Map(dirtyMap));
 
@@ -3089,8 +3089,8 @@ describe('VSS SQLite/WASM lifecycle', () => {
             verifyMatchingMetadata: true,
         });
 
-        const dirtyMap = (vss as any).dirty as Map<string, DirtyTimestamps>; // eslint-disable-line @typescript-eslint/no-explicit-any
-        const verifyQueue = (vss as any).verifyQueue as Map<string, unknown>; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const dirtyMap = (vss as any).dirty as Map<string, DirtyTimestamps>;
+        const verifyQueue = (vss as any).verifyQueue as Map<string, unknown>;
         expect(observation).toEqual({ kind: 'verify-candidate', path: 'same.md', reason: 'vault-modify' });
         expect(dirtyMap.has('same.md')).toBe(false);
         expect(verifyQueue.has('same.md')).toBe(true);
@@ -3115,7 +3115,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
             status: 'ready',
             updatedAt: now - 5_000,
         });
-        const dirtyMap = (vss as any).dirty as Map<string, DirtyTimestamps>; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const dirtyMap = (vss as any).dirty as Map<string, DirtyTimestamps>;
         dirtyMap.set('same.md', { first: now, last: now });
         await vssStateStore.setDirtyJournal(new Map(dirtyMap));
 
@@ -3138,7 +3138,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
 
         const observation = await vss.observeChangedFile(file, 'vault-create');
 
-        const dirtyMap = (vss as any).dirty as Map<string, DirtyTimestamps>; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const dirtyMap = (vss as any).dirty as Map<string, DirtyTimestamps>;
         expect(observation).toEqual({ kind: 'confirmed-dirty', path: 'created.md', reason: 'missing-index-record' });
         expect(dirtyMap.has('created.md')).toBe(true);
         expect((await vssStateStore.getDirtyJournal()).has('created.md')).toBe(true);
@@ -3165,8 +3165,8 @@ describe('VSS SQLite/WASM lifecycle', () => {
         const observation = await vss.observeChangedFile(file, 'vault-modify');
         const plan = await vss.getMemoryReadiness();
 
-        const dirtyMap = (vss as any).dirty as Map<string, DirtyTimestamps>; // eslint-disable-line @typescript-eslint/no-explicit-any
-        const verifyQueue = (vss as any).verifyQueue as Map<string, unknown>; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const dirtyMap = (vss as any).dirty as Map<string, DirtyTimestamps>;
+        const verifyQueue = (vss as any).verifyQueue as Map<string, unknown>;
         expect(observation).toEqual({ kind: 'verify-candidate', path: 'changed.md', reason: 'vault-modify' });
         expect(dirtyMap.has('changed.md')).toBe(false);
         expect(verifyQueue.has('changed.md')).toBe(true);
@@ -3196,7 +3196,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
                 updatedAt: now,
             });
         }
-        const createEmbeddings = (vss as any).aiUtils.createEmbeddings as jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const createEmbeddings = (vss as any).aiUtils.createEmbeddings as jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>;
 
         for (const file of files) {
             await vss.observeChangedFile(file, 'vault-modify', 'metadata-drift', {
@@ -3204,8 +3204,8 @@ describe('VSS SQLite/WASM lifecycle', () => {
             });
         }
 
-        const dirtyMap = (vss as any).dirty as Map<string, DirtyTimestamps>; // eslint-disable-line @typescript-eslint/no-explicit-any
-        const verifyQueue = (vss as any).verifyQueue as Map<string, unknown>; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const dirtyMap = (vss as any).dirty as Map<string, DirtyTimestamps>;
+        const verifyQueue = (vss as any).verifyQueue as Map<string, unknown>;
         expect(dirtyMap.size).toBe(0);
         expect(verifyQueue.size).toBe(0);
         expect(await vssStateStore.getDirtyJournal()).toEqual(new Map());
@@ -3241,8 +3241,8 @@ describe('VSS SQLite/WASM lifecycle', () => {
 
         const summary = await vss.reconcileLocalFiles({ verifyHashLimit: 0 });
 
-        const dirtyMap = (vss as any).dirty as Map<string, DirtyTimestamps>; // eslint-disable-line @typescript-eslint/no-explicit-any
-        const verifyQueue = (vss as any).verifyQueue as Map<string, unknown>; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const dirtyMap = (vss as any).dirty as Map<string, DirtyTimestamps>;
+        const verifyQueue = (vss as any).verifyQueue as Map<string, unknown>;
         expect(summary.markedDirty).toBe(1);
         expect(summary.verificationQueued).toBe(1);
         expect(summary.removed).toBe(1);
@@ -3273,7 +3273,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
             status: 'ready',
             updatedAt: now,
         });
-        const dirtyMap = (vss as any).dirty as Map<string, DirtyTimestamps>; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const dirtyMap = (vss as any).dirty as Map<string, DirtyTimestamps>;
         dirtyMap.set('clean.md', { first: now - 60_000, last: now - 60_000 });
         await vssStateStore.setDirtyJournal(new Map(dirtyMap));
 
@@ -3301,7 +3301,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
         await vss.markDirtyIfEligible(emptyFile);
         const summary = await vss.reconcileLocalFiles({ verifyHashLimit: 0 });
 
-        const dirtyMap = (vss as any).dirty as Map<string, DirtyTimestamps>; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const dirtyMap = (vss as any).dirty as Map<string, DirtyTimestamps>;
         const persistedDirty = await vssStateStore.getDirtyJournal();
         expect(summary.markedDirty).toBe(0);
         expect(summary.removed).toBe(1);
@@ -3327,7 +3327,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
 
         const summary = await vss.reconcileLocalFiles({ verifyHashLimit: 0 });
 
-        const dirtyMap = (vss as any).dirty as Map<string, DirtyTimestamps>; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const dirtyMap = (vss as any).dirty as Map<string, DirtyTimestamps>;
         const persistedDirty = await vssStateStore.getDirtyJournal();
         expect(summary.markedDirty).toBe(1);
         expect(summary.removed).toBe(0);
@@ -3364,8 +3364,8 @@ describe('VSS SQLite/WASM lifecycle', () => {
 
         const summary = await vss.reconcileLocalFiles({ verifyHashLimit: 0 });
 
-        const dirtyMap = (vss as any).dirty as Map<string, DirtyTimestamps>; // eslint-disable-line @typescript-eslint/no-explicit-any
-        const verifyQueue = (vss as any).verifyQueue as Map<string, unknown>; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const dirtyMap = (vss as any).dirty as Map<string, DirtyTimestamps>;
+        const verifyQueue = (vss as any).verifyQueue as Map<string, unknown>;
         expect(summary.markedDirty).toBe(0);
         expect(summary.unchanged).toBe(0);
         expect(summary.verificationQueued).toBe(1);
@@ -3415,8 +3415,8 @@ describe('VSS SQLite/WASM lifecycle', () => {
         const changed = await vss.handleFileOpen(file);
         const plan = await vss.getMemoryReadiness();
 
-        const dirtyMap = (vss as any).dirty as Map<string, DirtyTimestamps>; // eslint-disable-line @typescript-eslint/no-explicit-any
-        const verifyQueue = (vss as any).verifyQueue as Map<string, unknown>; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const dirtyMap = (vss as any).dirty as Map<string, DirtyTimestamps>;
+        const verifyQueue = (vss as any).verifyQueue as Map<string, unknown>;
         expect(changed).toBe(true);
         expect(dirtyMap.has('opened.md')).toBe(false);
         expect(verifyQueue.has('opened.md')).toBe(true);
@@ -3434,7 +3434,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
         const vss = new VSS(plugin, 'cache');
         const index = new FakeVectorIndex();
         attachReadyIndex(vss, index);
-        (vss as any).status = 'disabled'; // eslint-disable-line @typescript-eslint/no-explicit-any
+        (vss as any).status = 'disabled';
         index.records.set('not-ready.md', {
             path: 'not-ready.md',
             contentHash: 'old-hash',
@@ -3447,8 +3447,8 @@ describe('VSS SQLite/WASM lifecycle', () => {
         const changed = await vss.handleFileOpen(file);
         const plan = await vss.getMemoryReadiness();
 
-        const dirtyMap = (vss as any).dirty as Map<string, DirtyTimestamps>; // eslint-disable-line @typescript-eslint/no-explicit-any
-        const verifyQueue = (vss as any).verifyQueue as Map<string, unknown>; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const dirtyMap = (vss as any).dirty as Map<string, DirtyTimestamps>;
+        const verifyQueue = (vss as any).verifyQueue as Map<string, unknown>;
         expect(changed).toBe(false);
         expect(dirtyMap.has('not-ready.md')).toBe(false);
         expect(verifyQueue.has('not-ready.md')).toBe(false);
@@ -3493,7 +3493,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
             maxWallClockMs: 1_000,
         });
 
-        const verifyQueue = (vss as any).verifyQueue as Map<string, unknown>; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const verifyQueue = (vss as any).verifyQueue as Map<string, unknown>;
         expect(reconcileSummary.verificationQueued).toBe(3);
         expect(verifySummary.verificationChecked).toBe(1);
         expect(verifySummary.metadataSynced).toBe(1);
@@ -3533,7 +3533,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
             maxWallClockMs: 1_000,
         });
 
-        const verifyQueue = (vss as any).verifyQueue as Map<string, unknown>; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const verifyQueue = (vss as any).verifyQueue as Map<string, unknown>;
         expect(verifySummary.verificationChecked).toBe(1);
         expect(verifySummary.failed).toBe(1);
         expect(verifySummary.hasMore).toBe(true);
@@ -3567,7 +3567,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
 
         const summary = await vss.flush({ force: true, reason: 'manual-refresh' });
 
-        const verifyQueue = (vss as any).verifyQueue as Map<string, unknown>; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const verifyQueue = (vss as any).verifyQueue as Map<string, unknown>;
         expect(summary.updated).toBe(1);
         expect(verifyQueue.has('refresh.md')).toBe(false);
         expect(index.upsertFile).toHaveBeenCalled();
@@ -3596,10 +3596,10 @@ describe('VSS SQLite/WASM lifecycle', () => {
             status: 'ready',
             updatedAt: Date.now() - 10_000,
         });
-        const dirtyMap = (vss as any).dirty as Map<string, DirtyTimestamps>; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const dirtyMap = (vss as any).dirty as Map<string, DirtyTimestamps>;
         const firstTs = Date.now() - 60_000;
         dirtyMap.set(file.path, { first: firstTs, last: firstTs });
-        const createEmbeddings = (vss as any).aiUtils.createEmbeddings as jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const createEmbeddings = (vss as any).aiUtils.createEmbeddings as jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>;
 
         const summary = await vss.flush({ limit: 5, reason: 'test-unchanged-metadata' });
 
@@ -3643,13 +3643,13 @@ describe('VSS SQLite/WASM lifecycle', () => {
         await vss.handleFileOpen(file);
         mockAdapter.read.mockImplementation(async (path) => {
             if (path !== 'race.md') throw createMissingFileError();
-            (vss as any).markDirtyPath('race.md', now + 100); // eslint-disable-line @typescript-eslint/no-explicit-any
+            (vss as any).markDirtyPath('race.md', now + 100);
             return content;
         });
 
         const summary = await vss.verifyPendingChanges();
 
-        const dirtyMap = (vss as any).dirty as Map<string, DirtyTimestamps>; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const dirtyMap = (vss as any).dirty as Map<string, DirtyTimestamps>;
         expect(summary.metadataSynced).toBe(0);
         expect(dirtyMap.has('race.md')).toBe(true);
         expect(index.updateFileMetadata).not.toHaveBeenCalled();
@@ -3686,7 +3686,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
 
         const summary = await vss.verifyPendingChanges();
 
-        const dirtyMap = (vss as any).dirty as Map<string, DirtyTimestamps>; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const dirtyMap = (vss as any).dirty as Map<string, DirtyTimestamps>;
         expect(summary.metadataSynced).toBe(0);
         expect(summary.dirtyConfirmed).toBe(1);
         expect(dirtyMap.has('metadata-race.md')).toBe(true);
@@ -3727,7 +3727,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
 
         const summary = await vss.verifyPendingChanges();
 
-        const dirtyMap = (vss as any).dirty as Map<string, DirtyTimestamps>; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const dirtyMap = (vss as any).dirty as Map<string, DirtyTimestamps>;
         expect(summary.removed).toBe(0);
         expect(summary.dirtyConfirmed).toBe(1);
         expect(dirtyMap.has('verify-empty-race.md')).toBe(true);
@@ -3776,7 +3776,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
 
         const summary = await vss.verifyPendingChanges();
 
-        const verifyQueue = (vss as any).verifyQueue as Map<string, { observedMtime: number; observedSize: number }>; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const verifyQueue = (vss as any).verifyQueue as Map<string, { observedMtime: number; observedSize: number }>;
         expect(summary.metadataSynced).toBe(0);
         expect(summary.hasMore).toBe(true);
         expect(verifyQueue.get('verify-write-race.md')).toMatchObject({
@@ -3811,8 +3811,8 @@ describe('VSS SQLite/WASM lifecycle', () => {
 
         const reconcileSummary = await vss.reconcileLocalFiles({ reason: 'periodic', verifyHashLimit: 1 });
 
-        const dirtyMap = (vss as any).dirty as Map<string, DirtyTimestamps>; // eslint-disable-line @typescript-eslint/no-explicit-any
-        const verifyQueue = (vss as any).verifyQueue as Map<string, unknown>; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const dirtyMap = (vss as any).dirty as Map<string, DirtyTimestamps>;
+        const verifyQueue = (vss as any).verifyQueue as Map<string, unknown>;
         expect(reconcileSummary.verified).toBe(1);
         expect(reconcileSummary.verificationQueued).toBe(1);
         expect(reconcileSummary.markedDirty).toBe(0);
@@ -4023,25 +4023,25 @@ describe('VSS SQLite/WASM lifecycle', () => {
         const vss = new VSS(plugin, 'cache');
         const activeStarted = createDeferred<void>();
         const activeRelease = createDeferred<void>();
-        const active = (vss as any).runExclusive(async () => { // eslint-disable-line @typescript-eslint/no-explicit-any
+        const active = (vss as any).runExclusive(async () => {
             activeStarted.resolve(undefined);
             await activeRelease.promise;
         });
         await activeStarted.promise;
         const controller = new AbortController();
         const operation = jest.fn(async () => 'should-not-run');
-        const queued = (vss as any).runExclusive( // eslint-disable-line @typescript-eslint/no-explicit-any
+        const queued = (vss as any).runExclusive(
             operation,
             'foreground',
             false,
             controller.signal,
         ) as Promise<string>;
-        expect((vss as any).foregroundOperations).toHaveLength(1); // eslint-disable-line @typescript-eslint/no-explicit-any
+        expect((vss as any).foregroundOperations).toHaveLength(1);
         const rejected = expect(queued).rejects.toMatchObject({ name: 'AbortError' });
 
         controller.abort();
         await rejected;
-        expect((vss as any).foregroundOperations).toHaveLength(0); // eslint-disable-line @typescript-eslint/no-explicit-any
+        expect((vss as any).foregroundOperations).toHaveLength(0);
         expect(operation).not.toHaveBeenCalled();
 
         activeRelease.resolve(undefined);
@@ -4455,7 +4455,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
             chunkCount: 1,
             lexicalRowCount: 0,
         };
-        (vss as any).lexicalStatus = cachedStatus; // eslint-disable-line @typescript-eslint/no-explicit-any
+        (vss as any).lexicalStatus = cachedStatus;
         const secondStatusStarted = createDeferred<void>();
         const secondStatusRelease = createDeferred<LexicalIndexStatus>();
         index.getLexicalStatus
@@ -4508,7 +4508,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
             profileSignature: undefined,
             sourceEpoch: undefined,
         });
-        expect((vss as any).lexicalStatus).toBe(cachedStatus); // eslint-disable-line @typescript-eslint/no-explicit-any
+        expect((vss as any).lexicalStatus).toBe(cachedStatus);
         expect(vss.getMemoryStatusSnapshot()).toMatchObject({
             lexicalSearchAttempted: undefined,
             lexicalSearchState: undefined,
@@ -4530,7 +4530,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
             chunkCount: 1,
             lexicalRowCount: 0,
         };
-        (vss as any).lexicalStatus = cachedStatus; // eslint-disable-line @typescript-eslint/no-explicit-any
+        (vss as any).lexicalStatus = cachedStatus;
         index.getLexicalStatus.mockRejectedValueOnce(Object.assign(
             new Error('disposed during status refresh'),
             { code: 'sqlite-vector-index-disposed' },
@@ -4564,7 +4564,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
             profileSignature: undefined,
             sourceEpoch: undefined,
         });
-        expect((vss as any).lexicalStatus).toBe(cachedStatus); // eslint-disable-line @typescript-eslint/no-explicit-any
+        expect((vss as any).lexicalStatus).toBe(cachedStatus);
         expect(vss.getMemoryStatusSnapshot()).toMatchObject({
             lexicalSearchAttempted: undefined,
             lexicalSearchState: undefined,
@@ -4587,7 +4587,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
             chunkCount: 1,
             lexicalRowCount: 0,
         };
-        (vss as any).lexicalStatus = cachedStatus; // eslint-disable-line @typescript-eslint/no-explicit-any
+        (vss as any).lexicalStatus = cachedStatus;
         const statusStarted = createDeferred<void>();
         const lateStatus = createDeferred<LexicalIndexStatus>();
         oldIndex.getLexicalStatus.mockImplementationOnce(async () => {
@@ -4620,12 +4620,12 @@ describe('VSS SQLite/WASM lifecycle', () => {
         await statusStarted.promise;
         expect(queryEmbeddingOut.value).toBeDefined();
         plugin.settings.embeddingModelName = 'replacement-model';
-        await (vss as any).ensureIndex({ // eslint-disable-line @typescript-eslint/no-explicit-any
+        await (vss as any).ensureIndex({
             allowFallback: false,
             mode: 'foreground',
         });
         expect(oldIndex.dispose).toHaveBeenCalledTimes(1);
-        expect((vss as any).index).toBe(replacementIndex); // eslint-disable-line @typescript-eslint/no-explicit-any
+        expect((vss as any).index).toBe(replacementIndex);
         lateStatus.resolve({
             state: 'ready',
             marker: {
@@ -4644,7 +4644,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
             profileSignature: undefined,
             sourceEpoch: undefined,
         });
-        expect((vss as any).lexicalStatus).toBe(cachedStatus); // eslint-disable-line @typescript-eslint/no-explicit-any
+        expect((vss as any).lexicalStatus).toBe(cachedStatus);
         expect(vss.getMemoryStatusSnapshot()).toMatchObject({
             lexicalSearchAttempted: undefined,
             lexicalSearchState: undefined,
@@ -4664,7 +4664,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
         plugin.settings.vssCacheExcludePath = ['private/'];
         const vss = new VSS(plugin, 'cache');
         const index = new FakeLexicalVectorIndex();
-        const originalFingerprint = (vss as any).getLexicalBoundaryFingerprint(); // eslint-disable-line @typescript-eslint/no-explicit-any
+        const originalFingerprint = (vss as any).getLexicalBoundaryFingerprint();
         index.lexicalStatus = {
             state: 'ready',
             marker: {
@@ -4701,7 +4701,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
         plugin.settings.vssCacheExcludePath = ['private/'];
         const vss = new VSS(plugin, 'cache');
         const index = new FakeLexicalVectorIndex();
-        const originalFingerprint = (vss as any).getLexicalBoundaryFingerprint(); // eslint-disable-line @typescript-eslint/no-explicit-any
+        const originalFingerprint = (vss as any).getLexicalBoundaryFingerprint();
         index.lexicalStatus = {
             state: 'ready',
             marker: {
@@ -4828,8 +4828,8 @@ describe('VSS SQLite/WASM lifecycle', () => {
         }));
         Object.setPrototypeOf(index, MockSqliteVectorIndex.prototype);
         attachReadyIndex(vss, index);
-        (vss as any).dirty.set('dirty.md', { first: 1, last: 1, epoch: 1 }); // eslint-disable-line @typescript-eslint/no-explicit-any
-        (vss as any).verifyQueue.set('verify.md', { path: 'verify.md' }); // eslint-disable-line @typescript-eslint/no-explicit-any
+        (vss as any).dirty.set('dirty.md', { first: 1, last: 1, epoch: 1 });
+        (vss as any).verifyQueue.set('verify.md', { path: 'verify.md' });
 
         const controller = new AbortController();
         const absoluteDeadlineMs = Date.now() + 5_000;
@@ -4880,7 +4880,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
             Object.setPrototypeOf(index, MockSqliteVectorIndex.prototype);
             attachReadyIndex(vss, index);
 
-            const blocker = (vss as any).runExclusive( // eslint-disable-line @typescript-eslint/no-explicit-any
+            const blocker = (vss as any).runExclusive(
                 () => new Promise<void>((resolve) => { releaseBlocker = resolve; }),
                 'foreground',
             ) as Promise<void>;
@@ -4929,7 +4929,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
             updatedAt: 7,
         });
         attachReadyIndex(vss, index);
-        const boundaryFingerprint = (vss as any).getLexicalBoundaryFingerprint(); // eslint-disable-line @typescript-eslint/no-explicit-any
+        const boundaryFingerprint = (vss as any).getLexicalBoundaryFingerprint();
         index.lexicalStatus = {
             state: 'ready',
             marker: {
@@ -4959,9 +4959,9 @@ describe('VSS SQLite/WASM lifecycle', () => {
         });
         expect(index.refreshLexicalPathFromIndexedChunks).toHaveBeenCalledWith(file.path, boundaryFingerprint);
         expect(mockAdapter.read).not.toHaveBeenCalled();
-        expect((vss as any).aiUtils.createEmbeddings).not.toHaveBeenCalled(); // eslint-disable-line @typescript-eslint/no-explicit-any
+        expect((vss as any).aiUtils.createEmbeddings).not.toHaveBeenCalled();
 
-        (vss as any).dirty.set(file.path, { first: 1, last: 1, epoch: 1 }); // eslint-disable-line @typescript-eslint/no-explicit-any
+        (vss as any).dirty.set(file.path, { first: 1, last: 1, epoch: 1 });
         await expect(vss.refreshLexicalPathFromIndexedChunks(file.path)).rejects.toMatchObject({
             code: 'lexical-incremental-path-not-current',
         });
@@ -5001,7 +5001,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
         expect(index.beginLexicalRebuildWithReceipt).toHaveBeenCalledTimes(1);
         expect(index.finalizeLexicalRebuildWithReceipt).toHaveBeenCalledTimes(1);
         expect(mockAdapter.read).not.toHaveBeenCalled();
-        expect((vss as any).aiUtils.createEmbeddings).not.toHaveBeenCalled(); // eslint-disable-line @typescript-eslint/no-explicit-any
+        expect((vss as any).aiUtils.createEmbeddings).not.toHaveBeenCalled();
 
         index.beginLexicalRebuild.mockClear();
         index.finalizeLexicalRebuild.mockClear();
@@ -5051,7 +5051,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
         });
         expect(index.operationOrder).toEqual(['append-1', 'search', 'append-2']);
         expect(index.finalizeLexicalRebuild).toHaveBeenCalledTimes(1);
-        expect((vss as any).aiUtils.createEmbeddings).toHaveBeenCalledTimes(1); // eslint-disable-line @typescript-eslint/no-explicit-any
+        expect((vss as any).aiUtils.createEmbeddings).toHaveBeenCalledTimes(1);
     });
 
     it('aborts a lexical rebuild without activating the shadow generation', async () => {
@@ -5079,7 +5079,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
         });
         expect(index.abortLexicalRebuild).toHaveBeenCalledTimes(1);
         expect(index.finalizeLexicalRebuild).not.toHaveBeenCalled();
-        expect((vss as any).aiUtils.createEmbeddings).not.toHaveBeenCalled(); // eslint-disable-line @typescript-eslint/no-explicit-any
+        expect((vss as any).aiUtils.createEmbeddings).not.toHaveBeenCalled();
     });
 
     it('aborts a lexical rebuild when the live rollout flag is disabled mid-run', async () => {
@@ -5244,7 +5244,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
         const index = new FakeVectorIndex();
         attachReadyIndex(vss, index);
 
-        (vss as any).status = 'missing-local-index'; // eslint-disable-line @typescript-eslint/no-explicit-any
+        (vss as any).status = 'missing-local-index';
         await expect(vss.getMemoryReadiness()).resolves.toMatchObject({
             reason: 'local-memory-missing',
             action: 'rebuild',
@@ -5253,7 +5253,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
             requiresApproval: true,
         });
 
-        (vss as any).status = 'stale'; // eslint-disable-line @typescript-eslint/no-explicit-any
+        (vss as any).status = 'stale';
         await expect(vss.getMemoryReadiness()).resolves.toMatchObject({
             reason: 'settings-changed',
             action: 'rebuild',
@@ -5312,7 +5312,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
         const index = new FakeVectorIndex();
         const vss = new VSS(plugin, 'cache');
         attachReadyIndex(vss, index);
-        (vss as any).status = 'stale'; // eslint-disable-line @typescript-eslint/no-explicit-any
+        (vss as any).status = 'stale';
 
         const summary = await vss.refreshLocalIndex();
 
@@ -5329,7 +5329,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
         const vss = new VSS(plugin, 'cache');
         const file = createTFile('refresh.md', { size: 20, mtime: 1, ctime: 1 }, 'md', 'refresh.md');
         attachReadyIndex(vss, index);
-        (vss as any).waitForEmbeddingThrottle = jest.fn(async () => undefined); // eslint-disable-line @typescript-eslint/no-explicit-any
+        (vss as any).waitForEmbeddingThrottle = jest.fn(async () => undefined);
         plugin.getVSSFiles.mockReturnValue([file]);
         mockVault.getAbstractFileByPath.mockReturnValue(file);
         mockAdapter.read.mockImplementation(async (path) => {
@@ -5374,7 +5374,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
         const vss = new VSS(plugin, 'cache');
         attachReadyIndex(vss, index);
         mockAdapter.read.mockResolvedValue(exactMarkdown);
-        const createEmbeddings = (vss as any).aiUtils.createEmbeddings as jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const createEmbeddings = (vss as any).aiUtils.createEmbeddings as jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>;
 
         const result = await vss.refreshFileCache(file);
 
@@ -5408,9 +5408,9 @@ describe('VSS SQLite/WASM lifecycle', () => {
         });
         const vss = new VSS(plugin, 'cache');
         attachReadyIndex(vss, index);
-        (vss as any).dirty.set(file.path, { first: 0, last: 0, epoch: 1 }); // eslint-disable-line @typescript-eslint/no-explicit-any
+        (vss as any).dirty.set(file.path, { first: 0, last: 0, epoch: 1 });
         eligible = false;
-        const createEmbeddings = (vss as any).aiUtils.createEmbeddings as jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const createEmbeddings = (vss as any).aiUtils.createEmbeddings as jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>;
 
         const summary = await vss.flush({ silent: true, limit: 10 });
 
@@ -5445,14 +5445,14 @@ describe('VSS SQLite/WASM lifecycle', () => {
         });
         const vss = new VSS(plugin, 'cache');
         attachReadyIndex(vss, index);
-        (vss as any).waitForEmbeddingThrottle = jest.fn(async () => undefined); // eslint-disable-line @typescript-eslint/no-explicit-any
+        (vss as any).waitForEmbeddingThrottle = jest.fn(async () => undefined);
         const providerStarted = createDeferred<void>();
         const providerResult = createDeferred<number[][]>();
         const embedDocuments = jest.fn(async () => {
             providerStarted.resolve();
             return providerResult.promise;
         });
-        const createEmbeddings = (vss as any).aiUtils.createEmbeddings as jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const createEmbeddings = (vss as any).aiUtils.createEmbeddings as jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>;
         createEmbeddings.mockResolvedValue({ embedDocuments, embedQuery: jest.fn() });
         const controller = new AbortController();
 
@@ -5488,21 +5488,21 @@ describe('VSS SQLite/WASM lifecycle', () => {
         const index = new FakeVectorIndex();
         const vss = new VSS(plugin, 'cache');
         attachReadyIndex(vss, index);
-        (vss as any).waitForEmbeddingThrottle = jest.fn(async () => undefined); // eslint-disable-line @typescript-eslint/no-explicit-any
+        (vss as any).waitForEmbeddingThrottle = jest.fn(async () => undefined);
 
         const summary = await vss.refreshLocalIndex({ silent: true });
 
         expect(summary).toMatchObject({ aborted: true, updated: 1, failed: 0 });
         await expect(stateStore.getMarker()).resolves.toMatchObject({ chunkCount: 0, fileCount: 0 });
-        expect((vss as any).marker).toMatchObject({ chunkCount: 0, fileCount: 0 }); // eslint-disable-line @typescript-eslint/no-explicit-any
-        expect((vss as any).pendingMarkerSnapshot).toMatchObject({ chunkCount: 1, fileCount: 1 }); // eslint-disable-line @typescript-eslint/no-explicit-any
-        expect((vss as any).markerWritePending).toBe(true); // eslint-disable-line @typescript-eslint/no-explicit-any
+        expect((vss as any).marker).toMatchObject({ chunkCount: 0, fileCount: 0 });
+        expect((vss as any).pendingMarkerSnapshot).toMatchObject({ chunkCount: 1, fileCount: 1 });
+        expect((vss as any).markerWritePending).toBe(true);
 
         await vss.getMemoryReadiness();
 
         await expect(stateStore.getMarker()).resolves.toMatchObject({ chunkCount: 1, fileCount: 1 });
-        expect((vss as any).marker).toMatchObject({ chunkCount: 1, fileCount: 1 }); // eslint-disable-line @typescript-eslint/no-explicit-any
-        expect((vss as any).markerWritePending).toBe(false); // eslint-disable-line @typescript-eslint/no-explicit-any
+        expect((vss as any).marker).toMatchObject({ chunkCount: 1, fileCount: 1 });
+        expect((vss as any).markerWritePending).toBe(false);
         await vss.dispose();
     });
 
@@ -5530,7 +5530,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
         const index = new FakeVectorIndex();
         const vss = new VSS(plugin, 'cache');
         attachReadyIndex(vss, index);
-        (vss as any).status = 'missing-local-index'; // eslint-disable-line @typescript-eslint/no-explicit-any
+        (vss as any).status = 'missing-local-index';
 
         await vss.rebuildLocalIndex();
         const stats = await vss.getStats();
@@ -5558,7 +5558,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
         await expect(vss.searchSimilarity('query')).resolves.toEqual([]);
         await expect(vssStateStore.getMarker()).resolves.toEqual(oldMarker);
         expect(index.reset).not.toHaveBeenCalled();
-        expect((vss as any).aiUtils.createEmbeddings).not.toHaveBeenCalled(); // eslint-disable-line @typescript-eslint/no-explicit-any
+        expect((vss as any).aiUtils.createEmbeddings).not.toHaveBeenCalled();
 
         await vss.rebuildLocalIndex();
         const stats = await vss.getStats();
@@ -5672,7 +5672,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
             throw createMissingFileError();
         });
         const vss = new VSS(plugin, 'cache');
-        const createEmbeddings = (vss as any).aiUtils.createEmbeddings as jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const createEmbeddings = (vss as any).aiUtils.createEmbeddings as jest.MockedFunction<(...args: unknown[]) => Promise<unknown>>;
 
         const results = await vss.searchSimilarity('query');
         const stats = await vss.getStats();
@@ -5766,17 +5766,17 @@ describe('VSS SQLite/WASM lifecycle', () => {
         const recoveredIndex = new FakeVectorIndex();
         setMockSqliteIndex(recoveredIndex);
         const vss = new VSS(plugin, 'cache');
-        (vss as any).initialized = true; // eslint-disable-line @typescript-eslint/no-explicit-any
-        (vss as any).localStateReady = true; // eslint-disable-line @typescript-eslint/no-explicit-any
-        (vss as any).deviceId = 'device-1'; // eslint-disable-line @typescript-eslint/no-explicit-any
-        (vss as any).profile = { // eslint-disable-line @typescript-eslint/no-explicit-any
+        (vss as any).initialized = true;
+        (vss as any).localStateReady = true;
+        (vss as any).deviceId = 'device-1';
+        (vss as any).profile = {
             provider: 'openai',
             baseURL: '',
             model: 'model',
             dimensions: 1024,
             distanceMetric: 'COSINE',
         };
-        (vss as any).marker = { // eslint-disable-line @typescript-eslint/no-explicit-any
+        (vss as any).marker = {
             schemaVersion: VSS_SCHEMA_VERSION,
             deviceId: 'device-1',
             indexId: 'index-1',
@@ -5788,7 +5788,7 @@ describe('VSS SQLite/WASM lifecycle', () => {
             lastVerifiedAt: '2026-05-02T00:00:00.000Z',
             storagePersisted: true,
         };
-        (vss as any).status = 'disabled'; // eslint-disable-line @typescript-eslint/no-explicit-any
+        (vss as any).status = 'disabled';
 
         const stats = await vss.getStats({ mode: 'manual' });
 

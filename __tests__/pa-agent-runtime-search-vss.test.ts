@@ -625,10 +625,8 @@ describe("MemorySearchTool searchVss contract", () => {
     it("passes Promise.resolve(null) when policyModelName is empty (no rewrite)", async () => {
         const { plugin, calls } = makePlugin({ policyModelName: "" });
         const aiUtils = makeAIUtils();
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const tool = new MemorySearchTool(plugin as any, aiUtils as any);
 
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const result = await (tool as any).searchVss("hello world", undefined);
 
         expect(plugin.vss.searchHybrid).toHaveBeenCalledTimes(1);
@@ -669,15 +667,12 @@ describe("MemorySearchTool searchVss contract", () => {
             searchHybrid: probedHybrid,
         });
         const aiUtils = makeAIUtils();
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const tool = new MemorySearchTool(plugin as any, aiUtils as any);
 
         // Stub out rewriteQueryWithTimeout to use our deferred so we can
         // observe ordering deterministically.
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
         (tool as any).rewriteQueryWithTimeout = jest.fn(() => rewriteDeferred);
 
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const searchPromise = (tool as any).searchVss("longer query phrase", undefined) as Promise<unknown>;
         // Microtask flush so searchVss reaches the searchHybrid call.
         await Promise.resolve();
@@ -718,15 +713,12 @@ describe("MemorySearchTool searchVss contract", () => {
         const dateNowSpy = jest.spyOn(Date, "now").mockReturnValue(now);
         const { plugin, calls } = makePlugin({ policyModelName: "policy-model" });
         const aiUtils = makeAIUtils();
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const tool = new MemorySearchTool(plugin as any, aiUtils as any);
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
         (tool as any).rewriteQueryWithTimeout = jest.fn(async () => ({
             keywords: "Memory refresh",
             temporal: "recent_7d",
         } satisfies RewrittenQuery));
         try {
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
             await (tool as any).searchVss("what changed in Memory refresh last week", undefined);
             expect(calls[0].options?.ftsQueryOverridePromise).toBeInstanceOf(Promise);
             expect(calls[0].options?.temporalFilterPromise).toBeInstanceOf(Promise);
@@ -758,13 +750,11 @@ describe("MemorySearchTool searchVss contract", () => {
     it("rejects with AbortError when signal is already aborted (entry throwIfAborted)", async () => {
         const { plugin } = makePlugin({ policyModelName: "" });
         const aiUtils = makeAIUtils();
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const tool = new MemorySearchTool(plugin as any, aiUtils as any);
 
         const controller = new AbortController();
         controller.abort();
 
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
         await expect((tool as any).searchVss("hello world", controller.signal)).rejects.toMatchObject({
             name: "AbortError",
         });
@@ -786,11 +776,9 @@ describe("MemorySearchTool searchVss contract", () => {
             },
         });
         const aiUtils = makeAIUtils();
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const tool = new MemorySearchTool(plugin as any, aiUtils as any);
         const controller = new AbortController();
 
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const result = (tool as any).searchVss("hello world", controller.signal) as Promise<unknown>;
         await Promise.resolve();
         expect(receivedSignal).toBe(controller.signal);
@@ -805,10 +793,8 @@ describe("MemorySearchTool searchVss contract", () => {
             searchHybrid: async () => { throw new Error("backend exploded"); },
         });
         const aiUtils = makeAIUtils();
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const tool = new MemorySearchTool(plugin as any, aiUtils as any);
 
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
         await expect((tool as any).searchVss("hello world", undefined)).rejects.toThrow("backend exploded");
         expect(plugin.vss.searchHybrid).toHaveBeenCalledTimes(1);
     });
@@ -868,11 +854,9 @@ describe("MemorySearchTool searchVss contract", () => {
             })),
         });
         const aiUtils = makeAIUtils();
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const tool = new MemorySearchTool(plugin as any, aiUtils as any);
         isolateCandidateAssembly(tool);
 
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const result = await (tool as any).searchVss("hello world", undefined);
 
         expect(plugin.vss.searchHybrid).toHaveBeenCalledTimes(1);
@@ -936,11 +920,9 @@ describe("MemorySearchTool searchVss contract", () => {
             getChunksByPath: async () => [],
         });
         const aiUtils = makeAIUtils();
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const tool = new MemorySearchTool(plugin as any, aiUtils as any);
         isolateCandidateAssembly(tool);
 
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const result = await (tool as any).searchVss("hello world", undefined);
 
         expect(plugin.vss.searchHybrid).toHaveBeenCalledTimes(1);
@@ -968,11 +950,9 @@ describe("MemorySearchTool searchVss contract", () => {
             })),
         });
         const aiUtils = makeAIUtils();
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const tool = new MemorySearchTool(plugin as any, aiUtils as any);
         isolateCandidateAssembly(tool);
 
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const result = await (tool as any).searchVss("hello world", undefined);
 
         expect(plugin.vss.getChunksByPath).not.toHaveBeenCalled();
@@ -1003,11 +983,9 @@ describe("MemorySearchTool searchVss contract", () => {
             ],
         });
         const aiUtils = makeAIUtils();
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const tool = new MemorySearchTool(plugin as any, aiUtils as any);
         isolateCandidateAssembly(tool);
 
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const result = await (tool as any).searchVss("hello world", undefined);
 
         expect(result.usedMemory).toBe(true);

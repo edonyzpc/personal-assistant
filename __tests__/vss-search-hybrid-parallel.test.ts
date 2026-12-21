@@ -18,11 +18,9 @@ const waitForNextEventLoopPhase = () => new Promise<void>((resolve) => setImmedi
 jest.mock('obsidian', () => {
     class MockTFile {
         path: string;
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
         stat: any;
         extension: string;
         name: string;
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
         constructor(path: string, stat: any = {}, extension: string = 'md', name: string = path) {
             this.path = path;
             this.stat = stat;
@@ -51,7 +49,6 @@ jest.mock('obsidian', () => {
 jest.mock('../src/ai-services/service', () => {
     return {
         AIService: class {
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any, @typescript-eslint/no-unused-vars
             constructor(..._args: any[]) { }
         },
     };
@@ -60,7 +57,6 @@ jest.mock('../src/ai-services/service', () => {
 jest.mock('../src/ai-services/ai-utils', () => {
     return {
         AIUtils: class {
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any, @typescript-eslint/no-unused-vars
             constructor(..._args: any[]) { }
             getDocumentContent(markdown: string) { return { content: markdown }; }
             cleanMarkdownContent(content: string) { return content; }
@@ -150,7 +146,6 @@ const createPlugin = () => {
         getMarkdownFiles: jest.fn(() => []),
     };
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const plugin: any = {
         settings: {
             apiToken: 'token',
@@ -190,7 +185,6 @@ function createReadyMarker(overrides: Partial<VSSIndexMarker> = {}): VSSIndexMar
 }
 
 function attachReadyIndex(vss: VSS, index: FakeVectorIndex): void {
-    /* eslint-disable @typescript-eslint/no-explicit-any */
     (vss as any).initialized = true;
     (vss as any).deviceId = 'device-1';
     (vss as any).profile = {
@@ -205,7 +199,6 @@ function attachReadyIndex(vss: VSS, index: FakeVectorIndex): void {
     (vss as any).localStateReady = true;
     (vss as any).localStateHydrated = true;
     (vss as any).marker = createReadyMarker({ deviceId: 'device-1' });
-    /* eslint-enable @typescript-eslint/no-explicit-any */
 }
 
 describe('VSS searchHybrid parallel rewrite + embed', () => {
@@ -328,19 +321,15 @@ describe('VSS searchHybrid parallel rewrite + embed', () => {
         const { plugin } = createPlugin();
         const vss = new VSS(plugin, 'cache');
         attachReadyIndex(vss, new FakeVectorIndex());
-        /* eslint-disable @typescript-eslint/no-explicit-any */
         (vss as any).ensureIndex = jest.fn(async () => undefined);
-        /* eslint-enable @typescript-eslint/no-explicit-any */
         const executeEmbeddingInvoke = jest.fn(async (invoke: () => Promise<number[]>) => invoke());
 
         await vss.searchHybrid('same semantic query', { executeEmbeddingInvoke });
-        /* eslint-disable @typescript-eslint/no-explicit-any */
         (vss as any).profile = { ...(vss as any).profile, model: 'model-2' };
         (vss as any).marker = createReadyMarker({
             deviceId: 'device-1',
             profileSignature: 'openai||model-2|1024|COSINE',
         });
-        /* eslint-enable @typescript-eslint/no-explicit-any */
         await vss.searchHybrid('same semantic query', { executeEmbeddingInvoke });
 
         expect(executeEmbeddingInvoke).toHaveBeenCalledTimes(2);
@@ -618,11 +607,9 @@ describe('VSS searchHybrid parallel rewrite + embed', () => {
     it('handles override rejections before readiness early returns', async () => {
         const { plugin } = createPlugin();
         const vss = new VSS(plugin, 'cache');
-        /* eslint-disable @typescript-eslint/no-explicit-any */
         (vss as any).initialized = true;
         (vss as any).index = null;
         (vss as any).status = 'uninitialized';
-        /* eslint-enable @typescript-eslint/no-explicit-any */
 
         const ftsQueryOverridePromise = Promise.reject(new Error('rewrite blew up early'));
         const executeEmbeddingInvoke = jest.fn(async (invoke: () => Promise<number[]>) => invoke());

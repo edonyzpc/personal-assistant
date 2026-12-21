@@ -28,9 +28,9 @@ const mockProgressNotices: Array<{
     connected: boolean;
 }> = [];
 
-const mockCreateDomElement = (): any => { // eslint-disable-line @typescript-eslint/no-explicit-any
+const mockCreateDomElement = (): any => {
     const element = {
-        children: [] as any[], // eslint-disable-line @typescript-eslint/no-explicit-any
+        children: [] as any[],
         textContent: '',
         addClass: jest.fn(),
         addEventListener: jest.fn(),
@@ -329,7 +329,7 @@ describe('MemoryManager status snapshot', () => {
         manager.stopAutoMaintenance();
         const notifications = plugin.notifyStatusChanged.mock.calls.length;
         pending.resolve();
-        await waitForCondition(() => !(manager as any).embeddingActivationPromise); // eslint-disable-line @typescript-eslint/no-explicit-any
+        await waitForCondition(() => !(manager as any).embeddingActivationPromise);
         expect(plugin.notifyStatusChanged).toHaveBeenCalledTimes(notifications);
     });
 
@@ -342,7 +342,7 @@ describe('MemoryManager status snapshot', () => {
             // settings-persistence awaits its listeners before the old prepare can finish.
             await manager.onEmbeddingConfigurationChanged();
         })();
-        (manager as any).trackActiveOperation(admissionPersistence); // eslint-disable-line @typescript-eslint/no-explicit-any
+        (manager as any).trackActiveOperation(admissionPersistence);
         plugin.vss.getEmbeddingConfigurationIdentity.mockReturnValue('connection-b');
         const configurationNotification = manager.onEmbeddingConfigurationChanged();
         notify.resolve();
@@ -496,11 +496,11 @@ describe('MemoryManager chat decisions', () => {
             bytesReadEstimate: 128,
         });
         const manager = createManager(plugin);
-        (manager as any).requestApproval = jest.fn(async () => 'answer-now'); // eslint-disable-line @typescript-eslint/no-explicit-any
+        (manager as any).requestApproval = jest.fn(async () => 'answer-now');
 
         const decision = await manager.ensureReadyForChat('question');
 
-        expect((manager as any).requestApproval).toHaveBeenCalledWith(expect.objectContaining({ // eslint-disable-line @typescript-eslint/no-explicit-any
+        expect((manager as any).requestApproval).toHaveBeenCalledWith(expect.objectContaining({
             reason: 'changed-notes',
             action: 'refresh',
         }));
@@ -548,7 +548,7 @@ describe('MemoryManager chat decisions', () => {
         const plugin = createPlugin(plan);
         const manager = createManager(plugin);
         const approval = createDeferred<'use-memory'>();
-        (manager as any).requestApproval = jest.fn(() => approval.promise); // eslint-disable-line @typescript-eslint/no-explicit-any
+        (manager as any).requestApproval = jest.fn(() => approval.promise);
 
         const deciding = manager.ensureReadyForChat('question');
         await Promise.resolve();
@@ -951,7 +951,7 @@ describe('MemoryManager chat decisions', () => {
             });
         }
         const manager = createManager(plugin);
-        (manager as any).requestApproval = jest.fn(async () => 'use-memory'); // eslint-disable-line @typescript-eslint/no-explicit-any
+        (manager as any).requestApproval = jest.fn(async () => 'use-memory');
         const owner = new AbortController();
 
         try {
@@ -1231,7 +1231,7 @@ describe('MemoryManager chat decisions', () => {
         try {
             const firstDecision = await manager.ensureReadyForChat('first question');
             await rebuildStarted.promise;
-            const backgroundRun = (manager as any).activePreparationRun.promise as Promise<unknown>; // eslint-disable-line @typescript-eslint/no-explicit-any
+            const backgroundRun = (manager as any).activePreparationRun.promise as Promise<unknown>;
             const secondDecision = await manager.ensureReadyForChat('second question');
             const thirdDecision = await manager.ensureReadyForChat('third question');
 
@@ -1274,7 +1274,7 @@ describe('MemoryManager chat decisions', () => {
         try {
             await manager.ensureReadyForChat('question');
             await rebuildStarted.promise;
-            const backgroundRun = (manager as any).activePreparationRun.promise as Promise<unknown>; // eslint-disable-line @typescript-eslint/no-explicit-any
+            const backgroundRun = (manager as any).activePreparationRun.promise as Promise<unknown>;
             manager.stopAutoMaintenance();
             await rebuildFinished.promise;
             await backgroundRun;
@@ -1364,7 +1364,7 @@ describe('MemoryManager chat decisions', () => {
         const plugin = createPlugin(plan, { memoryAutoCheckBeforeChat: false });
         const manager = createManager(plugin);
         const requestApproval = jest.fn(async (_plan: MemoryMaintenancePlan) => 'answer-now');
-        (manager as any).requestApproval = requestApproval; // eslint-disable-line @typescript-eslint/no-explicit-any
+        (manager as any).requestApproval = requestApproval;
 
         const decision = await manager.ensureReadyForChat('question');
 
@@ -1383,19 +1383,19 @@ describe('MemoryManager chat decisions', () => {
             requiresApproval: true,
         }), { memoryApprovalPolicy: 'auto-refresh-after-prepare' });
         const manager = createManager(plugin);
-        (manager as any).requestApproval = jest.fn(); // eslint-disable-line @typescript-eslint/no-explicit-any
+        (manager as any).requestApproval = jest.fn();
         manager.startAutoMaintenance();
 
         try {
             const decision = await manager.ensureReadyForChat('question');
             jest.advanceTimersByTime(0);
-            await (manager as any).maintenanceQueue; // eslint-disable-line @typescript-eslint/no-explicit-any
+            await (manager as any).maintenanceQueue;
 
             expect(decision).toEqual({
                 decision: 'use-memory',
                 message: 'Memory is using the last prepared copy while updates continue in the background.',
             });
-            expect((manager as any).requestApproval).not.toHaveBeenCalled(); // eslint-disable-line @typescript-eslint/no-explicit-any
+            expect((manager as any).requestApproval).not.toHaveBeenCalled();
             expect(plugin.vss.refreshLocalIndex).not.toHaveBeenCalled();
             expect(plugin.vss.flush).toHaveBeenCalledWith(expect.objectContaining({
                 silent: true,
@@ -1424,7 +1424,7 @@ describe('MemoryManager chat decisions', () => {
         try {
             const decision = await manager.ensureReadyForChat('question');
             jest.advanceTimersByTime(0);
-            await (manager as any).maintenanceQueue; // eslint-disable-line @typescript-eslint/no-explicit-any
+            await (manager as any).maintenanceQueue;
 
             expect(decision).toEqual({
                 decision: 'use-memory',
@@ -1459,7 +1459,7 @@ describe('MemoryManager chat decisions', () => {
         const verifySpy = jest.spyOn(manager, 'scheduleVerify');
 
         try {
-            await (manager as any).runBackgroundTask('verify', 'unit'); // eslint-disable-line @typescript-eslint/no-explicit-any
+            await (manager as any).runBackgroundTask('verify', 'unit');
 
             expect(plugin.notifyStatusChanged).toHaveBeenCalled();
             expect(flushSpy).toHaveBeenCalledWith('verify', 0);
@@ -1487,7 +1487,7 @@ describe('MemoryManager chat decisions', () => {
         const flushSpy = jest.spyOn(manager, 'scheduleAutoFlush');
 
         try {
-            await (manager as any).runBackgroundTask('verify', 'unit'); // eslint-disable-line @typescript-eslint/no-explicit-any
+            await (manager as any).runBackgroundTask('verify', 'unit');
 
             expect(plugin.vss.verifyPendingChanges).toHaveBeenCalledWith({
                 reason: 'unit',
@@ -1575,12 +1575,12 @@ describe('MemoryManager command decisions', () => {
         let approvalPlan: MemoryMaintenancePlan | undefined;
         let approvalContext: string | undefined;
         let preparedPlan: MemoryMaintenancePlan | undefined;
-        (manager as any).requestApproval = jest.fn(async (plan: MemoryMaintenancePlan, context: string) => { // eslint-disable-line @typescript-eslint/no-explicit-any
+        (manager as any).requestApproval = jest.fn(async (plan: MemoryMaintenancePlan, context: string) => {
             approvalPlan = plan;
             approvalContext = context;
             return 'use-memory';
         });
-        (manager as any).prepareMemory = jest.fn(async (plan: MemoryMaintenancePlan) => { // eslint-disable-line @typescript-eslint/no-explicit-any
+        (manager as any).prepareMemory = jest.fn(async (plan: MemoryMaintenancePlan) => {
             preparedPlan = plan;
             return { ok: true, partial: false };
         });
@@ -1609,7 +1609,7 @@ describe('MemoryManager command decisions', () => {
         }));
         const restoreDocument = installMockDocument();
         const manager = createManager(plugin);
-        (manager as any).requestApproval = jest.fn(async () => 'use-memory'); // eslint-disable-line @typescript-eslint/no-explicit-any
+        (manager as any).requestApproval = jest.fn(async () => 'use-memory');
         plugin.vss.rebuildLocalIndex.mockRejectedValueOnce(Object.assign(
             new Error('Local memory storage is busy'),
             { code: 'opfs-sahpool-locked' },
@@ -1915,7 +1915,7 @@ describe('MemoryManager command decisions', () => {
         manager.startAutoMaintenance();
         const retrySpy = jest.spyOn(manager, 'scheduleAutoFlush');
         try {
-            const running = (manager as any).runBackgroundTask('flush', 'scope-test') as Promise<void>; // eslint-disable-line @typescript-eslint/no-explicit-any
+            const running = (manager as any).runBackgroundTask('flush', 'scope-test') as Promise<void>;
             await flushStarted.promise;
             const signal = (plugin.vss.flush.mock.calls[0][0] as { abortSignal?: AbortSignal } | undefined)?.abortSignal;
 
@@ -1949,7 +1949,7 @@ describe('MemoryManager command decisions', () => {
             });
         });
         const manager = createManager(plugin);
-        (manager as any).requestApproval = jest.fn(async () => 'answer-now'); // eslint-disable-line @typescript-eslint/no-explicit-any
+        (manager as any).requestApproval = jest.fn(async () => 'answer-now');
 
         const first = manager.prepareFromCommand();
         await Promise.resolve();

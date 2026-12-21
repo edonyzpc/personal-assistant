@@ -23,7 +23,7 @@ import { installObsidianDocumentHelpers } from './helpers/obsidian-dom';
 const settingGroups: Array<Array<{ click?: () => void }>> = [];
 const notices: string[] = [];
 
-function createDomElement(): any { // eslint-disable-line @typescript-eslint/no-explicit-any
+function createDomElement(): any {
     const element = {
         addEventListener: jest.fn(),
         removeEventListener: jest.fn(),

@@ -398,7 +398,6 @@ class MockElement {
     }
 
     closest(selector: string): MockElement | null {
-        // eslint-disable-next-line @typescript-eslint/no-this-alias
         let current: MockElement | null = this.parentElement;
         while (current) {
             if (matchesSelector(current, selector)) return current;
@@ -9348,7 +9347,7 @@ describe('LLMView turn lifecycle', () => {
             await flushPromises();
             await flushPromises();
             expect(getElementsByClass(containerEl, 'assistant')).toHaveLength(1);
-            expect((view as any).markdownRenderOwners.size).toBeGreaterThanOrEqual(2); // eslint-disable-line @typescript-eslint/no-explicit-any
+            expect((view as any).markdownRenderOwners.size).toBeGreaterThanOrEqual(2);
 
             getButtonByClass(containerEl, 'cancel-button').click();
             streamCalls[0].reject(new DOMException('Aborted', 'AbortError'));
@@ -9359,7 +9358,7 @@ describe('LLMView turn lifecycle', () => {
             expect(view.chatHistory[1].shareCardEligible).toBe(false);
             expect(allText(containerEl)).toContain('Generation cancelled');
             await view.onClose();
-            expect((view as any).markdownRenderOwners.size).toBe(0); // eslint-disable-line @typescript-eslint/no-explicit-any
+            expect((view as any).markdownRenderOwners.size).toBe(0);
             expect(unloadSpy).toHaveBeenCalled();
         } finally {
             unloadSpy.mockRestore();

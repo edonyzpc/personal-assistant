@@ -18,7 +18,7 @@ export default [
       "test/.obsidian/**",
     ],
     linterOptions: {
-      reportUnusedDisableDirectives: "off",
+      reportUnusedDisableDirectives: "error",
     },
   },
   js.configs.recommended,
@@ -30,11 +30,28 @@ export default [
     },
     rules: {
       "@typescript-eslint/no-unused-vars": ["error", { args: "none" }],
-      "@typescript-eslint/ban-ts-comment": "off",
+      "@typescript-eslint/ban-ts-comment": "error",
       "@typescript-eslint/no-explicit-any": "off",
       "no-prototype-builtins": "off",
       "no-useless-assignment": "off",
       "@typescript-eslint/no-empty-function": "off",
+    },
+  },
+  {
+    // Community remediation (32e9f3b3) kept this disable with its rationale.
+    // The shared config intentionally does not report unused args, so tighten
+    // the rule here to keep the documented suppression meaningful.
+    files: ["src/ai-services/write-action-framework/debug-observer.ts"],
+    rules: {
+      "@typescript-eslint/no-unused-vars": ["error", { args: "all" }],
+    },
+  },
+  {
+    // ESLint's default checkLoops value allows `while (true)`. Tighten it for
+    // this file so the Community remediation disable stays tied to a real report.
+    files: ["src/vss/vss-core.ts"],
+    rules: {
+      "no-constant-condition": ["error", { checkLoops: "all" }],
     },
   },
   {

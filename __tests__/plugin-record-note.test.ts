@@ -206,7 +206,7 @@ jest.mock('obsidian', () => {
 
 describe('loaded plugin build identity', () => {
     const createIdentityHarness = (read: jest.MockedFunction<(path: string) => Promise<string>>) => {
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         plugin.manifest = { id: 'personal-assistant', version: '2.9.2' };
         plugin.app = { vault: { configDir: '.obsidian', adapter: { read } } };
         plugin.join = (...parts: string[]) => parts.join('/');
@@ -442,7 +442,7 @@ const createTFile = (path: string): TFile => {
     return new FileCtor(path);
 };
 
-const installPluginShellOwners = (plugin: any) => { // eslint-disable-line @typescript-eslint/no-explicit-any
+const installPluginShellOwners = (plugin: any) => {
     // These tests own Memory/source fixtures, not a browser Debug database.
     // The Debug cleanup contract and failure recovery have dedicated integration tests.
     plugin.agentDebugIntegration = {
@@ -631,7 +631,7 @@ const recoveryGenerationInput = (
 const createVaultEventDispatchHarness = () => {
     const vaultHandlers = new Map<string, (...args: unknown[]) => Promise<void>>();
     const workspaceHandlers = new Map<string, (...args: unknown[]) => Promise<void>>();
-    const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+    const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
     plugin.registerEvent = jest.fn();
     plugin.app = {
@@ -930,7 +930,7 @@ const createPluginHarness = ({
         getSecret: jest.fn(() => null),
         setSecret: jest.fn(),
     };
-    const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+    const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
     plugin.app = { vault, workspace, secretStorage };
     plugin.settings = { author: "", noteTemplate: "" };
@@ -1042,7 +1042,7 @@ describe('Operations native move adapter', () => {
     it.each([false, true])('offers safe mkdir Undo only through the original mobile port (mobile=%s)', async mobile => {
         const previousMobile = Platform.isMobile;
         Object.assign(Platform, { isMobile: mobile });
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         type Folder = { path: string; children: unknown[] };
         const files = new Map<string, Folder>([['', { path: '', children: [] }]]);
         const createFolder = jest.fn(async (path: string) => {
@@ -1099,7 +1099,7 @@ describe('Operations native move adapter', () => {
         }
     });
     it('delegates forward movement and Undo to FileManager.renameFile', async () => {
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         const file = { path: 'notes/move.md', extension: 'md' };
         const files = new Map<string, unknown>([[file.path, file], ['archive', { path: 'archive', children: [] }], ['notes', { path: 'notes', children: [] }]]);
         const renameFile = jest.fn(async (movedFile: typeof file, targetPath: string) => {
@@ -1148,7 +1148,7 @@ describe('plugin startup view registration', () => {
         const onLayoutReady = jest.fn((callback: () => void) => {
             layoutCallbacks.push(callback);
         });
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
 
         globalThis.document = {
@@ -1555,7 +1555,7 @@ describe('plugin startup view registration', () => {
     it('keeps Debug logging scoped and redacts secret-shaped values', () => {
         const plugin = Object.create(PluginManager.prototype) as PluginManager;
         installPluginShellOwners(plugin);
-        plugin.settings = { debug: true } as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        plugin.settings = { debug: true } as any;
         const logSpy = jest.spyOn(console, 'log').mockImplementation(() => undefined);
 
         try {
@@ -1578,7 +1578,7 @@ describe('plugin startup view registration', () => {
             write: jest.fn(),
             list: jest.fn(),
         };
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         plugin.manifest = { dir: '.obsidian/plugins/personal-assistant' };
         plugin.app = { vault: { adapter } };
@@ -1598,7 +1598,7 @@ describe('plugin startup view registration', () => {
             exists: jest.fn(),
             remove: jest.fn(),
         };
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         plugin.manifest = {};
         plugin.app = { vault: { configDir: '.obsidian', adapter } };
@@ -1623,7 +1623,7 @@ describe('plugin startup view registration', () => {
                     if (stage === 'remove') throw sensitiveError;
                 }),
             };
-            const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+            const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
             plugin.manifest = { dir: '.obsidian/plugins/personal-assistant' };
             plugin.app = { vault: { adapter } };
@@ -1643,7 +1643,7 @@ describe('plugin startup view registration', () => {
 
 describe('Memory governance plugin bootstrap', () => {
     const createdAt = new Date(Date.now() - 2 * 24 * 60 * 60_000).toISOString();
-    const bootstrapPlugins = new Set<any>(); // eslint-disable-line @typescript-eslint/no-explicit-any
+    const bootstrapPlugins = new Set<any>();
 
     it('projects only admitted historical text and neighbors, including after Forget', async () => {
         const history = new ChatHistoryManager({ store: new MemoryChatHistoryStore(), generateId: () => 'handoff' });
@@ -1817,7 +1817,7 @@ describe('Memory governance plugin bootstrap', () => {
     }
 
     it('routes Pagelet Forget through the current governance mode and rejects stale records', async () => {
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         const legacy = confirmedRecord();
         const governed = {
@@ -1918,7 +1918,7 @@ describe('Memory governance plugin bootstrap', () => {
         persistedSettings = rawSettings(),
         vaultBasePath: string | null = '/device/test-vault',
     ) {
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         const settings = persistedSettings;
         let persistedData = JSON.parse(JSON.stringify(settings));
@@ -2111,7 +2111,7 @@ describe('Memory governance plugin bootstrap', () => {
     });
 
     function createPluginDataJsonHarness(initial: Record<string, unknown> | null) {
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         let persistedText = initial === null ? null : JSON.stringify(initial);
         const temporaryFiles = new Map<string, string>();
@@ -2503,7 +2503,7 @@ describe('Memory governance plugin bootstrap', () => {
         const raw = rawSettings();
         raw.statisticsVaultId = '';
         let persisted = JSON.parse(JSON.stringify(raw));
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         plugin.app = {
             ...createMigrationApp('.obsidian'),
@@ -4716,7 +4716,7 @@ describe('Memory governance plugin bootstrap', () => {
     });
 
     it('routes control-center lifecycle actions by exact claim IDs and Undo by exact event IDs', async () => {
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         const first = confirmedRecord();
         const target = {
@@ -4785,7 +4785,7 @@ describe('Memory governance plugin bootstrap', () => {
         const globalObj = globalThis as typeof globalThis & { __paConfirmDecision?: boolean };
         globalObj.__paConfirmDecision = true;
         try {
-            const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+            const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
             const record = confirmedRecord();
             const changeScope = jest.fn(async (_input: unknown) => ({
@@ -4965,7 +4965,7 @@ describe('Memory governance plugin bootstrap', () => {
                 ok: true,
                 value: { completed: ['private-claim-id'], pending: [] },
             });
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         plugin.unloading = false;
         plugin.memoryGovernanceBootstrapState = 'ready';
@@ -5031,7 +5031,7 @@ describe('Memory governance plugin bootstrap', () => {
             ok: true,
             value: { completed: [], pending: ['private-bootstrap-claim'] },
         });
-        let plugin: any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        let plugin: any;
         try {
             ({ plugin } = createBootstrapHarness());
             await plugin.initializeMemoryGovernanceBootstrap();
@@ -5643,7 +5643,7 @@ describe('Memory governance plugin bootstrap', () => {
     });
 
     it('retries an exact pending Forget from the canonical control-center action', async () => {
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         plugin.memoryLifecycleMutationTail = Promise.resolve();
         plugin.memoryGovernanceOpaqueVaultKey = 'vault-current';
@@ -5679,7 +5679,7 @@ describe('Memory governance plugin bootstrap', () => {
     });
 
     it('binds a Chat Undo to the exact claim and event identities', async () => {
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         const change = { id: 'event-a', claimId: 'claim-a', undoAvailable: true };
         const isCurrent = jest.fn(() => true);
@@ -5713,7 +5713,7 @@ describe('Memory governance plugin bootstrap', () => {
     });
 
     it('keeps a valid standalone host request eligible without a fabricated conversation ID', () => {
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
 
         expect(plugin.isGovernedMemoryRevisionAllowed({
@@ -5733,7 +5733,7 @@ describe('Memory governance plugin bootstrap', () => {
     });
 
     it('reports a committed governed action as pending when its Profile projection fails', async () => {
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         plugin.memoryLifecycleMutationTail = Promise.resolve();
         plugin.memoryGovernanceCoordinator = {};
@@ -5792,7 +5792,7 @@ describe('Memory governance plugin bootstrap', () => {
 
     it('keeps a manual Forget retry scheduled when exact cleanup is still pending', async () => {
         jest.useFakeTimers();
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         plugin.unloading = false;
         plugin.memoryGovernanceBootstrapState = 'ready';
@@ -5903,7 +5903,7 @@ describe('Memory governance plugin bootstrap', () => {
                 return undefined;
             }),
         };
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         plugin.memoryLifecycleMutationTail = Promise.resolve();
         plugin.memoryGovernanceOpaqueVaultKey = 'vault-current';
@@ -7284,7 +7284,7 @@ describe('Memory governance plugin bootstrap', () => {
 
 describe('Pagelet onboarding nudge production', () => {
     it.each(['unchanged', 'read', 'save'] as const)('keeps pattern nudges within the live Data Boundary after %s', async (phase) => {
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         const files = Array.from({ length: 5 }, (_, index) => createTFileWithStat(
             `notes/${index}.md`, { mtime: Date.now() - index, size: 100 },
@@ -7330,7 +7330,7 @@ describe('Pagelet onboarding nudge production', () => {
 
     const createOnboardingHarness = (noteCount = 0) => {
         const setOnboardingNudge = jest.fn();
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         plugin.unloading = false;
         plugin.settings = {
@@ -7379,7 +7379,7 @@ describe('Pagelet onboarding nudge production', () => {
 
 describe('Pagelet Discover provider first-use admission', () => {
     it('keeps the production Pagelet host wired to provider-admitted Discover retrieval', async () => {
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         plugin.settings = {
             pagelet: {},
@@ -7422,7 +7422,7 @@ describe('Pagelet Discover provider first-use admission', () => {
             }),
             response_metadata: { finish_reason: 'stop' as const },
         }));
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         plugin.unloading = false;
         plugin.settings = {
@@ -7926,7 +7926,7 @@ describe('Retrieval optimization policy snapshot lifecycle', () => {
     });
 
     function createPolicyHarness() {
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         plugin.settings = {};
         plugin.retrievalOptimizationEpoch = 0;
@@ -8053,7 +8053,7 @@ describe('Retrieval optimization policy snapshot lifecycle', () => {
 
 describe('Pagelet Deep Discover scheduler identity lifecycle', () => {
     it('forwards the Pagelet run scope and physical-dispatch hook to the native chat model', async () => {
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         const createChatModel = jest.fn(async (_temperature: number, _options: unknown) => ({
             model: 'pagelet-native',
@@ -8087,7 +8087,7 @@ describe('Pagelet Deep Discover scheduler identity lifecycle', () => {
     });
 
     it('invalidates smoke evidence only for a forced explicit host attempt', async () => {
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         const clear = jest.fn();
         const controller = new AbortController();
@@ -8112,7 +8112,7 @@ describe('Pagelet Deep Discover scheduler identity lifecycle', () => {
     });
 
     it('queries the configured DashScope model without exposing the API key to Pagelet', async () => {
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         plugin.settings = {
             aiProvider: 'qwen',
@@ -8137,7 +8137,7 @@ describe('Pagelet Deep Discover scheduler identity lifecycle', () => {
     });
 
     it('clears the latest production smoke evidence when the controller resets', () => {
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         const clear = jest.fn();
         plugin.deepDiscoverIntegration.controllerEpoch = 4;
@@ -8154,7 +8154,7 @@ describe('Pagelet Deep Discover scheduler identity lifecycle', () => {
     });
 
     it('keeps explicit-on equivalent to the build default and rebuilds across off-to-default', () => {
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         plugin.settings = {
             pagelet: {
@@ -8240,7 +8240,7 @@ describe('Pagelet production rate-limit storage', () => {
     ];
 
     function createRateLimitHarness() {
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         plugin.app = {
             vault: {
@@ -8546,7 +8546,7 @@ describe('Pagelet production rate-limit storage', () => {
     });
 
     function getLimiter(
-        plugin: any, // eslint-disable-line @typescript-eslint/no-explicit-any
+        plugin: any,
     ) {
         return plugin.getDeepDiscoverRateLimiter();
     }
@@ -8903,7 +8903,7 @@ describe('B-135 legacy Personal without extraction', () => {
     });
 
     function createReaderHarness() {
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         plugin.settings = {
             memoryEnabled: true, memoryExtractionEnabled: false,
@@ -9207,7 +9207,7 @@ describe('B-135 legacy Personal without extraction', () => {
 describe('AI Insights command and viewer', () => {
     it('registers show-ai-insights without requiring Advanced memory controls', () => {
         mockOpenedModals.length = 0;
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         plugin.app = {};
         plugin.settings = {
@@ -9229,7 +9229,7 @@ describe('AI Insights command and viewer', () => {
     });
 
     it('hides show-ai-insights when AI setup is incomplete', () => {
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         plugin.settings = {
             memoryEnabled: true,
@@ -9251,7 +9251,7 @@ describe('AI Insights command and viewer', () => {
         { memoryEnabled: true, memoryExtractionEnabled: false, memoryExtractionConsent: { state: 'confirmed', version: 1 } },
         { memoryEnabled: true, memoryExtractionEnabled: true, memoryExtractionConsent: { state: 'unconfirmed', version: 1 } },
     ])('hides show-ai-insights when memory gates are disabled: %j', (settings) => {
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         plugin.settings = {
             ...settings,
@@ -9268,7 +9268,7 @@ describe('AI Insights command and viewer', () => {
 
     it('renders an empty state when AI insights have not been generated', () => {
         mockOpenedModals.length = 0;
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         plugin.app = {};
         plugin.settings = {
@@ -9293,7 +9293,7 @@ describe('AI Insights command and viewer', () => {
         const renderMock = MarkdownRenderer.render as unknown as jest.Mock;
         renderMock.mockClear();
         const app = {} as App;
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         plugin.app = app;
         plugin.settings = {
@@ -9347,7 +9347,7 @@ describe('AI Insights command and viewer', () => {
 
     it('routes an AI Insights understanding trace to the exact Settings claim after reopen', () => {
         mockOpenedModals.length = 0;
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         plugin.app = {};
         plugin.settings = {
@@ -9401,7 +9401,7 @@ describe('AI Insights command and viewer', () => {
         mockOpenedModals.length = 0;
         const renderMock = MarkdownRenderer.render as unknown as jest.Mock;
         renderMock.mockClear();
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         plugin.app = {};
         plugin.settings = {
@@ -9435,7 +9435,7 @@ describe('AI Insights command and viewer', () => {
     });
 
     it('derives AI Insights targets only from active governed Profile links', () => {
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         plugin.getGovernedMemoryViewSnapshot = jest.fn(() => ({
             records: [
@@ -9493,7 +9493,7 @@ describe('Vault Insights onboarding notice', () => {
         const { storage, restore } = installMockWindowLocalStorage({
             [VAULT_INSIGHTS_NOTICE_KEY]: '1',
         });
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         plugin.settings = {
             memoryExtractionIncludeVaultInsights: true,
@@ -9514,7 +9514,7 @@ describe('Vault Insights onboarding notice', () => {
     it('shows Vault Insights once when confirmed extraction starts', () => {
         mockNoticeMessages.length = 0;
         const { storage, restore } = installMockWindowLocalStorage();
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         plugin.app = {
             vault: {
@@ -9566,7 +9566,7 @@ describe('Vault Insights onboarding notice', () => {
     });
 
     it('does not start Type-A extraction while the Memory master setting is off', () => {
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         plugin.settings = {
             memoryEnabled: false,
@@ -9587,7 +9587,7 @@ describe('Vault Insights onboarding notice', () => {
     });
 
     it('rejects an in-flight Type-A batch after the Memory master setting turns off', async () => {
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         plugin.settings = { memoryEnabled: false };
         plugin.memoryAdmissionCoordinator = { admit: jest.fn() };
@@ -9644,7 +9644,7 @@ describe('Pagelet detail workspace leaf', () => {
             loadIfDeferred: jest.fn(async () => undefined),
         };
         let leaves = [leaf];
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         plugin.app = {
             workspace: {
@@ -9681,7 +9681,7 @@ describe('Pagelet detail workspace leaf', () => {
             setViewState: jest.fn(async (_state: unknown) => undefined),
             loadIfDeferred: jest.fn(async () => undefined),
         };
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         plugin.app = {
             workspace: {
@@ -9735,7 +9735,7 @@ describe('Pagelet detail workspace leaf', () => {
             }),
         };
         const getLeaf = jest.fn();
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         plugin.app = {
             workspace: {
@@ -9783,7 +9783,7 @@ describe('Pagelet detail workspace leaf', () => {
         const liveBLeaf = { view: liveB, loadIfDeferred: jest.fn(async () => undefined) };
         const placeholderALeaf = { view: placeholderA, loadIfDeferred: jest.fn(async () => undefined) };
         const revealLeaf = jest.fn<(_leaf: unknown) => Promise<void>>(async () => undefined);
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         plugin.app = {
             workspace: {
@@ -9825,7 +9825,7 @@ describe('Pagelet detail workspace leaf', () => {
             loadIfDeferred,
             setViewState,
         };
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         plugin.app = {
             workspace: {
@@ -9880,7 +9880,7 @@ describe('Pagelet detail workspace leaf', () => {
             events.push('get-new-leaf');
             return newLeaf;
         });
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         plugin.app = {
             workspace: {
@@ -9925,7 +9925,7 @@ describe('Pagelet detail workspace leaf', () => {
             loadIfDeferred: jest.fn(async () => undefined),
             setViewState: jest.fn<(_state: unknown) => Promise<void>>(async () => undefined),
         };
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         plugin.app = {
             workspace: {
@@ -9963,7 +9963,7 @@ describe('Operations host availability', () => {
 
 describe('Quick Capture service lifecycle', () => {
     function createQuickCapturePlugin() {
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         plugin.app = {};
         plugin.settings = {
@@ -10038,7 +10038,7 @@ describe('Pagelet Memory auto-confirm pipeline', () => {
     }
 
     function createMemoryPlugin(confirmedMemoryCount: number) {
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         plugin.settings = {
             reviewQueue: {
@@ -10470,7 +10470,7 @@ describe('Pagelet Memory auto-confirm pipeline', () => {
     it('serializes PA ledger adapters so a successful save cannot carry a failed sibling ledger', async () => {
         const plugin = createMemoryPlugin(0);
         plugin.settings.savedInsights = { items: [] };
-        const persistedSnapshots: Array<Record<string, any>> = []; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const persistedSnapshots: Array<Record<string, any>> = [];
         let rejectFirst!: (error: Error) => void;
         let markFirstStarted!: () => void;
         const firstStarted = new Promise<void>((resolve) => { markFirstStarted = resolve; });
@@ -10478,7 +10478,7 @@ describe('Pagelet Memory auto-confirm pipeline', () => {
         let saveCalls = 0;
         plugin.saveData = jest.fn(async (settings: Record<string, unknown>) => {
             saveCalls += 1;
-            persistedSnapshots.push(JSON.parse(JSON.stringify(settings)) as Record<string, any>); // eslint-disable-line @typescript-eslint/no-explicit-any
+            persistedSnapshots.push(JSON.parse(JSON.stringify(settings)) as Record<string, any>);
             if (saveCalls === 1) {
                 markFirstStarted();
                 await blockedSave;
@@ -10509,7 +10509,7 @@ describe('Pagelet Memory auto-confirm pipeline', () => {
     it('keeps the automatic Memory pause mutation inside the shared settings transaction', async () => {
         const plugin = createMemoryPlugin(0);
         plugin.settings.savedInsights = { items: [] };
-        const persistedSnapshots: Array<Record<string, any>> = []; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const persistedSnapshots: Array<Record<string, any>> = [];
         let rejectFirst!: (error: Error) => void;
         let markFirstStarted!: () => void;
         const firstStarted = new Promise<void>((resolve) => { markFirstStarted = resolve; });
@@ -10517,7 +10517,7 @@ describe('Pagelet Memory auto-confirm pipeline', () => {
         let saveCalls = 0;
         plugin.saveData = jest.fn(async (settings: Record<string, unknown>) => {
             saveCalls += 1;
-            persistedSnapshots.push(JSON.parse(JSON.stringify(settings)) as Record<string, any>); // eslint-disable-line @typescript-eslint/no-explicit-any
+            persistedSnapshots.push(JSON.parse(JSON.stringify(settings)) as Record<string, any>);
             if (saveCalls === 1) {
                 markFirstStarted();
                 await blockedSave;
@@ -10622,7 +10622,7 @@ describe('Pagelet Memory auto-confirm pipeline', () => {
 
 describe('Pagelet feature event scope', () => {
     it('routes orchestrator events through the exact feature scope and identity', () => {
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         plugin.app = {};
         plugin.settings = {};
@@ -10685,7 +10685,7 @@ const createMemoryTarget = () => {
 describe('manual Memory action guard', () => {
     it('prevents a second manual Memory action while the first one is still running', async () => {
         mockNoticeMessages.length = 0;
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         plugin.t = jest.fn((key: string) => (
             key === 'plugin.memory.notice.actionAlreadyRunning'
@@ -10719,7 +10719,7 @@ describe('manual Memory action guard', () => {
 
     it('releases the guard when the action rejects', async () => {
         mockNoticeMessages.length = 0;
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         plugin.t = jest.fn((key: string) => (
             key === 'plugin.memory.notice.actionAlreadyRunning'
@@ -10741,7 +10741,7 @@ describe('manual Memory action guard', () => {
 
     it('shares the manual Memory guard with Chat memory actions', async () => {
         mockNoticeMessages.length = 0;
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         plugin.app = {};
         plugin.settings = {};
@@ -10795,7 +10795,7 @@ describe('manual Memory action guard', () => {
 
     it('routes a Chat Memory configuration failure to its bound target without a native Notice', async () => {
         mockNoticeMessages.length = 0;
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         plugin.app = {};
         plugin.settings = {};
@@ -11133,7 +11133,7 @@ describe('manual Memory action guard', () => {
     it('does not consume the first Chat insight notice receipt when its target cannot display it', () => {
         mockNoticeMessages.length = 0;
         const localStorageHarness = installMockWindowLocalStorage();
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         plugin.t = jest.fn(() => 'Chat can now learn from your conversations.');
         plugin.chatInsightNoticeChecked = false;
@@ -11166,7 +11166,7 @@ describe('manual Memory action guard', () => {
     });
 
     it('does not surface the first Chat insight notice from a stale insight action binding', async () => {
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         let bindingCurrent = true;
         const userPrompt = 'Use alpha for the handoff.';
@@ -11222,7 +11222,7 @@ describe('API token secret compatibility', () => {
         const secrets = new Map<string, string>([
             ['pa-api-token', 'sk-legacy-token'],
         ]);
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         plugin.settings = { statisticsVaultId: 'vault-id' };
         plugin.app = {
@@ -11250,7 +11250,7 @@ describe('API token secret compatibility', () => {
         const secrets = new Map<string, string>([
             ['pa-api-token-default-vault', 'sk-default-vault-token'],
         ]);
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         plugin.settings = { statisticsVaultId: 'vault-id' };
         plugin.app = {
@@ -11268,7 +11268,7 @@ describe('API token secret compatibility', () => {
 
     it('clears all candidate IDs in an empty keychain and writes new tokens only to the current scope', () => {
         const secrets = new Map<string, string>();
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         plugin.settings = { statisticsVaultId: 'vault-id' };
         plugin.token = 'cached';
@@ -11300,7 +11300,7 @@ describe('API token secret compatibility', () => {
     });
 
     it.each(['vault-id', 'very-long-vault-id-'.repeat(8)])('stores a dedicated image token using an Obsidian-valid id for %s', async (vaultId) => {
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         plugin.settings = { statisticsVaultId: vaultId };
         const secrets = new Map<string, string>();
@@ -11330,7 +11330,7 @@ describe('API token secret compatibility', () => {
 describe('settings migration', () => {
     it('preserves the old default Qwen v3 embedding model and only shows a migration notice', async () => {
         mockNoticeMessages.length = 0;
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         plugin.app = createMigrationApp();
         plugin.settings = {
@@ -11356,7 +11356,7 @@ describe('settings migration', () => {
 
     it('does not bother custom embedding models during migration', async () => {
         mockNoticeMessages.length = 0;
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         plugin.app = createMigrationApp();
         plugin.settings = {
@@ -11379,7 +11379,7 @@ describe('settings migration', () => {
 
     it('enables memory defaults for older settings without changing AI model settings', async () => {
         mockNoticeMessages.length = 0;
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         plugin.app = createMigrationApp();
         plugin.settings = {
@@ -11411,7 +11411,7 @@ describe('settings migration', () => {
     });
 
     it('deletes the legacy provider web search setting without enabling builtin WebSearch', async () => {
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         plugin.app = createMigrationApp();
         plugin.settings = {
@@ -11432,7 +11432,7 @@ describe('settings migration', () => {
     });
 
     it('requires provider selection after migrating the removed Ollama provider', async () => {
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         plugin.app = createMigrationApp();
         plugin.settings = {
@@ -11456,7 +11456,7 @@ describe('settings migration', () => {
     });
 
     it('migrates legacy modelName into chatModelName and removes the stale field', async () => {
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         plugin.app = createMigrationApp();
         plugin.settings = {
@@ -11493,7 +11493,7 @@ describe('settings migration', () => {
     });
 
     it('preserves the background memory approval policy during migration', async () => {
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         plugin.app = createMigrationApp();
         plugin.settings = {
@@ -11524,7 +11524,7 @@ describe('settings migration', () => {
     });
 
     it('preserves an intentionally empty memory exclude path during migration', async () => {
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         plugin.app = createMigrationApp('.vault-config');
         plugin.settings = {
@@ -11557,7 +11557,7 @@ describe('settings migration', () => {
     });
 
     it('normalizes invalid featured image count during migration', async () => {
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         plugin.app = createMigrationApp();
         plugin.settings = {
@@ -11606,14 +11606,14 @@ describe('Memory control-center read-only aggregation', () => {
             cleanupGroups: [...dataBoundary.cleanupGroups].reverse(),
         };
 
-        expect(buildMemoryDataBoundaryFingerprint(dataBoundary as any)).toBe( // eslint-disable-line @typescript-eslint/no-explicit-any
-            buildMemoryDataBoundaryFingerprint(reordered as any), // eslint-disable-line @typescript-eslint/no-explicit-any
+        expect(buildMemoryDataBoundaryFingerprint(dataBoundary as any)).toBe(
+            buildMemoryDataBoundaryFingerprint(reordered as any),
         );
-        expect(buildMemoryDataBoundaryFingerprint(dataBoundary as any)).toMatch(/^data_boundary:[a-f0-9]{8}$/); // eslint-disable-line @typescript-eslint/no-explicit-any
+        expect(buildMemoryDataBoundaryFingerprint(dataBoundary as any)).toMatch(/^data_boundary:[a-f0-9]{8}$/);
     });
 
     it('aggregates only cached sources without constructing governance services or mutating settings', async () => {
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         plugin.settings = {
             memoryEnabled: true,
@@ -11649,7 +11649,7 @@ describe('Memory control-center read-only aggregation', () => {
                 confirmed: true,
             }],
         };
-        const fingerprint = buildMemoryDataBoundaryFingerprint(dataBoundary as any); // eslint-disable-line @typescript-eslint/no-explicit-any
+        const fingerprint = buildMemoryDataBoundaryFingerprint(dataBoundary as any);
         plugin.memoryExtractionScheduler = {
             getUserProfileSnapshot: jest.fn(() => profileSnapshot),
             getVaultInsightsStatus: jest.fn(() => 'ready'),
@@ -11692,7 +11692,7 @@ describe('Memory control-center read-only aggregation', () => {
     });
 
     it('discloses retained Profile storage through the non-creating reader when the scheduler is absent', async () => {
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         plugin.settings = {
             memoryEnabled: false,
@@ -11739,7 +11739,7 @@ describe('Memory control-center read-only aggregation', () => {
 
 describe('VSS status performance notices', () => {
     it('warns at the exact-search thresholds without enabling another backend automatically', () => {
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
 
         expect(plugin.getVssPerformanceNotice(50_000)).toBe('');
@@ -11748,7 +11748,7 @@ describe('VSS status performance notices', () => {
     });
 
     it('formats technical memory status as structured diagnostic details', () => {
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
 
         const model = plugin.buildTechnicalMemoryStatusModel({
@@ -11785,7 +11785,7 @@ describe('VSS status performance notices', () => {
         { state: 'ready', reason: undefined, tone: undefined },
         { state: 'unavailable', reason: 'feature_disabled', tone: undefined },
     ])('distinguishes keyword index $state from ready vector Memory', ({ state, reason, tone }) => {
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         const model = plugin.buildTechnicalMemoryStatusModel({
             status: 'ready',
@@ -11808,7 +11808,7 @@ describe('VSS status performance notices', () => {
     });
 
     it('keeps pending maintenance and performance notes readable', () => {
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
 
         const model = plugin.buildTechnicalMemoryStatusModel({
@@ -11840,7 +11840,7 @@ describe('VSS status performance notices', () => {
     });
 
     it('formats in-progress Memory diagnostics without SQLite stats', () => {
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
 
         const model = plugin.buildTechnicalMemoryInProgressModel({
@@ -11869,7 +11869,7 @@ describe('VSS status performance notices', () => {
     });
 
     it('shows active Memory preparation status immediately', async () => {
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         plugin.memoryManager = {
             getActivePreparationStatus: jest.fn(() => ({
@@ -11905,7 +11905,7 @@ describe('VSS status performance notices', () => {
     });
 
     it('shows current Memory availability and the safe last preparation outcome together', async () => {
-        const plugin = Object.create(PluginManager.prototype) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
         plugin.memoryManager = {
             getActivePreparationStatus: jest.fn(() => null),

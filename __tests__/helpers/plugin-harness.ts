@@ -40,7 +40,6 @@ export interface PluginHarness {
     beforeNextRead: (callback: () => void) => void;
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function installChatPluginIntegration(plugin: any): void {
     plugin.chatIntegration = new ChatPluginIntegration({
         get app() { return plugin.app; },
@@ -167,7 +166,6 @@ export function installChatPluginIntegration(plugin: any): void {
 export function createPluginHarness(options: PluginHarnessOptions = {}): PluginHarness {
     const { initialData = null, secretStorageValues = {}, configDir = ".obsidian" } = options;
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const plugin = Object.create(PluginManager.prototype) as any;
     plugin.taskSourceConfigurationRevision = 0;
     plugin.taskSourceConfigurationSnapshot = '';

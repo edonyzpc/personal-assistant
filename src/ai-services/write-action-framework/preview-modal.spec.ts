@@ -12,7 +12,6 @@ const mockSettingGroups: SettingButton[][] = [];
 
 // Use `any` to dodge jest.Mock<UnknownFunction> strict-typing for arbitrary
 // signatures — same pattern as __tests__/memory-manager.test.ts.
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 type MockEl = any;
 
 function createEl(): MockEl {

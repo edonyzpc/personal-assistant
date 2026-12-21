@@ -45,7 +45,6 @@ describe("NoopDebugObserver", () => {
     it("NOOP_DEBUG_OBSERVER singleton emits without side effects", () => {
         expect(typeof NOOP_DEBUG_OBSERVER.emit).toBe("function");
         // Spy console.debug to verify NoopDebugObserver does NOT touch it.
-        // eslint-disable-next-line no-console
         const spy = jest.spyOn(console, "debug").mockImplementation(() => undefined);
         try {
             NOOP_DEBUG_OBSERVER.emit(buildEvent("execute.ok"));
@@ -90,7 +89,6 @@ describe("ConsoleDebugObserver (framework SDD §2.4)", () => {
     });
 
     it("defaults to console.debug when no logger supplied (smoke)", () => {
-        // eslint-disable-next-line no-console
         const spy = jest.spyOn(console, "debug").mockImplementation(() => undefined);
         try {
             const obs = new ConsoleDebugObserver();
