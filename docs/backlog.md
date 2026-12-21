@@ -49,6 +49,7 @@ Updated: 2026-12-21
 
 | ID | 评估项 | 触发条件 | 触发后入口 |
 | --- | --- | --- | --- |
+| T-021 | Agent 指令检查漏检 | 若真实任务反复在复制后才发现指令错误，先核对局部命令是否及时执行。若整文件禁用叠加未知规则导致实际漏报，再复现该组合并评估修正。 | [B-206 后续观察](./archive/2026/b206-agent-code-quality-validation.md#后续观察) |
 | T-020 | Chat「更多」触屏滚动与闲置计时 | 用户已延期 B-204 的 P3。若真实触屏滚动时菜单自动收起并打断操作，或用户明确要求时，先复现滚动期间的计时行为，再定是否续期。 | [B-204 后续观察](./archive/2026/b204-chat-composer-controls-validation.md#后续观察) |
 | T-018 | 洞察出处的单条消息可用状态 | 会话仍在、被引用的消息已删除时，Memory 查询可能仍报告原文可用。维护来源状态或实际遇到错误提示时，按消息身份核验；面板打开引文时已有此检查。 | [B-199 验收记录](./archive/2026/b199-agent-insight-memory-validation.md#后续观察) |
 | T-017 | 社区 README 与独立文案呈现核验 | 本次安装说明获准线上交付后再核对实际呈现；短描述及 About 编辑另需授权。网页后台 README 刷新时限未公开，不承诺立即同步，不为核验触发发布或强制刷新 | [README](../README.md)、[目录管理说明](https://docs.obsidian.md/community-directory/manage-entry) |

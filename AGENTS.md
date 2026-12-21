@@ -188,6 +188,11 @@ Read-only review remains zero-write, and valid contributor evidence is reused.
 
 ### Local Validation Gate
 
+At the first local check, before copying a risky change, run
+`npm run lint:directives -- <paths...>` once with the task's existing TS/TSX
+files, including new and staged files. Pass literal paths. Recheck only changed
+inputs and reuse equivalent full lint results. Skip this for docs-only work.
+
 For code/DOM changes, scoped to the changed surface and reusing covered checks:
 
 ```bash
@@ -222,6 +227,11 @@ production build first. Docs-only follows Testing Instructions above.
 
 ## Architecture Rules
 
+- Check that an example's assumptions still hold. Verify one risky change before
+  copying it. For recurring mistakes, correct the example, shared entry point or
+  type first, then choose a check that catches the actual failure. Omit narration
+  and work logs. Keep necessary directives, contracts and non-obvious reasons.
+  Obsidian Community rules take priority over simplification.
 - For cross-module work, use the [module ownership map](docs/architecture/module-ownership.md)
   to find the state owner, existing interface and callers. To inspect current
   source imports, run `npm run --silent check:architecture -- --json`.

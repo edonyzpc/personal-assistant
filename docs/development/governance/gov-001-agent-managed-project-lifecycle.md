@@ -2,7 +2,7 @@
 
 Document status: Current
 Governance ID: GOV-001
-Updated: 2026-12-19
+Updated: 2026-12-21
 Work item: B-115
 Authority: PA 仓库的 repo-only idea intake、docs authority、Agent 自动维护、工程授权与信息连续性规则；不定义 PA runtime 或用户产品行为。
 
@@ -57,6 +57,12 @@ Repo docs 是唯一持久 authority。既有外部链接只保留为历史 prove
 职责和后续维护成本衡量；不以源码行数或 token 数最少为目标。简洁汇报不要求
 压缩源码。具体实现约束由 [AGENTS.md](../../../AGENTS.md#architecture-rules) 承接，
 复用现有能力、新增抽象必须有当前需求依据，不为假设需求提前建设框架。
+
+复制前先核实范例。只有范例可能误导、存在共享入口或真实行为风险时，才在既有任务单中
+补充能区分对错的反例。精简建议与 [Community 规则](../../../AGENTS.md#obsidian-community-review-rules)
+冲突时优先满足后者。按 [B-206 验收记录](../../archive/2026/b206-agent-code-quality-validation.md)
+区分工具复现旧错、首次复制前实际拦截和首次交回行为正确三类证据。正常任务未出现
+错误时，不追加采样或审查。
 
 [任务启动模板](../templates/codex-task-prompt.md) 从明确任务范围或已有 Feature
 Home/Tracker 进入。按[文档工作流](../documentation-workflow.md#lane)选择交付路径。

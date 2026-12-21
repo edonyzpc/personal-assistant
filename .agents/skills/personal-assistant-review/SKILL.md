@@ -137,6 +137,9 @@ issue, say so.
 
 ## Maintainability And Probe Reliability
 
+- For a simplification audit or an ambiguous workaround, use
+  [code simplification](references/code-simplification.md) as needed. Review the
+  requested directory or files even when the working tree is clean.
 - For a test-audit diff, review the retained protection or explicitly authorized
   tradeoff in the same pass. Reuse the verification selected by the [test optimization workflow](../../../docs/development/workflows/test-optimization-workflow.md#6-冻结后集中完整验收).
 - For a new module or complex state change, walk through one plausible change
