@@ -1,7 +1,7 @@
 # GPT-6 / GLM 开发交付流程
 
 Document status: Current
-Updated: 2026-12-19
+Updated: 2026-12-21
 Authority: [GOV-001](../governance/gov-001-agent-managed-project-lifecycle.md#gpt-6--glm-delivery-allocation) 下的 coding agent 操作流程。
 
 ## 默认路径与读集
@@ -97,15 +97,16 @@ GPT在已有SDD/任务单写明本切片关键决策/准入/状态/副作用的o
 ```bash
 # 路径变量须已解析；只添加已核对的 provider/model/MCP 等覆盖。
 codex exec --profile pa-glm --cd "$pa_worker_tree" \
+  --config 'default_permissions="pa-glm-workspace"' \
   --json \
   --output-last-message "$pa_run_dir/result.md" \
   - < "$pa_run_dir/deliver-task.md" \
   > "$pa_run_dir/events.jsonl" 2> "$pa_run_dir/stderr.log"
 ```
 
-开发任务由 `pa-glm` 选择命名权限 `pa-glm-workspace`。只读任务在同一命令中加入
-`--config 'default_permissions="pa-glm-readonly"'`，沿用相同读取范围，仅收紧工作树写入。
-核对实际启动选中的命名权限。旧 `--sandbox` 参数会覆盖这套权限。
+显式选择命名权限，避免项目级旧 `sandbox_mode` 覆盖 profile。只读任务将上面的权限名
+替换为 `pa-glm-readonly`，沿用相同读取范围，仅收紧工作树写入。
+核对实际启动选中的权限。旧 `--sandbox` 参数会覆盖这套权限。
 
 核对完整输入、实际进程与工具事件，保留自然退出码，等待进程结束后再认定交付。
 空报告、失败或中断不能当成功。审批阻塞交主会话，

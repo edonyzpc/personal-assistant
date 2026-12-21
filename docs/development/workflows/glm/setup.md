@@ -1,7 +1,7 @@
 # GLM 环境配置
 
 Document status: Current
-Updated: 2026-12-19
+Updated: 2026-12-21
 Authority: [GPT-6 / GLM 工作流](../gpt6-glm-delivery-workflow.md) 的按需配置参考。
 
 仅首次安装、配置变更或接入故障时读取；日常使用已有有效预检。
@@ -45,6 +45,7 @@ experimental_bearer_token = "<USER_FILLS_API_KEY_LOCALLY>"
 ":root" = "deny"
 ":minimal" = "read"
 ":slash_tmp" = "deny"
+# Linux CLI 要求为下方 deny glob 指定扫描深度时，在本节设置 glob_scan_max_depth = 32。
 # 按本机安装位置开放 Node/npm 及开发工具所需的只读路径。
 # "/absolute/path/to/node/bin" = "read"
 # "/absolute/path/to/node/lib/node_modules/npm" = "read"
