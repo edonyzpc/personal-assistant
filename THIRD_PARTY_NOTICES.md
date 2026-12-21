@@ -294,7 +294,7 @@ SOFTWARE.
 | `react-chartjs-2` | `5.3.1` | `MIT` | `node_modules/react-chartjs-2` |
 | `react-dom` | `18.3.1` | `MIT` | `node_modules/react-dom` |
 | `scheduler` | `0.23.2` | `MIT` | `node_modules/scheduler` |
-| `semver` | `7.8.5` | `ISC` | `node_modules/semver` |
+| `semver` | `7.8.6` | `ISC` | `node_modules/semver` |
 | `sprintf-js` | `1.0.3` | `BSD-3-Clause` | `node_modules/sprintf-js` |
 | `uc.micro` | `3.0.0` | `MIT` | `node_modules/uc.micro` |
 | `zod` | `4.6.7` | `MIT` | `node_modules/zod` |
@@ -1837,7 +1837,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ~~~
 
-### semver@7.8.5
+### semver@7.8.6
 
 - License: `ISC`
 - Lockfile path: `node_modules/semver`
