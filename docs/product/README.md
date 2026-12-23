@@ -13,6 +13,7 @@
 
 ## Capture、Recall 与 Context
 
+- [Membase 笔记共享与目录同步](./specs/pa-membase-note-sharing-product-spec.md) — B-207 首版范围、授权边界和 Share、Find、Remove 验收标准。
 - [Chat 面板内通知](./specs/pa-chat-notifications-product-spec.md) — B-205：视图归属、双端布局、Memory 状态与进度。
 - [Chat 输入区与上下文用量交互](./specs/pa-chat-composer-controls-product-spec.md) — B-204：工具栏排列、发送与停止、常驻用量圆环和菜单。
 - [Chat 模型窗口与用量提示](./specs/pa-chat-model-context-window-product-spec.md) — B-200：模型容量自动识别、连接高级设置和主请求用量计量。

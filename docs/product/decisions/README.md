@@ -1,13 +1,14 @@
 # Product Decision Index
 
 Document status: Current
-Updated: 2026-12-20
+Updated: 2026-12-23
 Authority: 需要完整 rationale 的 repo-local PA Decision Record 索引。
 
 [Active Decision Register](../active-decisions.md) 提供跨 feature 摘要；本目录保存重要决定的 Context、Options、Decision、Consequences 与 Revisit trigger。新建记录使用 [Decision template](../../development/templates/decision.md)。
 
 | ID | Decision | Status | Scope | Record |
 | --- | --- | --- | --- | --- |
+| DEC-088 | 从当前笔记共享和管理 Membase 副本 | Accepted | Share、Find、Remove，路径身份和目录持续授权，无独立管理页 | [Record](./dec-088-membase-note-sharing.md) |
 | DEC-087 | Chat 通知跟随发起视图 | Accepted | 桌面与移动 Chat 内短通知、诊断及准备进度，其他入口保持原样 | [Record](./dec-087-chat-notifications.md) |
 | DEC-086 | Chat 输入区常驻用量入口 | Accepted | 右组顺序、按状态发送／停止及用量单一入口 | [Record](./dec-086-chat-composer-controls.md) |
 | DEC-085 | 第二轮社区复查目标 | Accepted | 从 3.1.3 的 134 条向约 50 条优化，分别验收数量、评级与现有功能 | [Record](./dec-085-community-review-warning-target.md) |
