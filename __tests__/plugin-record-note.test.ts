@@ -1162,6 +1162,7 @@ describe('plugin startup view registration', () => {
         } as unknown as typeof MutationObserver;
 
         plugin.app = {
+            loadLocalStorage: jest.fn(() => null),
             metadataCache: {
                 on: jest.fn(() => ({})),
                 getCache: jest.fn(),

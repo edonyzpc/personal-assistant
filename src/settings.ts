@@ -34,6 +34,8 @@ import { getVaultApiTokenId, KEYCHAIN_API_TOKEN_ID } from "./utils";
 import type { ImageGenerationConnection } from "./ai-services/image-generation-connection";
 import { DEFAULT_GHOST_SETTINGS, normalizeGhostSettings, type GhostPublishingConfiguration, type GhostPublishingSettings } from "./ghost-publishing/configuration";
 import { renderGhostPublishingSettings, type GhostSettingsDisposer } from "./ghost-publishing/settings-ui";
+import { renderMembaseSettings, type MembaseSettingsDisposer } from "./membase/settings-ui";
+import type { MembasePluginIntegration } from "./plugin/membase-integration";
 import type { AISetupResult } from "./chat/ChatHost";
 import type { ImageAssetService } from "./chat/image-assets";
 import type { ImageGenerationService } from "./chat/image-generation-service";
@@ -925,6 +927,7 @@ interface SettingsAIConfigurationHost {
 interface SettingsFeatureHost {
     readonly imageGenerationService?: ImageGenerationService;
     readonly ghostPublishingConfiguration?: GhostPublishingConfiguration;
+    readonly membaseIntegration?: MembasePluginIntegration;
     readonly imageAssetService: ImageAssetService | undefined;
     openFeaturedImageOptions(): Modal | null;
     openGraphOptions(): Modal;
@@ -983,7 +986,8 @@ type SettingsDetailId =
     | "memory-maintenance"
     | "ai-connections"
     | "about-legal"
-    | "ghost";
+    | "ghost"
+    | "membase";
 
 export class SettingTab extends PluginSettingTab {
     plugin: SettingsPluginHost;
@@ -1037,6 +1041,7 @@ export class SettingTab extends PluginSettingTab {
     private readonly settingsDetailHeadings = new Map<SettingsDetailId, HTMLElement>();
     private featuredImageDefaultsSetting: { setDesc(value: string): unknown } | null = null;
     private disposeGhostSettings: GhostSettingsDisposer | null = null;
+    private disposeMembaseSettings: MembaseSettingsDisposer | null = null;
 
     // Set by rebuildQwenOptions(); invoked by Base URL onChange.
     private refreshQwenResponseOptionAvailability: ((baseURL?: string) => void) | null = null;
@@ -1228,6 +1233,7 @@ export class SettingTab extends PluginSettingTab {
         const id = this.activeDetailId;
         this.settingsDetailTitleOverride = null;
         if (id) this.advanceMemoryNavigationLifetime();
+        if (id === "membase") this.disposeMembaseSettingsDetail(true);
         if (id === "ghost") this.disposeGhostSettings?.clearSensitiveDraft();
         if (id === "ai-connections") this.aiConnectionsView?.deactivate();
         const aiReturn = options.preserveAIReturn === true
@@ -1251,6 +1257,20 @@ export class SettingTab extends PluginSettingTab {
             this.aiMemoryReturnContext = null;
             this.aiConnectionsView?.refreshOverview();
         }
+    }
+
+    closeMembaseSettings(): void {
+        this.disposeMembaseSettingsDetail(false);
+    }
+
+    private disposeMembaseSettingsDetail(removeContainer: boolean): void {
+        this.disposeMembaseSettings?.();
+        this.disposeMembaseSettings = null;
+        if (!removeContainer) return;
+        const container = this.settingsDetailContainers.get("membase");
+        container?.remove();
+        this.settingsDetailContainers.delete("membase");
+        this.disposeSettingsDetails.delete("membase");
     }
 
     private updateSettingsDetailBack(): void {
@@ -1430,6 +1450,28 @@ export class SettingTab extends PluginSettingTab {
                 applyOptions: () => plugin.applyGraphOptionsToOpenGraphs(),
             }, callbacks, { showOpening: Platform.isDesktop });
         }
+        if (id === "membase") {
+            const integration = plugin.membaseIntegration;
+            if (!integration) {
+                editor.createEl("p", { text: this.t("plugin.membase.settings.unavailable") });
+                return () => editor.empty();
+            }
+            const dispose = renderMembaseSettings(editor, {
+                app: this.app,
+                settings: integration.settings,
+                verifyDraftConnection: (apiKey, gate) => integration.verifyDraftConnection(apiKey, gate),
+                isCurrent: () => this.settingsVisible && integration.isActive(),
+                getDirectories: () => integration.getDirectories(),
+                countMarkdownFiles: directory => integration.countMarkdownFiles(directory),
+                refreshScheduler: () => integration.refreshScheduler(),
+                syncNow: () => integration.syncNow(),
+                stopScheduler: () => integration.stopScheduler(),
+                subscribeProgress: listener => integration.subscribeProgress(listener),
+                t: (key, params) => this.t(key, params),
+            });
+            this.disposeMembaseSettings = dispose;
+            return dispose;
+        }
         if (id === "ghost") {
             const dispose = renderGhostPublishingSettings(editor, {
                 isDesktop: () => Platform.isDesktop,
@@ -1554,6 +1596,7 @@ export class SettingTab extends PluginSettingTab {
         if (id === "chat-images") return this.t("plugin.settings.chat.images.name");
         if (id === "memory-maintenance") return this.t("plugin.settings.simple.memoryMaintenance");
         if (id === "about-legal") return this.t("plugin.settings.legal.title");
+        if (id === "membase") return this.t("plugin.membase.settings.title");
         return this.t("plugin.ghost.settings.title");
     }
 
@@ -1645,6 +1688,7 @@ export class SettingTab extends PluginSettingTab {
 
     display(): void {
         this.detachSettingsDetailKeydown();
+        this.disposeMembaseSettingsDetail(false);
         this.disposeGhostSettings?.();
         this.disposeGhostSettings = null;
         this.settingsVisible = true;
@@ -1714,6 +1758,7 @@ export class SettingTab extends PluginSettingTab {
                 (p) => this.renderTagAppearanceSection(p),
                 (p) => this.renderSaveSuggestionPreference(p),
                 (p) => this.renderGraphSection(p),
+                (p) => this.renderMembaseDetailEntry(p),
                 (p) => this.renderSettingsDetailEntry(
                     p,
                     "statistics",
@@ -1849,6 +1894,7 @@ export class SettingTab extends PluginSettingTab {
         if (this.activeDetailId) this.advanceMemoryNavigationLifetime();
         this.aiMemoryReturnContext = null;
         this.pendingSettingsAIDetail = null;
+        this.closeMembaseSettings();
         this.disposeGhostSettings?.();
         this.disposeGhostSettings = null;
         this.disposeSettingsDetails.forEach((dispose) => dispose());
@@ -4699,6 +4745,20 @@ export class SettingTab extends PluginSettingTab {
                 const control = button
                     .setButtonText(this.t("plugin.settings.legal.open"))
                     .onClick(() => this.openSettingsDetail("ghost", control.buttonEl));
+                this.decorateOpenButton(control.buttonEl);
+                return control;
+            });
+    }
+
+    private renderMembaseDetailEntry(parentEl: HTMLElement): void {
+        new Setting(parentEl)
+            .setName(this.t("plugin.membase.settings.title"))
+            .setDesc(this.t("plugin.membase.settings.description"))
+            .addButton((button) => {
+                const control = button
+                    .setButtonText(this.t("plugin.settings.detail.open"))
+                    .onClick(() => this.openSettingsDetail("membase", control.buttonEl));
+                this.settingsDetailTriggers.set("membase", control.buttonEl);
                 this.decorateOpenButton(control.buttonEl);
                 return control;
             });

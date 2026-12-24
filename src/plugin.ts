@@ -266,6 +266,7 @@ import {
 import { ShareCardActions } from './plugin/share-card-actions';
 import { SourceAccess } from './plugin/source-access';
 import { VaultEventBridge } from './plugin/vault-event-bridge';
+import { MembasePluginIntegration } from './plugin/membase-integration';
 
 export { buildMemoryDataBoundaryFingerprint } from './plugin/source-access';
 import {
@@ -725,6 +726,7 @@ export class PluginManager extends Plugin {
 
     ghostPublishingConfiguration?: GhostPublishingConfiguration;
     private ghostPublishingIntegration?: GhostPublishingIntegration;
+    membaseIntegration?: MembasePluginIntegration;
     private createSettingsPersistence(): SettingsPersistence {
         return new SettingsPersistence({
             onSourcePermissionRevoking: () => {
@@ -1939,6 +1941,11 @@ export class PluginManager extends Plugin {
         if (this.unloading) return;
         this.tagAppearanceIntegration = new TagAppearanceIntegration(this.app, this);
         this.tagAppearanceIntegration.setEnabled(this.settings.tagStyleEnabled === true);
+        this.membaseIntegration = new MembasePluginIntegration({
+            app: this.app,
+            isCurrent: () => !this.unloading,
+            t: (key, params) => this.t(key, params),
+        });
         this.taskSourceConfigurationSnapshot = this.captureTaskSourceConfiguration();
         this.register(this.onSettingsChanged(() => this.updateTaskSourceConfiguration()));
         if (Platform.isDesktop && !Platform.isMobile) {
@@ -2187,6 +2194,7 @@ export class PluginManager extends Plugin {
 
         this.registerEvent(this.app.workspace.on('editor-menu', (menu: Menu, editor: Editor, info: MarkdownView | MarkdownFileInfo) => {
             this.shareCardActions.handleEditorMenu(menu, editor, info);
+            this.membaseIntegration?.handleEditorMenu(menu, editor, info);
         }));
 
         this.registerEvent(this.app.workspace.on('file-menu', (
@@ -2196,6 +2204,7 @@ export class PluginManager extends Plugin {
             leaf?: WorkspaceLeaf,
         ) => {
             this.shareCardActions.handleFileMenu(menu, file, leaf);
+            this.membaseIntegration?.handleFileMenu(menu, file, leaf);
         }));
 
         this.addCommand({
@@ -2275,6 +2284,7 @@ export class PluginManager extends Plugin {
         if (this.unloading) return;
 
         this.setupSettingsWatcher();
+        this.membaseIntegration?.start();
         if (!this.phase3Handle) {
             this.phase3Handle = setPlatformTimeout(() => {
                 this.phase3Handle = null;
@@ -6487,6 +6497,9 @@ export class PluginManager extends Plugin {
 
     private async unloadAsync(): Promise<void> {
         this.unloading = true;
+        this.settingTab?.closeMembaseSettings();
+        this.membaseIntegration?.dispose();
+        this.membaseIntegration = undefined;
         this.agentInsightHistoryDeletionUnsubscribe?.();
         this.agentInsightHistoryDeletionUnsubscribe = undefined;
         this.agentInsightSourceConversationIds = null;
