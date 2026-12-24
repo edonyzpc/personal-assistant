@@ -20,9 +20,24 @@ Bootstrap source: 用户于 2026-07-12 直接授权 docs/Agent/checker lifecycle
 
 Repo docs 是唯一持久 authority。既有外部链接只作来源，不授权同步，也不能证明交付。
 
-2026-12-24 用户选择方案 B，先落实 P0/P1。普通改动复用当前契约，由主 Agent
-裁决工程细节、审查意见和验证范围。保留必要的独立验收、部署、CI 和发布门禁。
-本次沿用 GOV-001 与 B-115 的授权边界。
+### 2026-12-24 PA 研发流程复盘
+
+用户反复需要提醒 Agent 收窄设计、防御代码和测试范围。排查发现，原则已经要求精简，
+具体步骤却可能扩大工作量。例如[移动端按钮文字溢出修复](https://github.com/edonyzpc/personal-assistant/commit/507b296a968be4bebdb989c0e3b750f80df60c36)
+只改了样式，按当时的 UI 验收示例执行 `make deploy` 就会连带运行全量 Jest。
+
+用户选择方案 B，沿用 GOV-001 与 B-115 的授权边界。普通任务复用[现有契约](../documentation-workflow.md#lane)，
+跨模块高风险改动保留关键设计和独立验收。
+[P0/P1](https://github.com/edonyzpc/personal-assistant/commit/9b6ff6ca6633c1f77dcb11eaabfc2fb80c416877)
+将工程取舍、审查意见核实和停止时机交给主 Agent。
+[P2](https://github.com/edonyzpc/personal-assistant/commit/3f1ebe214a9b4b87ee9ab0773d21aa131a813b67)
+采用 [B2](./gov-002-master-first-branch-and-beta-packaging.md#proportional-validation-and-deployment)。
+低风险局部任务省去本地全量 Jest，代价是部分跨模块回归可能到 CI 才暴露。
+
+效果待真实任务验证。复盘时可对照同类任务已有的对话、差异和 CI 结果，看看用户是否
+仍需叫停无依据的扩展，输入未变时是否重复验证，以及有无漏验导致的回归或返工。
+区分必要的产品决策与用户替 Agent 纠偏。缺少对话时，单凭提交无法判断干预次数。
+无需逐单填表或额外跑测试。
 
 ## Requirements
 
