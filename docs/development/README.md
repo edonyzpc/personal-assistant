@@ -2,7 +2,7 @@
 
 本目录服务于“需求澄清 → 产品或工程治理契约 → 开发 → 验证 → closeout”的执行过程。完整权威规则见 Documentation Workflow。
 
-## 必读 workflow
+## 按任务选读
 
 - [Documentation Workflow](./documentation-workflow.md) — 文档创建、更新、归档与删除规则。
 - [Templates](./templates/README.md) — Discovery、Decision、Product Spec、Governance Contract、Feature Home、Plan、SDD 与 Tracker 模板。
@@ -44,14 +44,5 @@
 
 ## Active
 
-当前状态见 [Active Registry](./active/README.md)。新 Product feature 获得批准，或 L2G governance/tooling contract 进入跨会话执行后，在 `active/<feature>/` 创建最小包：
-
-```text
-docs/development/active/<feature>/
-  README.md
-  tracker.md
-  plan.md     # 可选：多阶段、依赖、风险或回滚需要时
-  sdd.md      # 可选：复杂设计或多模块/数据/生命周期变更时
-```
-
-Tracker 是唯一执行状态。完成或取消时，将稳定结论吸收到 Product/Governance/Architecture、Backlog 或 tests，再默认删除过程包；只有当前文档仍需引用的独有证据才放入 Archive。
+按 [任务范围](./documentation-workflow.md#lane) 判断是否建包。
+[Active Registry](./active/README.md) 只导航，执行状态与验证证据看对应 Tracker。

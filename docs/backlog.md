@@ -2,7 +2,7 @@
 
 Updated: 2026-12-24
 
-这里是被用户明确要求持久记录，或达到产品决策、版本候选、跨会话研究/执行条件，但尚未开始或仍未完成的项目事项清单；随口 PA idea 留在当前对话，不自动制造低信号条目。已完成的版本、feature、SDD 和验证记录不在此重复；需要历史依据时进入 [Archive](./archive/README.md)。需要跨会话研究或讨论时先创建 [Discovery Brief](./development/discovery/README.md)；获批进入开发后按 [Documentation Workflow](./development/documentation-workflow.md) 建立活跃开发包。
+这里只保留用户要求记录或涉及产品决策、版本候选、跨会话研究与执行的未完成事项。随口想法留在对话，历史依据见 [Archive](./archive/README.md)。跨会话研究先建 [Discovery Brief](./development/discovery/README.md)，获批开发后按 [Documentation Workflow](./development/documentation-workflow.md#lane) 判断是否建包。
 
 ## 下一步可执行
 

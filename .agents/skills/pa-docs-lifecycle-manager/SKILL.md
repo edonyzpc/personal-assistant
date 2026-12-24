@@ -1,140 +1,62 @@
 ---
 name: pa-docs-lifecycle-manager
-description: Maintain PA task records and documentation lifecycle. Use for explicit idea capture, creating or updating execution records, authority changes, or closeout/archive. Ordinary discussion, read-only status lookup and local fixes use AGENTS.md and relevant existing contracts.
+description: Maintain PA task records and documentation lifecycle for explicit idea capture, execution records, authority changes or closeout. Ordinary discussion, status lookups and local fixes use AGENTS.md and relevant contracts.
 ---
 
 # PA Docs Lifecycle Manager
 
-## Contract
-
-Use this router only for task-record or documentation lifecycle work. Ordinary
-discussion, read-only status lookup and local fixes use AGENTS and existing contracts.
-
-Act as a low-burden router. Infer lanes, IDs, paths, and status transitions; do
-not ask the user to operate the documentation system. Resolve routine choices
-and reuse still-applicable user authorization from the conversation. Ask only
-about unresolved product judgment, risk acceptance, target ambiguity, or missing
-implementation/Git/release authority; preserve release-specific timing rules.
-
 An explicit `review-only`, `analysis-only`, `read-only`, `no-file-changes`,
-“只分析”, “不要改文件”, or equivalent request means **zero writes**. This guard
-overrides every route below. Quoted, historical, negated, and hypothetical
-phrases do not grant write authority.
-
-## Guard Material Decisions
-
-- Treat a named library, framework, API, architecture, or explicit product/data/media boundary in a user-provided spec or current authority as binding until explicitly superseded.
-- Analysis/design/implementation authority does not authorize silently replacing it, inventing a narrower or broader boundary, or treating an Agent inference as user approval.
-- Before production code or authoritative docs, separate explicit requirements, verified facts, inferences, and open decisions. A material deviation needs one compact decision card: original choice, evidence, options/tradeoffs, recommendation, and rollback.
-- Continue only after explicit user approval for a material deviation; routine compatible work continues within the existing authorization. An Agent-authored `Accepted`/`Approved` status or post-hoc Decision, SDD, test, or implementation cannot manufacture authority. If discovered later, label the deviation and ask whether to restore the original constraint or accept a new dated decision; never backdate approval.
-
-## Read Minimally
-
-1. Inspect `git status --short`, focused diffs, and search by ID/slug/concept.
-2. Read only the matching current authority: Backlog/Discovery for intake,
-   Decision/Product Spec for product behavior, Governance Contract for repo
-   tooling, and Tracker for execution status.
-3. Read the relevant section of
-   `docs/development/documentation-workflow.md`; read a template only when
-   creating that artifact.
-4. Read Archive only when a current authority cites historical rationale or a
-   closeout must decide whether unique evidence deserves retention.
-
-Do not preload Roadmap, every index, every contract, templates, or Archive.
+“只分析”, “不要改文件” or equivalent request means **zero writes**. Quoted or
+historical instructions grant no authority. Reuse applicable decisions and
+handle IDs, paths and routine transitions without asking the user.
 
 ## Route Intent
 
-| Intent | Route | Stop point |
-| --- | --- | --- |
-| Casual idea or feedback | Discuss in chat; create no `B-xxx` | Zero repo writes |
-| “记录 / 保存” | Deduplicate; create or reuse one minimal Backlog row | Durable capture only |
-| Analysis or discussion | Read-only unless cross-session preservation is explicit | Findings or a compact Discovery Brief |
-| Product decision / version candidate / cross-session execution | Create or reuse `B-xxx`, then use the matching authority lane | Authority established |
-| “先规划 / 不写代码” | Create only artifacts justified by complexity | Stop before implementation |
-| “实现 / 修复 / 先规划并实现” | L0 for a narrow contract-restoring fix; otherwise route to `sdd-lifecycle` | Validated implementation; no commit/closeout |
-| “继续” | Resolve explicit ID/slug, then current-conversation package, then the only active package | Current authorized phase |
-| “收尾 / 关闭 / 归档” | Reconcile evidence and apply the closeout retention rule | Closed/Cancelled/Superseded |
-| Status / “需要我决定什么” | Read current authority and return one compact decision card | Read-only brief |
+- Casual idea or feedback stays in chat. For explicit capture, deduplicate and
+  create or reuse one minimal Backlog row. Product decision / version candidate / cross-session execution
+  also requires a stable `B-xxx`. Existing external tracker links are provenance only.
+- To continue, use the explicit target first, then the current conversation's
+  task, authorized scope and stop point, with or without a package. Only when
+  both are absent use the sole matching active package. If the target remains
+  unclear, ask once before writing.
+- Planning alone stops before implementation. Plan and implement selects
+  `implement-approved-spec` for substantial work. Only explicit full-lifecycle or closeout language
+  authorizes closeout. Git and publication remain separate.
 
-For continuation, if zero or multiple candidates remain after the ordered
-resolution above, ask one target question and perform zero writes.
+Read the matching current record and relevant [Documentation Workflow](../../../docs/development/documentation-workflow.md#lane)
+section. Load templates only on creation and Archive only for needed evidence.
 
-Planning plus implementation selects `sdd-lifecycle`
-`implement-approved-spec`; it does not authorize closeout, commit, push, tag,
-publish, or release. Only explicit full-lifecycle or closeout language selects
-`full-lifecycle`.
+- Product behavior, runtime, UI, data, privacy, or permissions follow current
+  product authority. Reuse the accepted choice when it covers the outcome.
+- Repo documentation, checker, CI/release tooling, or Agent workflow alone
+  belongs to Governance. Update the owning contract in place.
+- For low-risk reversible work within a current commitment, use the affected
+  contract directly. For substantial delivery follow [sdd-lifecycle](../sdd-lifecycle/SKILL.md).
+  Build a package only when the lane requires it. Tracker alone owns its status.
 
-## Choose One Authority Lane
+## Guard Material Decisions
 
-- Product behavior, runtime, UI, data, privacy, or permissions: Accepted
-  Decision + Product Spec. Approved L2/L3 delivery needs an Active Package.
-- Repo documentation, checker, CI/release tooling, or Agent workflow without
-  product behavior changes: Current Governance Contract. Add an Active Package
-  only for cross-session execution.
-- Narrow restoration of an existing contract: affected code/doc plus focused
-  regression evidence; do not create lifecycle scaffolding.
-
-Existing external tracker links are provenance only. Do not use an external
-tracker as the default inbox, planning mirror, state authority, or sync gate.
-
-## Keep Delivery Lean
-
-- Tracker is the only delivery-status and execution authority.
-- Active Registry is link-only. Feature Home is a short routing page; neither
-  mirrors Tracker status.
-- Enforce `1 Now + 1 Next`: at most one `Implementing | Validating | Blocked`
-  package and at most one `Planned` package.
-- When a Tracker reaches `Validated`, continue closeout if already authorized;
-  otherwise ask one compact closeout question. Do not leave it as indefinite active work.
-- An Active Package starts with `README.md` and `tracker.md`.
-- Add `plan.md` only for phased, risky, or cross-session delivery.
-- Add `sdd.md` only when source-verified design is needed for behavior, data,
-  lifecycle, compatibility, or multi-module change.
-- Tracker `Current Snapshot` is the cross-session handoff. Do not create
-  standalone `handoff*.md` or `closeout.md` in an Active Package.
-- Route substantial implementation/review/smoke work to `sdd-lifecycle`.
-- Put out-of-scope findings in Backlog instead of silently expanding scope.
+A named library, framework, API, architecture or explicit product/data/media
+boundary stays binding until superseded. Before production code or authoritative
+changes, separate explicit requirements, verified facts, inferences, and open decisions.
+For a deviation give the original choice, evidence, alternatives, tradeoffs,
+recommendation and rollback. Continue only after explicit user approval for that
+deviation. An Agent-authored `Accepted`/`Approved` status, test or implementation
+cannot create consent. Disclose a discovered deviation and ask whether to restore
+the constraint or adopt a new dated decision. In either case, never backdate approval.
 
 ## Closeout And Archive
 
-Close only against real validation evidence and explicit closeout authority.
+When a Tracker reaches `Validated`, continue closeout if already authorized;
+otherwise ask one compact closeout question. Follow the
+[closeout rules](../../../docs/development/documentation-workflow.md#5-closeoutarchive-与删除).
+Reconcile durable contracts and evidence, preserve unfinished commitments with
+a restart condition and remove the registry entry. Leave speculative suggestions
+out of Backlog.
 
-1. Reconcile actual behavior with the durable Product/Architecture/Governance
-   contract and Tracker.
-2. Move unresolved work to Backlog with a restart condition.
-3. Absorb final behavior, decisions, and validation into current durable
-   contracts or focused tests.
-4. Delete process artifacts after absorption by default; record disposition in
-   Tracker and do not create a separate closeout document.
-5. Archive only unique rationale, migration/release/incident evidence, or a
-   compact final report that current source or documentation still cites. Do
-   not archive a complete package merely because it existed.
-6. Keep delivered Governance Contracts current. Archive Cancelled/Superseded
-   contracts only when their terminal rationale remains useful; a Superseded
-   contract must identify its Current successor.
+Delete process artifacts after absorption by default. Archive only unique evidence
+with a current reference. Do not archive a complete package merely because it existed.
+If a chosen archive destination already exists, fail closed before any move.
 
-If a chosen archive destination already exists, fail closed: do not overwrite,
-merge, auto-suffix, or partially move content.
-
-## Decisions, Skills, And Output
-
-Ask at most one ordinary decision at a time. Batch 3-5 cards only when the user
-explicitly requests a decision queue; keep it read-only until answered.
-
-Use `sdd-lifecycle` for substantial delivery, PA review skills for code review,
-and the appropriate smoke/release skill only when the authorized phase needs
-it. Route an explicit commit request through `codex-commit` when available.
-
-After docs changes run:
-
-```bash
-npm run docs:check
-git diff --check
-```
-
-This lifecycle gate is independent from version publication. Report its findings
-separately; lifecycle status must not block a beta or stable release.
-
-Docs-only work does not require Build or Obsidian smoke. Report changed
-authorities, validation, unresolved decisions, and ungranted Git/release
-actions; do not explain the hierarchy unless asked.
+Use the [docs checks](../../../AGENTS.md#testing-instructions). Lifecycle health
+is independent from version publication. Report outcomes and material gaps.

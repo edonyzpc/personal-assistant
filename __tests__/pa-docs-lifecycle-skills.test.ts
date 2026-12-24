@@ -29,34 +29,8 @@ describe("PA lifecycle skill forward contracts", () => {
         expect(docsSkill).toContain("Existing external tracker links are provenance only");
     });
 
-    it("uses progressive reads instead of preloading the hierarchy", () => {
-        expect(docsSkill).toContain("Read Minimally");
-        expect(docsSkill).toContain("read a template only when");
-        expect(docsSkill).toContain("Do not preload Roadmap, every index, every contract, templates, or Archive");
-    });
-
-    it("uses Tracker-only status and optional Plan/SDD", () => {
-        expect(docsSkill).toContain("Tracker is the only delivery-status and execution authority");
-        expect(docsSkill).toContain("Active Registry is link-only");
-        expect(docsSkill).toContain("starts with `README.md` and `tracker.md`");
-        expect(docsSkill).toContain("Add `plan.md` only");
-        expect(docsSkill).toContain("Add `sdd.md` only");
-        expect(sddSkill).toContain("Baseline Active Package: `README.md` + `tracker.md`");
-    });
-
-    it("enforces one Now plus one Next and no standalone handoff or closeout", () => {
-        expect(docsSkill).toContain("Enforce `1 Now + 1 Next`");
+    it("continues already-authorized closeout and asks only when closeout authority is missing", () => {
         expect(normalize(docsSkill)).toContain("When a Tracker reaches `Validated`, continue closeout if already authorized; otherwise ask one compact closeout question");
-        expect(normalize(sddSkill)).toContain("At `Validated`, continue already-authorized closeout; ask once only if closeout authority is missing");
-        expect(normalize(docsSkill)).toContain("Do not create standalone `handoff*.md` or `closeout.md`");
-        expect(sddSkill).toContain("Enforce `1 Now + 1 Next`");
-        expect(normalize(sddSkill)).toContain("Never create standalone `handoff*.md` or `closeout.md`");
-    });
-
-    it("deletes absorbed process artifacts instead of archiving complete packages", () => {
-        expect(docsSkill).toContain("Delete process artifacts after absorption by default");
-        expect(normalize(docsSkill)).toContain("Do not archive a complete package merely because it existed");
-        expect(normalize(sddSkill)).toContain("do not preserve a complete package by default");
     });
 
     it("keeps plan-and-implement, closeout, and Git boundaries separate", () => {

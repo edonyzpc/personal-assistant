@@ -1,37 +1,21 @@
 # Product Documentation Workflow
 
 Document status: Current
-Updated: 2026-10-05
+Updated: 2026-12-24
 Authority: PA 需求、决策、工程治理、开发状态、验证与历史证据的唯一文档治理规则。
 
 ## 目标
 
-`docs/` 只保存跨会话仍有价值的信息。Agent 应优先维护当前契约和可执行证据，避免把每次讨论、阶段状态和生成过程都固化成文档。
-
-核心原则：
-
-- 一个事实只有一个权威来源；索引只链接，不镜像状态。
-- 跨 track 采样复用执行方 Tracker 的命令、计时与产物明细，研究方只记录问题、
-  观察结论、限制和明细链接。独有历史证据保留原来源，不为去重丢失证据或新建回执平台。
-- 当前契约优先于过程记录，结论优先于聊天转录。
-- 使用能覆盖风险的最轻 lane；窄修复不创建完整 SDD 链。
-- 过程文档完成吸收后默认删除；Archive 只保存仍被当前源码或文档引用的独有证据。
-- 外部聊天、Issue、tracker 或本机 Memory 可提供输入，但不是 PA 当前权威。
+`docs/` 只保存跨会话仍有价值的契约、结论和证据。一个事实只有一个权威来源，索引只链接。
+跨 track 采样由执行方 Tracker 保存命令、计时与产物明细，研究方只记问题、结论、限制和来源链接。
+外部聊天、Issue、tracker 或本机 Memory 只提供输入。
 
 ## 自然语言入口与授权
 
-需要持久记录 idea、建立/更新任务记录、变更权威文档或执行 closeout/archive 等生命周期
-操作时，由 [`pa-docs-lifecycle-manager`](../../.agents/skills/pa-docs-lifecycle-manager/SKILL.md)
-解析相应意图。普通讨论、只读状态查询和局部修复按 AGENTS 与相关现有记录/契约执行，
-不因 planning/implementation/status 等任务名称自动加载生命周期流程。任务实际需要
-维护上述记录时再进入本流程；用户不需要选择 lane、ID、模板或目录。
+按需使用 [`pa-docs-lifecycle-manager`](../../.agents/skills/pa-docs-lifecycle-manager/SKILL.md)
+持久记录 idea、维护任务或权威文档、收尾或归档。普通讨论、查状态和局部修复直接沿用现有契约。
 
-- 随口 idea 留在当前对话，不创建 `B-xxx`。
-- 明确“记录/保存”时，查重后只创建或复用一条最小 Backlog。
-- 需要产品决策、进入版本候选、跨会话研究或执行时，先建立 repo-local `B-xxx`。
-- “实现/修复”授权对应实现，不自动授权 closeout 或 commit。
-- “收尾/关闭/归档”才授权终态处置。
-- commit、push、tag、publish、release 始终分别授权。
+- “实现/修复”授权对应实现。“收尾/关闭/归档”才授权终态处置。commit、push、tag、publish、release 分别授权。
 - review-only、analysis-only、read-only、no-file-changes 一律零写入。
 - 用户已明确授权且仍适用的同一操作、目标与范围，无需因进入下一个 skill 或阶段重复
   询问；常规实现细节由 Agent 处理。未定产品取舍、material deviation 与新增 Git/release
@@ -51,15 +35,18 @@ Authority: PA 需求、决策、工程治理、开发状态、验证与历史证
 
 ## Lane
 
+按实际风险和交接需要选最轻路径。文件数量、普通行为变化和阶段名称都不单独触发新文档。
+
 | Lane | 适用场景 | 最小持久证据 |
 | --- | --- | --- |
-| L0 Fast change | 恢复既有契约的窄 bug、文案或文档维护 | 受影响代码/文档 + focused regression evidence |
-| L1 Discovery / Decision | 需要跨会话研究、比较方案或产品取舍 | Backlog；按需 Discovery / Decision |
-| L2G Governance | repo docs、Agent workflow、checker、CI/release tooling，不改变 PA 行为 | Current `GOV-xxx`；跨会话执行时加最小 Active Package |
-| L2 Feature | 已批准且改变用户行为或多个模块 | Accepted Decision + Product Spec + Active Package |
-| L3 Cross-cutting | 数据、隐私、安全、迁移、共享 runtime、release-sensitive UI 生命周期 | L2 + source-verified SDD、风险/回滚和对应 gate |
+| L0 Fast change | 同会话可完成、低风险可逆、符合现有承诺的功能、修复或维护 | 直接改动，按需更新已有契约，验证结果可在回复中说明 |
+| L1 Discovery / Decision | 跨会话研究或产品取舍 | Backlog，按需 Discovery / Decision |
+| L2G Governance | repo docs、Agent workflow、checker、CI/release tooling | 复用或更新 Current `GOV-xxx` |
+| L2 Feature | 已确认范围的普通功能 | 复用或更新 Product Spec，沿用仍适用的 Accepted Decision |
+| L3 Cross-cutting | 数据、隐私、权限、安全、迁移、共享 runtime 或关键跨模块契约变更，复杂或发布敏感的生命周期 | 产品契约、Active Package、关键 SDD、风险与回滚、对应门禁 |
 
-若 L2G 实施触碰 PA runtime、数据/隐私、Obsidian UI 或用户行为，立即升级到产品链。
+L2/L2G 只有跨会话执行或需要独立交接时才建 Active Package。L2G 触及 PA runtime、数据/隐私、
+Obsidian UI 或用户行为时切换到产品链。
 
 ## 权威地图
 
@@ -80,51 +67,44 @@ Authority: PA 需求、决策、工程治理、开发状态、验证与历史证
 
 ## 1. Capture 与 Backlog
 
-创建 `B-xxx` 前先查重。一条 Backlog 只写：期望结果、当前边界、下一步或启动条件、来源。来源可为 `User request YYYY-MM-DD`。
-
-- Backlog 不是讨论稿或设计文档。
-- L0 当次可完成时不创建 Backlog。
-- Product work 进入 Accepted Decision + Product Spec + Active Package 后，可移出 Backlog。
-- L2G 进入 Current Governance Contract + Active Package 后，可移出 Backlog。
-- 删除未完成 ID 前，必须有 Active Tracker 或终态 authority 承接。
+随口 idea 留在对话。用户要求保存、需要产品决策、进入版本候选、跨会话研究或执行时，
+查重后复用或创建最小 `B-xxx`，只写期望结果、边界、下一步或启动条件、来源。
+范围外建议默认不追查、不汇报、不入库。用户明确要求或有具体触发条件和独立后续价值时才保留。
+影响交付的已知重大风险仍须说明。
+移出 Backlog 的 ID 须由同号 Active Package 或检查器认可的终态记录承接。
+未建包的 `B-xxx` 完成并获准收尾时，可在[紧凑终态归档](#仅在以下情况-archive)中标明 `Work item: B-xxx` 和 `Delivery status: Closed`。
 
 ## 2. Discovery 与 Decision
 
-只有跨会话研究、证据整理或方案比较才创建 Discovery Brief。内容压缩为事实、推断、未知项、选项和待决策项；不保存聊天逐字稿和重复 research dump。
-
-改变产品范围、长期约束、重要风险接受、延期/拒绝/替代时创建 Decision Record。纯 repo governance/tooling 选择写入 `GOV-xxx`，不制造 Product Decision。
+只为跨会话研究创建 Discovery Brief，保留事实、推断、未知项、选项和待决策项。
+沿用适用的决定。新增长期产品取舍、接受重大风险或替代原决定时才写 Decision Record。
+纯 repo governance/tooling 选择写入 `GOV-xxx`。
 
 产品范围获批后，Product Spec 使用 `B-xxx/REQ-xx` 与 `B-xxx/AC-xx`。Spec 只描述稳定行为，不记录阶段任务和测试日志。
 
 ## 3. Active Package
 
-需要跨会话执行的 L2/L3/L2G 使用：
+在 `docs/development/active/<feature>/` 维护 Feature Home（`README.md`）和 `tracker.md`。
+[Active Registry](./active/README.md) 只登记 Work item 和这两个链接。Feature Home 只导航，
+Tracker 独占 `Delivery status`、finding 和验证证据。
 
-```text
-docs/development/active/<feature>/
-  README.md   # 简短入口与 owning contract
-  tracker.md  # 唯一执行状态、finding、验证证据
-  plan.md     # 可选：多阶段、依赖、风险或回滚需要时
-  sdd.md      # 可选：复杂设计、数据/生命周期/兼容性或多模块变更时
-```
-
-- [Active Registry](./active/README.md) 只登记 Work item、Feature Home 与 Tracker 链接。
-- Feature Home 不复制 delivery status、阶段 task 或验证日志。
-- Tracker 的 `Delivery status` 是唯一执行状态。
+- 同一 Work item 的产品包关联 Accepted Decision 和 Approved/Current Product Spec，
+  治理包关联 Current `GOV-xxx`。Tracker 和已有 SDD 映射契约全部带命名空间的 REQ/AC，
+  可标明继承边界，无需因此重做未变部分。
+- 仅当 Tracker 无法简明表达阶段依赖、风险或回滚时另建 `plan.md`。
+- L3 或确需独立说明关键设计取舍时建 `sdd.md`。核实影响设计的源码事实，区分拟新增内容。
+  说明关键风险及对应反例，局部实现细节留给执行者。
+  有 SDD 时，实施前须为 `Approved`。
 - Active WIP 上限为 `1 Now + 1 Next`：`Implementing | Validating | Blocked` 合计最多
   一条，`Planned` 最多一条。`Validated` 是待 closeout 状态，不占 Next；已有 full-lifecycle
   或 closeout 授权时继续收尾，否则立即提出一个简短的 closeout 决定，不能把它长期当作活跃执行。
-- Plan 只有在其内容无法简洁放入 Tracker 时才创建。
-- SDD 只有在实现需要 source-verified design 时才创建；存在 SDD 且已进入实现时，必须为 `Approved`。
-- Tracker `Current Snapshot` 就是跨会话 handoff。Active Package 不创建独立
-  `handoff*.md` 或 `closeout.md`；需要长期保留的终态证据直接压缩到 Archive，并由
-  当前 authority 入链。
-- Product Package 只链接 Decision/Product Spec；Governance Package 只链接 `GOV-xxx`。
-- Tracker 映射 owning contract 的 REQ/AC；若存在 SDD，同步设计映射。
+- Tracker `Current Snapshot` 承担交接，包内不建独立 `handoff*.md` 或 `closeout.md`。
 
 ## 4. Delivery 与验证
 
-每个行为 slice：
+实施前解决已确认的 P0/P1/P2 设计问题，或由用户明确延期。
+按 [GOV-001](./governance/gov-001-agent-managed-project-lifecycle.md#validation-planning-and-reuse)
+复用有效证据，只补变化和风险缺口。满足验收和适用门禁、已确认的阻塞项已解决或获准延期即可交付。
 
 涉及 PA Agent/runtime/command 时，方案、SDD、派工与验收先遵守
 [Command Architecture Contract](../architecture/pa-agent-architecture-plan.md#command-architecture-contract)。
@@ -132,11 +112,8 @@ docs/development/active/<feature>/
 职责符合性先于实现与绿测验收。定义不复制到各工作流，窄修不增必填 artifact。
 按实际变化区分 harness 确定性、Agent 真实模型与 app 交互证据，不互相冒充。
 
-```text
-implement → focused validation → review → fix → verify
-```
-
-需要 app-runtime 信心时才执行 `make deploy` 与 Obsidian smoke。Docs-only 不运行 Build 或 smoke。`Validated` 只表示证据门通过；`Shipped` 需要真实 release 证据。
+应用验收按 AGENTS 部署并观察实际操作。Docs-only 不运行 Build 或 smoke。
+`Validated` 只表示证据门通过，`Shipped` 需要真实 release 证据。
 
 状态集合：
 
@@ -148,13 +125,13 @@ implement → focused validation → review → fix → verify
 显式 closeout 后按以下顺序执行：
 
 1. 对齐实际行为、owning Product/Governance contract、Architecture 与 Tracker。
-2. 将未完成项压缩进 Backlog，并写启动条件。一个工作项同时处理了已有触发型评估时，可在同一份终态归档中用 `Closed triggers: T-xxx` 列出实际收敛的编号（多个以逗号分隔），并写明原候选及完成依据。
+2. 已承诺但未完成的工作转回 Backlog，写明启动条件。范围外发现按第 1 节取舍。
+   已解决的触发型评估可在同一终态归档用 `Closed triggers: T-xxx` 列出编号（逗号分隔）、原候选及完成依据。
 3. 将最终决定、行为、迁移和验证证据吸收到当前 durable contract、focused test 或必要的操作文档。
 4. 从 Active Registry 删除入口。
 5. 对每份过程文档选择 `delete-after-absorption` 或 `archive`；默认删除。
 
-Closeout 的信息处置直接记录在 Tracker，完成后删除 Tracker；不要为过程本身新建
-独立 closeout 文档。
+处置结论直接记录在已有 Tracker，吸收后删除。
 
 ### 默认删除
 

@@ -8,20 +8,9 @@
 ```text
 请完成 {{TASK_OR_FEATURE_HOME}}，并完成本次授权范围内的必要验证。
 
-按 AGENTS.md 和 docs/development/documentation-workflow.md 解析任务范围与授权。
-已有 Feature Home 时先读它和 Tracker，再按需读取 owning contract、相关代码和测试；
-没有入口时从我说明的目标与范围开始，使用当前生命周期要求的最轻 lane。
-窄修复沿用既有契约；完整 feature 先明确当前产品契约或 Governance Contract，
-跨会话执行建立最小 Feature Home + Tracker，Plan/SDD 只在当前复杂度需要时补齐。
-
-最小修改应完整满足已确认需求并控制影响范围，保留清晰命名、控制流和必要的中间步骤。
-按 AGENTS.md 及当前 owning contract 选择验证，复用其允许的现有证据；
-需要部署、设备或阶段收口验证时完成对应门禁，不把所有任务套进全量流程。
-有 Tracker 时简记需求/风险、最低充分证据、通过与扩测条件；按 AGENTS.md 处理
-证据失效和测试异常，无新信息时调整诊断，不靠重复全量或放宽断言取得通过。
-把未定产品取舍和实质偏差交给我决定；常规细节与仍适用的已授权工作连续完成。
-
-结束时报告改动、验证结果与缺口；有 Tracker 时只在那里更新执行状态。
+按 AGENTS.md 和相关契约执行，有 Tracker 时从当前状态继续。
+自主处理工程细节，将未定产品取舍和实质偏差交给我决定。
+达到约定结果后报告改动、验证结果与实际缺口。
 本任务不自动授权 closeout、commit、push、merge、tag、publish 或 release。
 ```
 
