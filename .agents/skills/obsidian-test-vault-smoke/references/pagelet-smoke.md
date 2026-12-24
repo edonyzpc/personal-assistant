@@ -24,12 +24,11 @@ obsidian vault=test eval code="app.workspace.getActiveFile()?.path"
 
 ## Regression Runner
 
-Deploy and copy the durable runner into the test vault:
+With the current plugin [deployed and reloaded](cli-runtime.md#fast-runtime-path),
+copy the runner into the test vault:
 
 ```bash
-make deploy
 cp scripts/pagelet-smoke-runner.js test/pagelet-smoke-runner.js
-obsidian vault=test plugin:reload id=personal-assistant
 obsidian vault=test open path=pagelet-smoke-golden.md
 ```
 

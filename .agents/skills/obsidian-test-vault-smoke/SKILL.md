@@ -8,8 +8,7 @@ description: Validate Personal Assistant runtime and UI changes in the repo-loca
 ## Core Rules
 
 - Do not claim Obsidian validation without deploying the current build to `test/` and observing the affected behavior in the running app.
-- Treat Jest, lint, type-check, build, and source scans as implementation validation, not app smoke.
-- Require visible-window interaction for UI/UX PASS; CLI, DOM, and screenshots support the finding but do not replace real interaction.
+- UI/UX PASS requires visible-window interaction. CLI, DOM and screenshots provide supporting evidence.
 - Use `obsidian vault=test <command>` for every Obsidian CLI call. `vault=test` must precede the command.
 - Choose the lightest tier that covers the changed surface.
 - Follow the mobile environment rule in `AGENTS.md` before choosing a smoke
@@ -18,91 +17,57 @@ description: Validate Personal Assistant runtime and UI changes in the repo-loca
 
 ## Scope Freeze And Evidence Reuse
 
-Before an expensive gate or app interaction:
+Fix the observable target before deployment. For screenshot-led UI work, clarify
+direction, order, spacing, viewport and interaction where relevant. Ask only
+about an unresolved product choice. A geometry change alone needs no unrelated
+gestures, orientations, provider calls or cross-surface flows.
 
-1. Classify the latest runtime delta as `code-only`, `runtime`, `visual/layout`,
-   `interaction/state`, or `release/broad`.
-2. Freeze the observable target. For screenshot-led UI work, state direction,
-   order, spacing, viewport, and interaction expectations in testable terms.
-   Ask one product question before deployment if the target is ambiguous.
-3. Map changed surfaces to the minimum evidence. Mark unaffected surfaces
-   `SKIP`; do not run full Pagelet, provider, or cross-surface flows for a
-   geometry-only change.
-4. Reuse automated checks under `AGENTS.md` **Validation Planning And Reuse**,
-   verifying relevant source/tests/fixtures/config and build inputs/results.
-   Reuse observed app smoke when its runtime/assets, target vault state, loaded
-   build, and acceptance conditions are verifiably unchanged. A new turn alone
-   does not invalidate it. Changed or unknown relevant state requires only the
-   affected proof; docs/evidence-only edits do not invalidate runtime smoke
-   unless they change its acceptance conditions.
-5. Freeze runtime files before `make deploy`. If they change afterward, rerun
-   only the affected validation gate and app proof.
-
-Stop when every frozen acceptance check has current deployed evidence. Do not
-add adjacent gestures, orientations, provider calls, or unrelated surfaces
-solely to strengthen an already sufficient proof.
+Reuse deployment and observed behavior while the relevant assets, loaded build,
+vault state and acceptance conditions remain verified. Repeat only the affected
+checks for changed or unknown inputs. Stop once the target is covered.
 
 ## Validation Gate
 
-Satisfy the complete **Local Validation Gate** from repo-root `AGENTS.md`
-before app smoke. Reuse checks covered by the selected enclosing gate with
-verified inputs/results: the production build covers type-checking and full
-Jest covers the focused suites it includes. Supplement remaining checks,
-including the runtime `<style>` / `innerHTML` / `outerHTML` source scan.
-For failures, follow `AGENTS.md` **Test Failure Diagnosis**; an unavailable
-app/device remains a validation gap, never a PASS.
-
-Treat the source-scan `rg` exit code `1` with no output as PASS. Inspect every match manually. `make deploy` and the hosted community scan do not replace this local source scan.
+Choose deployment once under [Local Deployment](../../../AGENTS.md#local-deployment).
+Use `make deploy-current` after the required checks and production build.
+Use `make deploy` when full local validation is required and outstanding.
+Smoke tiers specify app evidence. UI changes and app smoke alone do not
+require full Jest. Judge final acceptance by the whole change.
 
 ## Smoke Tiers
 
 | Tier | Use when | Required checks |
 | --- | --- | --- |
-| `quick` | Narrow code-only or test-only change | Complete Local Validation Gate with focused suites; stop before app smoke only when no runtime/user path changed |
-| `app-runtime` | Runtime, command, packaging, Pagelet shell, Chat/Preview/Stats mount, Memory readiness | Local Validation Gate, `make deploy`, plugin reload, affected CLI/DOM probes, fresh console/error capture |
+| `quick` | No runtime or user path changed | Applicable local checks only |
+| `app-runtime` | Runtime, commands, packaging, view mounting, Memory readiness | Observe affected behavior in the loaded plugin, run relevant CLI/DOM probes and capture fresh console/errors |
 | `full-ui` | Visible UI, CSS/layout/copy, Pagelet workflow, settings, keyboard/focus, mobile emulation | `app-runtime` plus real Obsidian interaction, screenshots, UX notes, and provider/write-path checks when applicable |
-| `release-gate` | Release, broad refactor, shared infrastructure | Local Validation Gate, `make deploy`, broad runtime matrix, required UI surfaces, and release evidence reconciliation |
-
-`make deploy` already runs lint, a production build, full Jest, and asset
-deployment. If those checks already passed for the current changes, use
-`make deploy-current` to verify and copy the current build without repeating
-them. Reuse conditions and test groups live in `AGENTS.md` Local Deployment;
-build identity alone does not prove tests passed.
+| `release-gate` | Release, broad refactor, shared infrastructure | Broad runtime matrix, required UI surfaces and release evidence reconciliation |
 
 ## Workflow
 
-1. Inspect `git status --short`, relevant diffs, and affected surfaces.
-2. Freeze the observable target and classify the runtime delta.
-   Before changing app modes or reloading for smoke, record the actual CLI
-   debug and mobile-emulation states and the commands needed to restore them;
-   see [CLI runtime smoke](references/cli-runtime.md#setup-and-targeting).
-3. Select the deployment path below and complete or reuse its checks together
-   with the remaining Local Validation Gate checks from `AGENTS.md`.
-4. Select the smoke tier.
-5. For app smoke, deploy with `make deploy` below, or replace only that command
-   with `make deploy-current` when the reuse conditions above hold, then reload:
+1. Inspect the diff and affected surfaces. Choose the tier and reuse valid evidence.
+2. For app work, read [CLI runtime smoke](references/cli-runtime.md#setup-and-targeting).
+   Add [UI/UX interaction smoke](references/ui-ux-smoke.md) or [Pagelet smoke](references/pagelet-smoke.md)
+   for those surfaces. Record the initial CLI debug and mobile-emulation states
+   and restoration commands before changing modes or reloading.
+3. If deployment is needed, follow [Validation Gate](#validation-gate). After
+   copying, verify the vault, reload and check the plugin.
 
 ```bash
-make deploy
 obsidian vault=test vault info=path
 obsidian vault=test plugin:reload id=personal-assistant
 obsidian vault=test plugin id=personal-assistant
 ```
 
-6. For visible changes, perform the cheapest visual target check immediately
+4. For visible changes, perform the cheapest visual target check immediately
    after reload. Stop on a direction, order, clipping, or viewport mismatch
    before deeper interactions.
-7. Read only the references required by the changed surface:
-   - For any `app-runtime`, `full-ui`, or `release-gate` run, read [CLI runtime smoke](references/cli-runtime.md).
-   - For visible UI/UX work, read [UI/UX interaction smoke](references/ui-ux-smoke.md).
-   - For Pagelet work, read both CLI runtime smoke and [Pagelet smoke](references/pagelet-smoke.md).
-8. For historical fixtures, regression expectations, and prior evidence, consult the current [Pagelet smoke checklist](../../../docs/development/validation/pagelet-smoke-checklist.md). Treat its verification log as provenance, not current-run evidence.
-9. Record concrete `PASS`, `FAIL`, `BLOCKED`, or `SKIP` outcomes.
-10. Restore the recorded debug/mobile states after success, failure, or
-    interruption; `off` is correct only when that was the initial state.
-    Restore mobile first if it triggers a reload, then restore and verify debug.
-    Report an unknown initial state or failed restoration without claiming
-    cleanup PASS.
+5. Record concrete `PASS`, `FAIL`, `BLOCKED` or `SKIP` outcomes. An unavailable
+   app or device remains unverified. Use the [Pagelet checklist](../../../docs/development/validation/pagelet-smoke-checklist.md)
+   for historical fixtures and context only.
+6. Restore initial debug/mobile states on success, failure or interruption.
+   Restore mobile first if it triggers a reload, then restore and verify debug.
+   Report unknown initial states or failed restoration without claiming cleanup PASS.
 
 ## Safety Boundaries
 

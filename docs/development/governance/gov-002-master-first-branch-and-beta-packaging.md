@@ -2,7 +2,7 @@
 
 Document status: Current
 Governance ID: GOV-002
-Updated: 2026-10-07
+Updated: 2026-12-24
 Work item: B-117
 Authority: PA 仓库的代码、测试、研究/设计文档、工程治理与 BRAT beta 分支来源规则；不定义 PA runtime 或用户产品行为。
 
@@ -44,11 +44,13 @@ contract 下的同会话工程维护，不创建产品 Decision 或新的跨会�
   路径。完整 `docs:check` 始终 advisory。其他未知路径、混合修改、缺失/无效 diff
   基线回退完整验证。
   被打包的 `skills/**`、公开/法律/发布文档、workflow 和脚本不走文档捷径。
-- 默认 `make deploy` / `make deploy-icloud` 继续完整验证。新增显式复用部署
-  入口，只复制与当前 checkout 匹配的 production 产物；复用既有 build provenance
-  校验 main.js，并比对 styles 与两个 manifest 的源/产物内容。
-  校验失败必须在修改目标目录前退出。该入口仅证明构建身份，不代表测试已通过；
-  仅在当前改动已经完成相应验证、构建输入未变时使用。
+- 2026-12-24 用户确认 B2。迭代按变化验证，交付按整体风险验收。影响明确的低风险局部
+  修改完成[适用检查与应用验收](../../../AGENTS.md#testing-instructions)后即可交付，
+  获准提交或推送时无需追加本地全量 Jest。高风险、阶段、CI 与发布门禁不变。
+- [本地部署](../../../AGENTS.md#local-deployment)按范围选入口。当前输入所需检查通过后，
+  用 `make deploy-current` 或 `make deploy-icloud-current` 复用生产构建。
+  `make deploy` / `make deploy-icloud` 仍执行完整验证。复制前校验 main.js 构建来源、
+  样式及两个 manifest 的内容，失败时目标不变。构建身份不能代替测试或应用证据。
 - 最终 tag 独立验证版本、来源、包装、构建与产物。无有效源码证据的 beta/stable
   继续完整测试；正常 beta/stable 按下节复用已验收 master 的完整 CI。预先验证的旧版本
   `dist/` 不能替代版本更新后的 tag 构建；不增加无证据的默认 skip-checks 或跨提交绿色缓存。

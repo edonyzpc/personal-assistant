@@ -123,11 +123,16 @@ Read current limits in `src/ai-services/pa-agent-runtime.ts` and
 - Docs/skills-only: `npm run docs:check`, `git diff --check` and affected existing
   contract suites. No plugin build, TypeScript or app/device smoke unless
   executable/runtime assets change.
-- Narrow changes: closest relevant tests first. For Memory/VSS/chat, select by
-  affected behavior, call paths and integration boundaries, not module names.
-- Broad behavior, release, packaging or shared infrastructure: lint, production
-  build, `npm run test:all -- --runInBand` and diff check. Release-specific reuse
-  and coverage follow [Release Instructions](#release-instructions).
+- Test the current change during iteration. At acceptance assess the whole task,
+  including shared callers. Select tests by behavior and call paths, including
+  Memory/VSS/chat. For clearly bounded low-risk changes (styles, copy, UI, local
+  logic or small features), applicable local checks and required app evidence
+  suffice for delivery and authorized Git actions without local full Jest.
+- Run lint, production build, `npm run test:all -- --runInBand` and diff check for
+  broad behavior, shared runtime or infrastructure, migrations, critical data
+  writes, security, permission or concurrency changes, packaging and releases.
+  Preserve explicit and phase gates. Follow [Release Instructions](#release-instructions)
+  for CI reuse and coverage.
 - Dependency/lockfile changes: also run `npm ci --dry-run` when practical.
 - Preserve useful coverage when updating tests. Add tests only for meaningful
   behavior or regressions existing evidence misses. Zero new tests is valid.
@@ -173,12 +178,14 @@ with disjoint writers and one executor per expensive gate on frozen inputs.
 
 ### Local Validation Gate
 
-At the first local check, before copying a risky change, run
-`npm run lint:directives -- <paths...>` once with the task's existing TS/TSX
-files, including new and staged files. Pass literal paths. Recheck only changed
-inputs and reuse equivalent full lint results. Skip this for docs-only work.
+For TS/TSX changes, run `npm run lint:directives -- <paths...>` at the first
+local check, before copying a risky change. Pass literal paths to the task's
+existing files, including new and staged files. Recheck only changed inputs
+and reuse equivalent full lint results.
 
-For code/DOM changes, scoped to the changed surface and reusing covered checks:
+Run applicable code/DOM checks once for current inputs. If no suite applies,
+omit the focused test command. A production build covers TypeScript and
+Tailwind. Build first for generated CSS tests, artifact tests and full Jest.
 
 ```bash
 npm test -- --runInBand <focused suites>
@@ -188,20 +195,22 @@ rg -n "createElement\([\"']style[\"']\)|\.innerHTML\s*=|\.outerHTML\s*=" src
 ```
 
 For this `rg`, exit 1 with no output is PASS. Inspect matches. Use the matching
-source/tooling/artifact group; artifact and full suites require a current
-production build first. Docs-only follows Testing Instructions above.
+source/tooling/artifact group. Docs-only follows Testing Instructions above.
 
 ## Local Deployment
 
-- `make deploy` runs platform guards, lint, production build and full Jest, then
-  verifies/copies `dist/{main.js,manifest.json,manifest-beta.json,styles.css}` to
-  `test/.obsidian/plugins/personal-assistant/`.
-- If required checks already passed for current inputs and a current production
-  build exists, use `make deploy-current`. It checks asset identity, not tests;
-  stale/missing assets are rejected before modifying the target. Changed tests
-  or configuration still need their checks.
+- For scoped app validation, run or reuse `bash scripts/check-platform-guards.sh`,
+  `npm run lint`, `npm run build` and the applicable [local checks](#local-validation-gate).
+  Then use `make deploy-current`. Include the Community scan and inspect generated
+  CSS for DOM/style changes. App smoke alone does not require full Jest.
+- When full validation is required, `make deploy` runs platform guards, lint,
+  production build and full Jest before copying. If those checks already passed
+  on current inputs, reuse `make deploy-current`. Both verify the built assets
+  before copying to `test/.obsidian/plugins/personal-assistant/`. Asset identity
+  alone cannot establish test results or which build the app has loaded.
 - `make deploy-icloud-current` reuses the build for an authorized iCloud test vault.
-  When both targets are authorized, `make deploy deploy-icloud` shares one full gate.
+  When both targets are authorized and need full validation, `make deploy deploy-icloud`
+  shares one full gate.
 - For app smoke, use [obsidian-test-vault-smoke](.agents/skills/obsidian-test-vault-smoke/SKILL.md).
   Deploy, reload/re-enable the plugin, use `command -v obsidian` and CLI/deep links
   to prepare the exact test-vault target, then observe/exercise affected actions.

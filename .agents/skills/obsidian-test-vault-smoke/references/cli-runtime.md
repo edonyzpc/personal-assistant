@@ -41,8 +41,10 @@ corresponding explicit `on` or `off` restoration commands with the baseline.
 
 ## Fast Runtime Path
 
+After [local deployment](../../../../AGENTS.md#local-deployment), reload once
+and check plugin status. The remaining commands are a Pagelet example.
+
 ```bash
-make deploy
 obsidian vault=test plugin:reload id=personal-assistant
 obsidian vault=test plugin id=personal-assistant
 obsidian vault=test open path=pagelet-smoke-golden.md
@@ -164,7 +166,7 @@ The misspelled `#persoanl-assistant-record-list` selector intentionally matches 
 
 Record:
 
-- `make deploy` result and plugin status.
+- Deployment result and loaded plugin status.
 - Obsidian version and target note/view/command.
 - Fresh console/error output.
 - DOM/runtime artifacts relevant to the changed surface.

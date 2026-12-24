@@ -16,7 +16,9 @@ prepare state, reload, capture screenshots, and query supporting DOM/runtime
 details. If real interaction is unavailable, report that evidence as blocked;
 supporting DOM/runtime results alone do not prove UI interaction.
 
-Before interacting, deploy, reload, open the exact target, and capture a baseline screenshot using the commands in `references/cli-runtime.md`.
+With the current plugin [deployed and reloaded](cli-runtime.md#fast-runtime-path),
+open the exact target and capture a baseline screenshot. Apply the checks below
+to the affected interactions.
 
 ## Required Checks
 
