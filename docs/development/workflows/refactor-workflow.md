@@ -15,32 +15,17 @@ For a one-file bug fix, use the normal focused review/fix/test/commit path inste
 
 ## Core Rule
 
-Each active phase follows this loop until confirmed P2/P1/P0 issues are closed or explicitly deferred:
-
-```text
-dev -> test -> review -> fix -> Obsidian smoke test -> fix
-```
-
-Do not mark a phase done just because code compiles. A phase is done only when the tracker, tests, review findings, smoke evidence, and risk table agree with the actual behavior.
-
-Apply [Proportionate Design And Delivery](../../../AGENTS.md#proportionate-design-and-delivery).
-The loop describes responsibilities, not a requirement to rerun every step after
-every edit. Reuse valid evidence; repeat affected steps for changed inputs or a
-concrete unresolved risk. Required integration, device, CI and release gates remain
-binding. Deliver when the scoped exit conditions are met rather than opening
-another round for speculative improvements.
+A phase exits when the scoped behavior, Tracker and required evidence agree.
+Resolve confirmed P0/P1/P2 blockers or obtain explicit deferral. Keep required
+integration, deployed Obsidian smoke, device, CI and release gates. Reuse valid
+results and recheck only affected work per
+[Proportionate Design And Delivery](../../../AGENTS.md#proportionate-design-and-delivery).
 
 ## Artifacts
 
-Create or update these artifacts at the start:
-
-- `docs/development/active/<feature>/README.md` as the one-page track home.
-- `docs/development/active/<feature>/tracker.md`.
-- `docs/backlog.md` for follow-up items that should not reopen the active tracker.
-
-Repo-scale refactors normally justify `plan.md` because delivery is phased/risky and `sdd.md` because module/lifecycle/compatibility design is non-trivial；若实际范围不满足这些条件，不为形式完整补造文件。存在 SDD 时，实现前必须 Approved。
-
-Use the canonical [documentation templates](../templates/README.md) and register the package in [Active Development Registry](../active/README.md). Do not create new plan/tracker files in the `docs/` root.
+Follow the [package rules](../documentation-workflow.md#3-active-package) and
+[templates](../templates/README.md) for the registered Feature Home and Tracker.
+Create separate Plan and SDD files only as required there.
 
 Keep roles separate:
 
@@ -92,8 +77,6 @@ Avoid leaving `[~]` in historical evidence rows after the overall track is compl
 6. Run the relevant focused checks first, reusing unchanged valid evidence.
 7. Update Tracker and any affected Plan/SDD to match verified behavior；Feature Home only changes when routing or scope boundary changes.
 
-For risky paths, keep fallback behavior working before enabling the new path by default.
-
 When a phase has a concrete uncertainty across modules, a platform adapter, or
 a business flow, use the smallest probe through the real factory or call chain
 to answer it before expanding implementation or running the expensive gate.
@@ -104,28 +87,12 @@ replace the phase's required tests or deployed Obsidian smoke.
 
 ## Review Loop
 
-Scope review and subagent participation to the phase's concrete risks, reusing
-findings for unchanged areas. Preserve the independent review requirements in
-[GPT-6 And GLM Delivery](../../../AGENTS.md#gpt-6-and-glm-delivery).
-
-Choose review responsibilities for the phase's actual risks; the following
-split is a reference, not four mandatory roles for each small slice:
-
-- Runtime/architecture reviewer: call path, lifecycle, fallback, source boundaries.
-- Product/safety reviewer: user-visible behavior, privacy, permission, trust model.
-- Testing/QA reviewer: coverage gaps, smoke coverage, tracker evidence.
-- Docs/tracker reviewer: stale status, contradictory source-of-truth claims.
-
-Only confirmed P2/P1/P0 findings require immediate resolution or explicit deferral.
-Check their trigger, consequence and violated requirement before changing code;
-reviewer preferences and unconfirmed concerns are not blockers. For model behavior,
-apply [Agent Behavior Acceptance](../../../AGENTS.md#agent-behavior-acceptance).
-Keep requested follow-up work in the existing Backlog with its source link; do not
-automatically turn every polish suggestion into a new task.
-
-After fixes, re-review the changed area or at least re-check the specific finding against the live diff.
-
-Use the current [review skill](../../../.agents/skills/personal-assistant-review/SKILL.md) for independent maintainability and probe checks. Follow [Multi-Agent Validation Coordination](../../../AGENTS.md#multi-agent-validation-coordination): assign disjoint edit ownership, return focused evidence, and let the main agent schedule expensive gates against frozen inputs. Review lanes do not each repeat full validation or edit the candidate while its final gate runs.
+Use the [review skill](../../../.agents/skills/personal-assistant-review/SKILL.md)
+for concrete risks in the phase. Keep required [independent acceptance](../../../AGENTS.md#gpt-6-and-glm-delivery)
+and apply [Agent Behavior Acceptance](../../../AGENTS.md#agent-behavior-acceptance)
+when relevant. The lead adjudicates findings before repair. Recheck affected
+paths against the live diff and [coordinate shared gates](../../../AGENTS.md#multi-agent-validation-coordination).
+Handle follow-up work under [Backlog rules](../documentation-workflow.md#1-capture-与-backlog).
 
 ## Test Strategy
 
@@ -272,7 +239,7 @@ Before declaring a refactor done:
 - Risk table matches the final behavior.
 - Open decisions are updated.
 - Product Spec, Architecture, Tracker, any existing Plan/SDD and Backlog do not contradict each other.
-- Stable outcomes are absorbed into current contracts/tests；unresolved work is in Backlog.
+- Stable outcomes are absorbed into current contracts/tests；unfinished commitments return to Backlog.
 - Feature Home、Tracker、Plan/SDD、handoff 与过程日志默认 delete-after-absorption；只有当前 authority 仍引用的独有证据进入 Archive。
 - No Closed/Cancelled process package remains under `active/`.
 - Worktree is clean or remaining changes are clearly named.
@@ -286,10 +253,9 @@ Use this prompt to start the next refactor:
 按照 AGENTS.md 和 docs/development/documentation-workflow.md、docs/development/workflows/refactor-workflow.md，基于 docs/development/active/<feature>/README.md 开始下一轮重构。
 
 要求：
-- 每个 phase 按 dev -> test -> review -> fix -> Obsidian smoke test -> fix 的职责推进；按实际变化复用有效证据，达到退出条件即交付。
-- 按具体风险安排 phase review 和 subagents，保留明确要求的独立审查；不重复审查未变范围。
+- 按实际风险安排阶段审查，保留必要的独立验收，复用有效证据，达到退出条件即交付。
 - 新增设计必须对应当前需求或已证实问题；追加验证说明尚未解决的问题和会影响的决定。模型行为按 AGENTS.md 的 Agent Behavior Acceptance 验收。
 - 只在 Tracker 更新执行状态；实现后同步受影响的 Product Spec/Architecture、按需 Plan/SDD、风险与验证记录。
 - Runtime/UI 变化必须部署后在 test vault smoke；默认 make deploy，当前改动所需检查已通过且 production build 有效时按 AGENTS.md 复用 make deploy-current。
-- Closeout 把稳定结论吸收到 current authority/tests，未完成项进入 Backlog，过程文档默认删除；提交时拆分 docs、runtime/test、Backlog/future milestone、release commit。
+- Closeout 把稳定结论吸收到 current authority/tests，未完成的承诺进入 Backlog，过程文档默认删除；提交时拆分 docs、runtime/test、Backlog/future milestone、release commit。
 ```

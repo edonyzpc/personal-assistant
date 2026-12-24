@@ -45,42 +45,31 @@ stated task applies. Use repository commands and paths, not machine-local assump
 
 ## Proportionate Design And Delivery
 
-- Minimal scope must fully satisfy the authorized behavior with clear responsibilities
-  and maintainable code, not merely fewer lines. Concise replies do not require
-  compressed source code.
-- These constraints apply to the lead agent, writers and reviewers throughout
-  design, implementation and validation. Ground new abstractions, mechanisms,
-  state and rules in a current requirement or evidenced failure. Prefer existing
-  capabilities; future possibilities, external examples or architectural symmetry
-  alone do not justify expanding the work.
-- A review suggestion becomes a fix only with a concrete trigger, consequence
-  and violated requirement or invariant. Distinguish defects from preferences
-  and unconfirmed concerns; reviewers may revise or withdraw their findings.
-- Once scoped requirements and required gates are satisfied and confirmed
-  blockers are resolved or explicitly deferred, deliver. Further design, review
-  or testing needs a new concrete risk or requirement. Do not add process layers,
-  reports or approval steps merely to enforce these constraints.
+- Start with the requested outcome, current contract and existing capabilities.
+  Choose the simplest complete change with clear responsibilities. Keep source
+  readable even when the report is brief.
+- Add an abstraction, state, guard or test only for a current requirement or
+  reachable failure that existing guarantees or evidence do not cover.
+  No need to document routine omissions.
+- The lead resolves engineering tradeoffs, checks reviewer claims and owns the
+  stopping decision. Once the agreed behavior and applicable gates are covered
+  and confirmed blockers fixed or explicitly deferred, deliver. Reopen only the
+  part affected by a new requirement, concrete risk, failure or invalidated proof.
 
 ## GPT-6 And GLM Delivery
 
-- GPT-6 owns product discussion, design, authoritative docs, decomposition,
-  dispatch, Tracker and independent acceptance. GLM owns bounded investigation,
-  implementation, tests, self-review and assigned validation through the separately
-  configured Codex CLI. Never describe another model as GLM.
-- When planning, dispatching, continuing or accepting this workflow, GPT-6 reads the
-  applicable sections of [GPT-6 / GLM delivery](docs/development/workflows/gpt6-glm-delivery-workflow.md).
-  It owns task templates, provider/tool preflight, quota takeover, risk-based
-  review, validation assignment, recovery, cleanup and device setup. Preserve its
-  model routing and independent review requirements; do not silently change ownership.
-- GLM reads its assigned task and necessary contracts; it need not load the full
-  orchestration/configuration guide without a specific need.
-- Necessary PA source/tests/contracts and redacted results may go to configured
-  `pa-glm` / ZAI for the same authorized scope. Exclude private vaults, secrets,
-  sensitive raw logs and unrelated workspaces. A new provider/endpoint or expanded
-  data scope requires a user decision.
-- Delegate concrete independent work when useful, with disjoint edit ownership.
-  Small single-path edits need no artificial split. GPT acceptance inspects actual
-  diffs and original evidence instead of repeating valid worker checks.
+- GPT-6 owns product discussion, design, authority docs, dispatch,
+  Tracker and independent acceptance. GLM handles bounded investigation, code,
+  tests, self-review and assigned validation through the configured Codex CLI.
+  Never describe another model as GLM.
+- Follow the applicable [delivery workflow](docs/development/workflows/gpt6-glm-delivery-workflow.md)
+  for preflight, routing, takeover, review and cleanup. Give GLM the task and
+  necessary contracts. Inspect the diff and original evidence once. Delegate
+  distinct work where useful, without splitting a small single-path change.
+- Existing `pa-glm` / ZAI authorization covers necessary PA source, tests,
+  contracts and redacted results for the same scope. Exclude secrets, private
+  vaults, sensitive raw logs and other projects. Ask before expanding the
+  provider, endpoint or data scope.
 
 ## Product North Star
 
@@ -140,11 +129,10 @@ Read current limits in `src/ai-services/pa-agent-runtime.ts` and
   build, `npm run test:all -- --runInBand` and diff check. Release-specific reuse
   and coverage follow [Release Instructions](#release-instructions).
 - Dependency/lockfile changes: also run `npm ci --dry-run` when practical.
-- Add tests for meaningful behavior/regressions, not low-impact wording or
-  mechanical implementation mirrors. Use the lightweight
-  [authoring four questions](.agents/skills/pa-test-audit/SKILL.md#4-新增变更测试准入)
-  for new or changed tests within the current task. Repeat/broaden only for
-  changed inputs, failures or a concrete unresolved risk.
+- Preserve useful coverage when updating tests. Add tests only for meaningful
+  behavior or regressions existing evidence misses. Zero new tests is valid.
+  Use only the [authoring questions](.agents/skills/pa-test-audit/SKILL.md#4-新增变更测试准入)
+  for routine changes. Reserve full audits for requested audit work.
 - App claims require deployment and observation of the affected interaction.
   General mobile validation uses Obsidian CLI mobile simulator; iPhone hardware
   requires an explicit request or verified iOS-specific capability. An Agent's
@@ -169,22 +157,19 @@ Read current limits in `src/ai-services/pa-agent-runtime.ts` and
 
 ### Validation Planning And Reuse
 
-Follow [GOV-001 validation details](docs/development/governance/gov-001-agent-managed-project-lifecycle.md#validation-evidence-and-diagnosis)
-when planning or reusing checks. Map the affected behavior or risk to evidence
-in the existing Tracker or task response. Reuse valid results and cover gaps
-without adding a test plan or dropping required phase, app/device, CI or release gates.
+Use [GOV-001](docs/development/governance/gov-001-agent-managed-project-lifecycle.md#validation-planning-and-reuse)
+to reuse valid checks. Cover required outcomes and gates. An agent's plan cannot
+create new gates. Add optional checks only when the result could change a decision.
 
 ### Test Failure Diagnosis
 
-Use [GOV-001 failure diagnosis](docs/development/governance/gov-001-agent-managed-project-lifecycle.md#test-failure-diagnosis)
-when a check fails: distinguish product, acceptance, tooling, environment and build
-issues. Retry with new information; never weaken correct assertions to obtain PASS.
+[Diagnose the actual failure](docs/development/governance/gov-001-agent-managed-project-lifecycle.md#test-failure-diagnosis)
+before retrying. Keep correct assertions intact.
 
 ### Multi-Agent Validation Coordination
 
-For parallel work, use [GOV-001 coordination](docs/development/governance/gov-001-agent-managed-project-lifecycle.md#independent-review-and-validation-coordination).
-Assign disjoint writers; one executor runs expensive gates against frozen inputs.
-Read-only review remains zero-write, and valid contributor evidence is reused.
+[Coordinate validation](docs/development/governance/gov-001-agent-managed-project-lifecycle.md#multi-agent-validation-coordination)
+with disjoint writers and one executor per expensive gate on frozen inputs.
 
 ### Local Validation Gate
 
@@ -235,24 +220,17 @@ production build first. Docs-only follows Testing Instructions above.
 - For cross-module work, use the [module ownership map](docs/architecture/module-ownership.md)
   to find the state owner, existing interface and callers. To inspect current
   source imports, run `npm run --silent check:architecture -- --json`.
-- Before designing, dispatching, implementing or reviewing PA Agent/runtime/
-  command work, apply the [Command Architecture Contract](docs/architecture/pa-agent-architecture-plan.md#command-architecture-contract).
-  In the existing SDD/task record, map material decisions, admission conditions,
-  state transitions and effects to their owner and factual basis. Check this
-  responsibility contract before accepting implementation or green tests;
-  narrow fixes need no new artifact. Keep the definition in that architecture
-  section, not in per-command rules or another workflow.
-- Don't add error handling for scenarios that can't happen. Trust internal
-  code and framework guarantees. Only validate at system boundaries.
-  Boundaries include user/provider input, persisted or synced state, files,
-  network and external processes, deployment, and concurrent/cross-tree
-  handoff. An internal function call is not itself a boundary. Preserve
-  handling for demonstrated failures, cancellation, revocation and races;
-  do not invent impossible states or silently swallow broken invariants.
-- Prefer existing module boundaries, platform APIs, and project helpers over new
-  parallel abstractions. Add foundational utilities, dependencies, or abstractions for
-  a current verified need, and explain why existing capabilities do not fit.
-  Do not build generalized frameworks for speculative future requirements.
+- Apply the [Command Architecture Contract](docs/architecture/pa-agent-architecture-plan.md#command-architecture-contract)
+  throughout PA Agent/runtime/command design, dispatch, implementation and review.
+  Map decisions, admission, state transitions and effects to their owner and
+  factual basis in the existing task or SDD. Verify ownership before acceptance.
+- Check real risks at their owning boundary (user/provider input, stored or
+  synced state, files, network, external processes, deployment, concurrency
+  or cross-tree handoff). Trust internal types and framework guarantees while valid.
+  After an async gap recheck only facts that could have changed. Preserve real
+  failure, cancellation, revocation and race handling. Surface broken invariants.
+- Reuse module boundaries, platform APIs and project helpers. Explain why a new
+  dependency or shared abstraction is needed now.
 - Keep naming, control flow, state ownership, side effects, error recovery, and
   lifecycle understandable without the implementation conversation. Use clear
   intermediate steps and local helpers when they make changes easier to follow;
@@ -330,33 +308,24 @@ production build first. Docs-only follows Testing Instructions above.
 
 ## Documentation Instructions
 
-- Use [pa-docs-lifecycle-manager](.agents/skills/pa-docs-lifecycle-manager/SKILL.md)
-  when the task requires durable idea capture, creating/updating task records,
-  authority changes or lifecycle transitions such as closeout/archive. Ordinary
-  discussion, read-only status lookup and local fixes use these root rules and
-  relevant existing records/contracts without loading a lifecycle workflow merely
-  for their task label. Casual ideas stay in chat; no default external tracker.
-- [Documentation Workflow](docs/development/documentation-workflow.md) owns document
-  roles, authority, templates, execution packages and closeout/archive rules. Read
-  its relevant section when creating, moving, updating authority or closing docs.
-  Repo docs hold durable decisions; external material is input/provenance, not approval.
-- Tracker alone owns execution status; Feature Home/registry link to it. Use the
-  lightest applicable lane and existing records, not new lifecycle artifacts for
-  narrow contract restoration. Plan/SDD follow actual complexity.
-- For requested architecture/plans, prefer durable docs in `docs/`. Use Mermaid
-  unless image assets are requested. Keep current behavior distinct from proposals
-  and historical evidence; archived work does not provide current approval/status.
-- Update the affected authority when behavior, commands, packaging, release process
-  or architecture changes. Release: [release process](docs/operations/release-process.md);
-  Memory/VSS: [SQLite/WASM architecture](docs/architecture/vss-sqlite-wasm-architecture.md)
-  and [embedding refresh](docs/architecture/vss-embedding-refresh.md).
+- Use [Documentation Workflow](docs/development/documentation-workflow.md#lane)
+  for authority and artifacts. Use [pa-docs-lifecycle-manager](.agents/skills/pa-docs-lifecycle-manager/SKILL.md)
+  for durable intake, records, authority changes or closeout. Casual ideas stay
+  in chat. Discussion, status lookups and local fixes need only applicable contracts.
+- Update the owning contract when behavior, architecture, commands, packaging
+  or release practice changes. Keep proposals and history distinct from current
+  authority. Tracker alone owns delivery status when a package exists.
+- Prefer `docs/` for requested durable plans and architecture, Mermaid for diagrams
+  unless image assets are requested.
 
 ## SDD-Driven Development
 
-Establish product scope before runtime implementation; use the Governance lane
-for repo-only work. Follow [Documentation Workflow](docs/development/documentation-workflow.md)
-for the owning contract and minimum artifacts, and
-[sdd-lifecycle](.agents/skills/sdd-lifecycle/SKILL.md) for substantial delivery.
+Confirm product scope before runtime work. Make low-risk reversible changes
+within existing commitments directly. Reuse current records for ordinary
+features. Multiple files alone do not require a Plan, SDD or Active Package.
+Use Governance for repo-only work and [sdd-lifecycle](.agents/skills/sdd-lifecycle/SKILL.md)
+for substantial delivery.
+
 Use [Pagelet SDD guide](docs/development/workflows/pagelet-sdd-guide.md) for Pagelet
 delivery and [write/action design](docs/architecture/write-action-framework-sdd.md)
 plus the current Command Architecture Contract for action boundaries.
@@ -409,7 +378,10 @@ does not require repeating every step after each edit.
 
 ## Review Instructions
 
-- For review requests, lead with findings ordered by severity and include concrete file/line references.
-- Do not invent nits if the diff is sound. Say there are no actionable findings and mention remaining verification gaps.
-- Separate must-fix correctness issues from optional polish.
-- For reported error strings, trace that exact command path before widening scope.
+- Review the change and affected consumers. Before grading, reporting or assigning
+  a fix, confirm the trigger, impact, violated contract or invariant and relevance
+  to this delivery. A reproducible edge case alone does not establish a blocker.
+- Start with the reported path or exact error. Lead with actionable findings by
+  severity and file/line. State material gaps and when no findings remain.
+  Explore optional improvements only when requested, separately from blockers.
+  Recheck repairs at the affected boundary without restarting the whole review.

@@ -2,7 +2,7 @@
 
 Document status: Current
 Governance ID: GOV-001
-Updated: 2026-12-21
+Updated: 2026-12-24
 Work item: B-115
 Authority: PA 仓库的 repo-only idea intake、docs authority、Agent 自动维护、工程授权与信息连续性规则；不定义 PA runtime 或用户产品行为。
 
@@ -18,7 +18,11 @@ Bootstrap source: 用户于 2026-07-12 直接授权 docs/Agent/checker lifecycle
 | Linear-first intake + repo mirror | Retired by user, 2026-07-21 | 双轨没有产生足够价值，却增加搜索、写入、回读和状态校准成本 |
 | 每个 raw idea 自动创建完整 repo 文档链 | Rejected | 会制造低信号 Backlog、空 Spec/Tracker 与更高文档维护税 |
 
-Repo docs 是唯一持久 authority。既有外部链接只保留为历史 provenance，不授权 Agent 调用外部 tracker、同步状态或把外部状态当作实现、smoke、release 证据。本次在 GOV-001 原位修订：contract 的 authority 仍是同一套 Agent-managed lifecycle，旧选择和交付证据已保留在 archived B-115 package，不另造 successor/Active Package 来记录一次流程减法。
+Repo docs 是唯一持久 authority。既有外部链接只作来源，不授权同步，也不能证明交付。
+
+2026-12-24 用户选择方案 B，先落实 P0/P1。普通改动复用当前契约，由主 Agent
+裁决工程细节、审查意见和验证范围。保留必要的独立验收、部署、CI 和发布门禁。
+本次沿用 GOV-001 与 B-115 的授权边界。
 
 ## Requirements
 
@@ -53,25 +57,15 @@ Repo docs 是唯一持久 authority。既有外部链接只保留为历史 prove
 
 ## Minimal Implementation And Task Entry
 
-在既有授权范围内，“最小修改”需要完整满足行为要求，以合理的影响范围、清晰
-职责和后续维护成本衡量；不以源码行数或 token 数最少为目标。简洁汇报不要求
-压缩源码。具体实现约束由 [AGENTS.md](../../../AGENTS.md#architecture-rules) 承接，
-复用现有能力、新增抽象必须有当前需求依据，不为假设需求提前建设框架。
+从用户目标或已有 Tracker 进入，按[文档工作流](../documentation-workflow.md#lane)
+选择最轻路径。[任务模板](../templates/codex-task-prompt.md)按需使用，不能扩大授权。
+同会话可完成的局部治理变更直接更新现有契约。
 
-复制前先核实范例。只有范例可能误导、存在共享入口或真实行为风险时，才在既有任务单中
-补充能区分对错的反例。精简建议与 [Community 规则](../../../AGENTS.md#obsidian-community-review-rules)
-冲突时优先满足后者。按 [B-206 验收记录](../../archive/2026/b206-agent-code-quality-validation.md)
-区分工具复现旧错、首次复制前实际拦截和首次交回行为正确三类证据。正常任务未出现
-错误时，不追加采样或审查。
-
-[任务启动模板](../templates/codex-task-prompt.md) 从明确任务范围或已有 Feature
-Home/Tracker 进入。按[文档工作流](../documentation-workflow.md#lane)选择交付路径。
-当次可完成的治理调整直接维护现有契约，跨会话执行才需要最小 Active Package。
-任务模板不能代替用户授权，也不能免除 AGENTS 与 GOV-002 要求的验证或发布门禁。
-
-核实用户提出的原因和方案，遵守已确认的要求。方法受阻时，可在授权内换用满足
-同一验收条件的方法。未定选择只暂停依赖它的工作，其余已授权事项继续。
-向维护者报告结果、依据和影响判断的缺口，保留约定的证据和明确要求的输出格式。
+[实现边界](../../../AGENTS.md#proportionate-design-and-delivery)适用于主 Agent、
+执行者和审查者。复制前核实范例，只有范例可能误导、共享入口或行为风险需要时
+才给区分对错的反例。[Community 规则](../../../AGENTS.md#obsidian-community-review-rules)
+优先。按 [B-206](../../archive/2026/b206-agent-code-quality-validation.md) 区分
+复现旧错、首次复制前拦截和首次交回正确。没有新疑点时不追加采样。
 
 ## Validation Evidence And Diagnosis
 
@@ -84,10 +78,9 @@ Home/Tracker 进入。按[文档工作流](../documentation-workflow.md#lane)选
 
 ### Validation Planning And Reuse
 
-- In the existing Tracker, map `requirement/risk → change → minimum sufficient
-  evidence/command → pass condition → rerun/expansion trigger`. A narrow fix can
-  use its task response. Before adding a check, identify the unknown, why existing
-  evidence is insufficient and which decision the result changes. No new form or gate.
+- Use the existing Tracker or task response to connect changed behavior or risk
+  to sufficient evidence. Add a check only for an uncovered requirement or an
+  unresolved question whose answer affects delivery. No separate test plan.
 - Separate required outcomes from optional diagnostics. An unavailable optional
   method is a limitation, not a gate; evidence proves only what it observed.
   Preserve explicit comparisons, named choices, unresolved ACs and required
@@ -131,12 +124,11 @@ Home/Tracker 进入。按[文档工作流](../documentation-workflow.md#lane)选
 
 ## Independent Review And Validation Coordination
 
-独立 review 先核对需求、当前契约、diff 与必要依赖，再与实现者结论对照。
-新模块/复杂状态用一个合理后续修改检查入口、状态归属与不变量；测试工具按
-实际断言核查正常/反例证据，避免把 checker 误报变成产品修复。具体规则由
-[review](../../../.agents/skills/personal-assistant-review/SKILL.md) 和
-[followup](../../../.agents/skills/personal-assistant-review-followup/SKILL.md) 承接，
-保持既有严重度与只读/修复授权边界，不为角色凑 finding 或实现假想未来功能。
+[审查](../../../.agents/skills/personal-assistant-review/SKILL.md)默认核对实际改动与
+受影响的调用方。主 Agent 核实触发、后果、契约和已有保护后再定级，按
+[返修规则](../../../.agents/skills/personal-assistant-review-followup/SKILL.md)
+处理获准修复的问题。可选探索按需开展，未经证实的猜测不派修、不阻塞交付。
+修后只复核受影响部分。
 
 ### Multi-Agent Validation Coordination
 

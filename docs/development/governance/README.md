@@ -1,10 +1,11 @@
 # Engineering Governance
 
 Document status: Current
-Updated: 2026-11-29
+Updated: 2026-12-24
 Authority: PA 仓库的 engineering governance/tooling contract 索引；不定义 PA runtime 或用户产品行为。
 
-本目录保存跨文档生命周期、Agent 路由、repo checker、CI/release tooling 与工程授权边界的长期契约。它与 Product Decision/Product Spec 分离：只有改变 PA runtime、Obsidian UI 或用户可感知行为时，才进入 Product Decision/Spec 链。
+日常验证按 [AGENTS](../../../AGENTS.md#testing-instructions) 选取。GOV-003/004/005/008
+保留测试治理依据和历史取舍，仅在专项审计、精简或追溯相关保护时按需查阅。
 
 ## Current Contracts
 
@@ -23,6 +24,6 @@ Authority: PA 仓库的 engineering governance/tooling contract 索引；不定�
 ## Boundary
 
 - Governance contract 可以约束 repo docs、Agent workflow、checker、CI 与 release tooling，但不自行批准产品能力。
-- 若 governance/tooling 修改会改变 PA runtime、数据/隐私边界、Obsidian UI 或用户行为，必须另建 Accepted Product Decision 与 Approved Product Spec，再由对应 Active Package 交付。
+- 涉及 PA runtime、数据/隐私、Obsidian UI 或用户行为时转入[产品路径](../documentation-workflow.md#lane)。
 - `GOV-xxx` 是稳定 contract ID；执行期间状态只在 Active Tracker。完成后将稳定结果吸收进 Current contract/tooling/tests，过程 package 默认删除。
 - 新 contract 使用 [Governance Contract template](../templates/governance-contract.md)，并同步本索引、[Development index](../README.md) 与 [docs index](../../index.md)。
