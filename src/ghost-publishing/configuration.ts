@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import { stableStringify } from "../ai-services/agent-utils";
 import { sha256TextHex } from "../platform-dom";
 import type { SitePublishingProfile } from "./types";

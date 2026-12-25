@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod';
 import type { ChatToolDefinition } from './chat-tool-types';
 import { ChatToolFailureError } from './chat-tool-execution-helpers';
 import { throwIfAborted } from './chat-utils';

@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod';
 import type { WritingVersion } from '../chat/writing-types';
 import type { WritingVersionService } from '../chat/writing-versions';
 import type { ChatToolDefinition, ChatToolInputSchema } from './chat-tool-types';

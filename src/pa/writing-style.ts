@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod';
 import type { GovernedMemoryClaim, MemoryClaimRevision } from './memory-governance-persistence';
 import { hasForbiddenPersistedTextFields, validateSourceRefPathShape, type PersistedSourceRef } from './contracts';
 import { cloneSourceRef } from './helpers';

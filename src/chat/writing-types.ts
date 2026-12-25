@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod';
 import type { PersistedSourceRef } from '../pa/contracts/source-ref';
 import { hasForbiddenPersistedTextFields, validateSourceRefPathShape } from '../pa/contracts/source-ref';
 import { cloneMessageImages, type MessageImage } from './image-types';

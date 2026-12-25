@@ -167,6 +167,24 @@ const createInlineBinaryDecoderPlugin = () => ({
 	},
 });
 
+// Mark only @langchain/openai's index -> ./tools/index.js edge as side-effect-free so
+// esbuild can drop unused tool factories and their top-level zod schemas.
+const createLangchainOpenaiToolsSideEffectsPlugin = () => {
+	const importerSuffix = ["@langchain", "openai", "dist", "index.js"].join(path.sep);
+	const targetSuffix = ["@langchain", "openai", "dist", "tools", "index.js"].join(path.sep);
+	return {
+		name: "langchain-openai-tools-side-effects",
+		setup(build) {
+			build.onResolve({ filter: /^\.\/tools\/index\.js$/ }, (args) => {
+				const importer = path.resolve(args.importer);
+				const resolved = path.resolve(args.resolveDir, args.path);
+				if (!importer.endsWith(importerSuffix) || !resolved.endsWith(targetSuffix)) return null;
+				return { path: resolved, sideEffects: false };
+			});
+		},
+	};
+};
+
 // SQLite uses a lazy getter. The computation Worker expects QuickJS bytes at module load.
 const createInlineBinaryPlugin = ({ production, eager = false }) => ({
 	name: "inline-binary",
@@ -264,6 +282,7 @@ function createMainBuildOptions({
 			createInlineSqliteWorkerPlugin(production),
 			createInlineBinaryPlugin({ production, eager: false }),
 			createInlineBinaryDecoderPlugin(),
+			createLangchainOpenaiToolsSideEffectsPlugin(),
 			externalNodeBuiltinsPlugin,
 		],
 	};

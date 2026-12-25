@@ -26,7 +26,7 @@
  *    re-declare types.
  */
 
-import { z } from "zod";
+import * as z from "zod";
 
 // ---------------------------------------------------------------------------
 // Constants — kept exported so tests and downstream B-tasks can reuse limits

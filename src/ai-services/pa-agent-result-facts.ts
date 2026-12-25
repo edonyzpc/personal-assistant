@@ -1,6 +1,6 @@
 /** Host-owned domain receipts. A tool outcome still records execution, while a
  * fact records what that execution established for the current request. */
-import { z } from 'zod';
+import * as z from 'zod';
 import { cloneInputLineage, parseInputLineage, type InputLineage } from './input-lineage';
 import { OPERATIONS_BLOCKED_MESSAGE, OPERATIONS_STAGED_MESSAGE } from './operations/operations-tool-provider';
 import { isCoreWriteToolName } from './operations/input-validation';

@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod';
 import { cloneImageRef, type ImageRef } from '../chat/image-types';
 import { validateSourceRefPathShape } from '../pa/contracts/source-ref';
 import type { ObservedSourceRevision, SourceRecordBoundary, SourceRecordKind } from './chat-types';

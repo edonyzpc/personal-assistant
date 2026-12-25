@@ -953,6 +953,11 @@ graph LR
 使用原始 DEFLATE 压缩，再以 Base64 内嵌。SQLite 在首次取用时还原原始字节，
 QuickJS 在独立计算 Worker 中还原。安装包仍只需要三个文件。
 
+PA 使用 `import * as z from 'zod'` 和静态成员访问，方便 esbuild 移除未引用的导出。
+构建仅将 `@langchain/openai/dist/index.js` 对 `./tools/index.js` 的导入标为无副作用，
+以移除未使用的内置工具工厂。显式引用的工厂和 PA 的 `bindTools` 转换路径仍会保留。
+升级该依赖时需复核这个入口是否增加了注册等初始化操作。
+
 ### 8.2 发布流程
 
 ```mermaid

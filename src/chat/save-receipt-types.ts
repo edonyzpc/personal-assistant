@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod';
 import { cloneImageRef, validateImagePath, type ImageRef } from './image-types';
 
 export interface SaveAttachment {

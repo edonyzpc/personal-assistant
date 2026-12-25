@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod';
 import type { ImageGenerationTask } from './image-generation-types';
 
 export type GetImageStatusInput = (

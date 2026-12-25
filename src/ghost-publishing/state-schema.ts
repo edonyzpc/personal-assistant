@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 
 export const GHOST_RECORD_LIMIT = 16 * 1024 * 1024;
 const identity = z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/);

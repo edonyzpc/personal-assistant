@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod';
 import type { ImageRef } from '../chat/image-types';
 import { validateSourceRefPathShape } from '../pa/contracts/source-ref';
 import type { GenerationInputInsightsSource, GenerationInputLineage, GenerationInputSnapshot,
