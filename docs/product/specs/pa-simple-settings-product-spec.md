@@ -1,10 +1,12 @@
 # Simple Settings Product Spec
 
 Document status: Approved
-Updated: 2026-10-28
+Updated: 2026-12-25
 Work item: B-106
 Decision: [DEC-033 — Simple Settings And Unified Defaults](../decisions/dec-033-simple-settings-and-unified-defaults.md)
 Authority: 设置简化的用户行为、功能完整性、默认策略与旧选项失效边界；B-135有日期的默认学习修订已交付，B-106原范围保留其历史验收身份。
+
+> 2026-12-25 · [B-208](./pa-settings-by-feature-product-spec.md) 接续四组导航和配置归属，保留有效偏好与已退役字段边界。
 
 ## Scoped Successor — 2026-10-28
 

@@ -1,7 +1,7 @@
 # Multimodal Chat Architecture
 
 Document status: Current
-Updated: 2026-09-19
+Updated: 2026-12-25
 Work item: B-129
 Authority: 当前图片聊天、作品输出、文案版本、图文保存及显式风格参考的技术契约。
 Product contract: [DEC-030](../product/decisions/dec-030-multimodal-chat-image-copywriting.md) / [B-129 Product Spec](../product/specs/pa-multimodal-chat-product-spec.md) / [B-135 Product Spec](../product/specs/pa-unified-task-execution-product-spec.md)
@@ -76,7 +76,7 @@ flowchart LR
 
 - Chat 图片按钮通过 `ImageSourcePickerModal` 统一选择来源；移动端保留照片与
   Files 两条采集路径，桌面保留 Files，另可选择已有 vault 图片。原图管理入口
-  位于设置的“功能 → 聊天图片”，不再占用 Chat 更多菜单。
+  位于设置的“图片与题图 → 聊天图片”，不占用 Chat 更多菜单。
 
 - 外部文件先持久化 `preserving` 登记，再通过 `Vault.createBinary` 写原字节，
   核对 hash 后标为 `available`。已有 vault 图片登记引用，不重复导入。

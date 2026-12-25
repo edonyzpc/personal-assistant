@@ -1,7 +1,7 @@
 # PA Tag Appearance Architecture
 
 Document status: Current
-Updated: 2026-12-07
+Updated: 2026-12-25
 Work item: B-166
 Authority: 已实现的标签身份、表面准入、设置提交与资源生命周期契约。
 Product contract: [PA Tag Appearance Product Spec](../product/specs/pa-tag-appearance-product-spec.md)
@@ -38,7 +38,7 @@ flowchart TD
 | [Editor adapter](../../src/tag-appearance/editor.ts) | 根据原生语法树投影可见标签的 mark decorations；不改 document、selection 或直接操作 CM DOM |
 | [Static CSS](../../src/custom.pcss) | 已标记节点的浅深色、微圆角及 native 几何；随既有 Tailwind 构建生成 `styles.css` |
 
-设置入口为 Features / Preferences → Appearance and reminders → Tag styles，开关为
+设置首页「外观与工具」分区直接提供开关
 “使用 PA 标签样式” / “Use PA tag styles”。保存期间禁用当前开关；失败沿用设置
 切片回滚与本地化反馈，保留此前有效外观，不增加权限弹窗或另一套保存机制。
 

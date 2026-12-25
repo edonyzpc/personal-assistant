@@ -1,6 +1,6 @@
 # PA Memory Control Center Product Spec
 
-Updated: 2026-09-08
+Updated: 2026-12-25
 
 ## Status
 
@@ -9,7 +9,7 @@ Updated: 2026-09-08
 | Document type | Active product spec |
 | Status | Original Memory control-center contract implemented; its historical validation does not cover later Settings layout changes |
 | Canonical scope | Memory control center, user understanding, lifecycle governance |
-| Product entry | Settings -> Notes & privacy -> Memory and personalization; recovery under Advanced & maintenance |
+| Product entry | [B-208](./pa-settings-by-feature-product-spec.md) places both management and recovery under Settings → Memory. See §3.1 for the current paths. |
 | Contextual surfaces | Chat, Pagelet, Recall, AI Insights |
 | Intake source | [Memory control-center intake](../../archive/pa-memory-control-center-optimization-plan.md) |
 | Runtime status | Canonical Settings surface, governed persistence/use, lifecycle actions, and contextual routing implemented |
@@ -93,15 +93,16 @@ Chat 准备的已批准补充见 [DEC-080](../decisions/dec-080-memory-preparati
 
 ### 3.1 Settings
 
-Settings is the canonical complete governance surface in the current runtime.
-It uses summary cards and progressive disclosure rather than a long flat list
-of toggles. The former read-only Overview milestone has been promoted: governed
-use, lifecycle actions, Recent changes, recovery/finalization controls, and
-exact contextual routing now exist. Actual Forget/finalization, independent
-Device A/B, and real-device iOS evidence are recorded in the tracker.
+Settings is the canonical complete governance surface. Memory opens as an
+internal Settings detail, with separate paths for reviewing saved information
+and for recovery. This design keeps Memory inside Settings without adding a
+persistent standalone tab. Earlier Forget/finalization, Device A/B and iOS
+evidence applies to the original control center. See the [B-208 validation
+record](../../archive/2026/b208-settings-by-feature-validation.md) for the
+scope of the updated navigation checks.
 
 ```text
-Settings -> Notes & privacy -> Memory and personalization
+Settings -> Personal Assistant -> Memory -> View and manage memories
 ├── Overview
 ├── PA's understanding of you
 ├── Collaboration style
@@ -110,22 +111,18 @@ Settings -> Notes & privacy -> Memory and personalization
 ├── Recent context
 └── Recent changes
 
-Settings -> Advanced & maintenance
-└── Data and recovery
+Settings -> Personal Assistant -> Memory -> Data & recovery
 ```
 
-The product may implement these as sections, a Settings-internal detail view,
-or lightweight modals. It should not add a persistent standalone Memory tab in
-the first version.
+`Data & recovery` owns Memory-specific status, lifecycle recovery, local
+repair and any future Memory portability controls. `Note access` owns PA-wide
+exclusions and the additional exclusions for Memory and Pagelet. Both features
+link to their section of that editor. Provider disclosure and unified cleanup
+remain governed by the existing data and privacy boundaries.
 
-`Data and recovery` owns Memory-specific status, lifecycle recovery, local
-repair, and future Memory portability. PA-wide exclusions, provider disclosure,
-and unified cleanup remain owned by `Data & Privacy Boundaries`; the two
-surfaces use precise deep links instead of duplicating controls or presenting
-two canonical owners.
-
-[B-106](./pa-simple-settings-product-spec.md) places management and recovery in
-these two groups while keeping one snapshot owner. Legacy
+[B-208](./pa-settings-by-feature-product-spec.md#memory) replaces the
+[B-106 group paths](./pa-simple-settings-product-spec.md) while keeping
+one snapshot owner for management and recovery. Legacy
 `memory-personalization` deep links remain valid, including exact recovery and
 record targets. A local governance refresh must preserve unrelated Settings
 drafts and update any controls whose effective governance mode changed.

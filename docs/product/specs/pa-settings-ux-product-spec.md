@@ -1,10 +1,12 @@
 # Settings UX Product Spec
 
 Document status: Approved
-Updated: 2026-10-29
+Updated: 2026-12-25
 Work item: B-191
 Decision: [DEC-076](../decisions/dec-076-settings-ux-and-adaptive-graph.md)
 Authority: 已确认 Settings 预览的用户行为、能力保留、双语／双端要求及验收标准；批准产品方向不等于运行代码已实施或技术设计已验收。
+
+> 2026-12-25 · [B-208](./pa-settings-by-feature-product-spec.md) 接续四组、折叠与各功能位置。下文保留原版验收依据，能力、平台和权限契约继续有效。
 
 ## Problem And Product Outcome
 

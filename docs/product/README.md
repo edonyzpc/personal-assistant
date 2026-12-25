@@ -99,6 +99,7 @@
 - [Bounded Code Cleanup](./specs/pa-bounded-code-cleanup-product-spec.md) — 有界清理、旧 Pagelet 范围控件退役及保留能力边界。
 - [Unified Agent Task Execution](./specs/pa-unified-task-execution-product-spec.md)
 
+- [PA 设置按功能导航](./specs/pa-settings-by-feature-product-spec.md) — B-208 固定分区首页、配置归属与详情导航，接续下列设置规格中的一级折叠和入口路径。
 - [Simple Settings](./specs/pa-simple-settings-product-spec.md)
 - [Settings UX](./specs/pa-settings-ux-product-spec.md) — B-191：已确认预览的配置分层、真实状态、内部详情、图谱初始自适应及双语双端要求。
 - [Multi-provider Connections](./specs/pa-multi-provider-connections-product-spec.md) — B-192：默认服务与三用途独立选择、连接凭据保留、Memory多配置复用及OpenAI图片。

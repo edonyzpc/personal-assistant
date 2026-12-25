@@ -1,11 +1,13 @@
 # First-Run AI Setup And Silent Memory Preparation Product Spec
 
 Document status: Approved
-Updated: 2026-08-23
+Updated: 2026-12-25
 Work item: B-126
 Decision: [DEC-028 — Silent Memory auto-prepare for first use](../decisions/dec-028-silent-memory-auto-prepare.md)
 Scoped decision: [DEC-029 — Inline AI setup and first Settings focus](../decisions/dec-029-inline-ai-setup-and-settings-focus.md)
 Authority: 首次 Chat 的常用 AI 配置、首次 Settings 聚焦、静默 whole-vault Memory 准备、透明度、失败状态与保留确认边界。
+
+> 2026-12-25 · [B-208](./pa-settings-by-feature-product-spec.md) 接续首次设置的导航设计。AI 行保持首位，取消一级折叠。Chat 内首配和首次 Memory 准备规则继续有效。
 
 ## Problem And Product Outcome
 

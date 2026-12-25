@@ -1,6 +1,6 @@
 # PA Product Information Architecture Spec
 
-Updated: 2026-07-21
+Updated: 2026-12-25
 
 ## Status
 
@@ -39,11 +39,12 @@ This document records the one-question-at-a-time product decisions confirmed on
 
 Memory-specific supersession: the active
 [Memory Control Center spec](./specs/pa-memory-control-center-product-spec.md)
-supersedes IA-D1 and later standalone Memory-panel assumptions. Under the
-[Simple Settings contract](./specs/pa-simple-settings-product-spec.md), Settings
--> Notes & privacy -> Memory and personalization is the management destination;
-Data and recovery is under Advanced & maintenance. The legacy exact deep links
-remain valid across both groups;
+supersedes IA-D1 and later standalone Memory-panel assumptions. The
+[B-208 Settings design](./specs/pa-settings-by-feature-product-spec.md)
+places management and recovery under Settings → Memory. It supersedes the
+[four-group paths](./specs/pa-simple-settings-product-spec.md) while preserving
+exact record and recovery links. See [Settings architecture](../architecture/settings-status.md)
+for the implemented layout.
 Pagelet retains Memory Candidate review, while Chat/Recall/AI Insights keep
 contextual explanation and exact deep links. All non-Memory surface decisions
 in this document remain active.

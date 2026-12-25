@@ -1,6 +1,6 @@
 # 从阅读积累到短文与分享 / From reading notes to a shareable article
 
-Updated: 2026-11-14
+Updated: 2026-12-25
 
 [中文](#中文) · [English](#english) · [README 中文版](../../README-CN.md#开始使用) · [README](../../README.md#get-started)
 
@@ -37,15 +37,15 @@ Chat 仍可能将问题和允许的笔记上下文发送给配置的服务商并
 ### 准备完整的阅读到分享流程
 
 1. 使用独立、非敏感的演示笔记库。在其中创建 `PA演示` 文件夹，保存下面四篇笔记。
-   **新建一个目录不等于 PA 只能使用这个目录。** 检查“笔记与隐私”和拾页排除规则；
-   Memory 准备可能处理其他允许的笔记。
-2. 在“AI 连接”中分别核对聊天、笔记检索（Memory）和图片用途。
+   **新建文件夹不会限制 PA 的笔记使用范围。** 在 **PA 设置 → 笔记使用范围** 中检查全局规则、拾页及 Memory 的额外排除。
+   准备 Memory 时可能处理其他允许使用的笔记。
+2. 在 **PA 设置 → AI 服务与模型** 中分别核对聊天、笔记检索（Memory）和图片用途。
    Chat 与拾页需要模型支持对应的工具能力；图片生成需要兼容的图片服务，不能仅靠聊天连接。
    准备 Memory、Chat、拾页发现和图片任务可能把相应材料发送到配置的服务商并使用额度。
    详见[连接说明](../../Manual-CN.md#3-配置)和[图片指南](./multimodal-chat-user-guide.md)。
 3. 先让前三篇素材笔记完成 Memory 准备。完成一次普通 Chat，确认连接已经可用。
    首次练习不需要私人笔记，也不需要开启网页搜索。
-4. 要观察主动洞察，启用拾页、“在后台发现笔记关联”和“主动提示”，显示拾页角色，
+4. 要观察主动洞察，在 **PA 设置 → 拾页 Pagelet** 中开启拾页、“在后台发现笔记关联”和“主动提示”，显示拾页角色，
    并避开静默时间、提示冷却和专注模式。要录制主动过程，不要提前对写作提纲运行手动发现。
 
 <a id="示例笔记"></a>
@@ -244,16 +244,16 @@ Manual discovery may send allowed note text to your configured provider and use 
 ### Prepare the full reading-to-sharing workflow
 
 1. Use a separate, non-sensitive demo vault. Create a `PA Demo` folder and save the four notes below.
-   **Creating a folder does not restrict PA to that folder.** Check Notes & Privacy and Pagelet exclusions;
-   preparing Memory may also process other eligible notes.
-2. Under AI connections, check the Chat, note retrieval (Memory), and image assignments separately.
+   **Creating a folder does not restrict PA to that folder.** Review global rules and the additional Pagelet
+   and Memory exclusions under **PA settings → Note access**. Preparing Memory may also process other eligible notes.
+2. Under **PA settings → AI services & models**, check the Chat, note retrieval (Memory), and image assignments separately.
    Chat and Pagelet need the relevant model tool capabilities; image generation needs a compatible image service.
    Memory preparation, Chat, Pagelet discovery, and image tasks may send the relevant material to your configured
    provider and use API credits. See [connection setup](../../Manual.md#3-configuration) and the
    [image guide](./multimodal-chat-user-guide.md).
 3. Prepare Memory for the first three source notes. Complete an ordinary Chat request to confirm the connection
    is available. Private notes and web search are not needed for this example.
-4. To observe proactive insights, enable Pagelet, background connection discovery, and proactive hints.
+4. To observe proactive insights, open **PA settings → Pagelet** and enable Pagelet, background connection discovery, and proactive hints.
    Show the Pagelet character and avoid quiet hours, hint cooldowns, and focus mode. When recording the automatic
    process, do not run manual discovery on the writing outline beforehand.
 

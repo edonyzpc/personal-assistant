@@ -1,10 +1,12 @@
 # Settings AI Configuration UX Product Spec
 
 Document status: Approved
-Updated: 2026-11-02
+Updated: 2026-12-25
 Work item: B-195
 Decision: [DEC-079](../decisions/dec-079-settings-ai-configuration-ux.md)
 Authority: Owner 已确认预览与六项审查补充，并于 2026-11-02 明确授权按完善后的 B-195 实施、测试及本地 Obsidian 验证。
+
+> 2026-12-25 · [B-208](./pa-settings-by-feature-product-spec.md) 接续四组折叠、AI 总览和用途行的呈现。连接、用途草稿与提交语义继续有效。
 
 ## Problem And Product Outcome
 

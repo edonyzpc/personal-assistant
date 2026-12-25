@@ -1,13 +1,14 @@
 # Product Decision Index
 
 Document status: Current
-Updated: 2026-12-23
+Updated: 2026-12-25
 Authority: 需要完整 rationale 的 repo-local PA Decision Record 索引。
 
 [Active Decision Register](../active-decisions.md) 提供跨 feature 摘要；本目录保存重要决定的 Context、Options、Decision、Consequences 与 Revisit trigger。新建记录使用 [Decision template](../../development/templates/decision.md)。
 
 | ID | Decision | Status | Scope | Record |
 | --- | --- | --- | --- | --- |
+| DEC-089 | PA 设置按功能导航 | Accepted | 固定分区，Memory 与拾页一级摘要入口，Debug 直接操作，接续四组导航 | [Record](./dec-089-settings-by-feature.md) |
 | DEC-088 | 从当前笔记共享和管理 Membase 副本 | Accepted | Share、Find、Remove，路径身份和目录持续授权，无独立管理页 | [Record](./dec-088-membase-note-sharing.md) |
 | DEC-087 | Chat 通知跟随发起视图 | Accepted | 桌面与移动 Chat 内短通知、诊断及准备进度，其他入口保持原样 | [Record](./dec-087-chat-notifications.md) |
 | DEC-086 | Chat 输入区常驻用量入口 | Accepted | 右组顺序、按状态发送／停止及用量单一入口 | [Record](./dec-086-chat-composer-controls.md) |
@@ -82,7 +83,7 @@ Authority: 需要完整 rationale 的 repo-local PA Decision Record 索引。
 | DEC-026 | Local, explicit full-fidelity Share Card export | Accepted | Four entries including Ring selection-first/current-note fallback；valid-YAML/basename projection；graphic brand/local data-URL font；single-page enlarge and multi-page adaptive batch font；per-Modal output folder；exact SnapDOM 2.23.2；no proxy | [Record](./dec-026-local-share-card.md) |
 | DEC-027 | Bounded, convergence-aware retrieval recovery | Accepted | Owner-selected `CHAR-PHRASE` profile；bounded rerank/PPR/retry；B-125 software proxy、Win32 scoped exclusion、independent evidence slices and 3–4 targeted current-iPhone canaries；implementation/validation and per-flag rollout disposition closed；DEC-031 now extends B-125 with the shipping default；33/47、p95/profiler certification remains in B-127 | [Record](./dec-027-bounded-retrieval-recovery.md) |
 | DEC-028 | Silent Memory auto-prepare for first-use | Accepted | Owner-approved 2026-08-11 first-Chat exception plus same-day option 1: unknown IndexedDB marker truth blocks destructive reset/provider work; failed/cancelled rebuilds retain their original reason, failed admission rolls back to non-ready, and recovery/manual paths still block | [Record](./dec-028-silent-memory-auto-prepare.md) |
-| DEC-029 | Inline AI setup and first Settings focus | Accepted | Owner-approved 2026-08-23 scoped B-126 slice: three built-in Chat presets, token-only/existing-token preservation, explicit token probe, compensated save, and persisted first-Settings focus | [Record](./dec-029-inline-ai-setup-and-settings-focus.md) |
+| DEC-029 | Inline AI setup and first Settings focus | Accepted | Owner-approved 2026-08-23 scoped B-126 slice: three built-in Chat presets, token-only/existing-token preservation, explicit token probe, compensated save, and first-Settings focus. DEC-089 replaces the expansion rule | [Record](./dec-029-inline-ai-setup-and-settings-focus.md) |
 | DEC-030 | Multimodal Chat and image-based social copywriting | Accepted | B-129 用户已确认的产品边界；图片理解、文案与显式图文保存，原图保留、同设备续聊、类似场景风格参考；技术方案与实施授权分开 | [Record](./dec-030-multimodal-chat-image-copywriting.md) |
 | DEC-031 | Platform-scoped B-125 retrieval shipping default | Accepted | Owner-approved 2026-09-04 all-four build-default-on for explicit macOS/Linux/iOS；Win32/Android and unknown/partial identity without an allowlist signal fail closed through `windows` / `android` / `unsupported` masks；sparse explicit false rollback without settings backfill；no UI、Beta-only special case or algorithm/provider/Data Boundary/budget change | [Record](./dec-031-b125-retrieval-shipping-default.md) |
 | DEC-032 | Context reliability and conversation continuity | Accepted | Owner-approved 2026-09-05 deterministic reliability, truthful Context receipt and independent conversation-continuity evaluation; Memory remains separate | [Record](./dec-032-context-reliability-and-conversation-continuity.md) |

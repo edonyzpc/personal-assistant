@@ -126,10 +126,12 @@ Publish on Ghost? The desktop **`@blog2ghost`** workflow can prepare article dra
 
 ## Get started
 
-**Before you connect: data and costs.** Depending on the task, Chat sends your question and permitted note, image, or tool context to your chosen provider. Memory is enabled by default: after configuration, your first Chat may prepare eligible notes in the background. Later updates and Pagelet automatic discovery may also use AI credits. Before your first request, review **Notes & privacy → Notes PA can use**. These scope rules do not automatically identify sensitive content, and a local index does not mean all processing is local. To try Chat alone first, you can turn off **Use memory from my notes** and Pagelet background discovery.
+**Before your first request, review PA settings → Note access.** These rules cannot automatically identify sensitive content. Depending on the task, Chat sends your question and permitted note, image, or tool context to your chosen provider. Even with a local index, providers may process note text remotely.
+
+Memory is on by default. Your first Chat after setup may prepare eligible notes in the background. Preparation, later updates and Pagelet automatic discovery may use AI credits. To try Chat alone, switch off **Memory** and disable **Discover connections in the background** under **Pagelet**.
 
 1. **Install PA.** In Obsidian, open **Settings → Community plugins → Browse** and search for **Personal Assistant** by **edonyzpc**, then install and enable it. [Open the plugin directory](https://obsidian.md/plugins?id=personal-assistant) · [View releases](https://github.com/edonyzpc/personal-assistant/releases).
-2. **Connect an AI service.** Before trying Chat or Pagelet, open **PA settings → AI connection → Add default service**, choose a service, enter its API Key, and save. Pagelet needs a Chat model that supports tool calls; configure note retrieval or image generation when you want those capabilities.
+2. **Connect an AI service.** Before trying Chat or Pagelet, open **PA settings → AI services & models → Add default service**, choose a service, enter its API Key, and select **Save and set as default**. Pagelet needs a Chat model that supports tool calls. Configure note retrieval or image generation when you want those capabilities.
 3. **Open a note and start.** Click PA's ribbon icon or run **Open PA Agent**. Select **My notes**, then ask the question below.
 
 > Which idea in this note is most worth developing? Suggest one small experiment I can try today and explain what in the note supports it. Discuss first; do not edit the note.
@@ -156,7 +158,7 @@ Custom Chat uses an OpenAI-compatible Chat Completions interface. OpenAI image g
 
 Your notes stay in your own Obsidian vault. AI tasks may send relevant, permitted content to the configured provider; preparing Memory may also send note text. Image tasks send the necessary descriptions and selected reference images. Retrieving generated images and remote images used in Share Cards also involves network requests.
 
-When enabled and its consent conditions are met, **AI Memory Extraction** can learn personal context from your messages and use Chat credits. You can inspect, correct, or forget it in Memory settings; disabling extraction does not delete information already saved. Note scope, background discovery, and Memory have their own controls. [Full disclosure](./docs/operations/network-and-dependencies.md) · [Memory controls](./Manual.md#7-memory-integration)
+With conversation learning enabled and the required consent, PA can learn personal context from your messages and use Chat credits. Under **Memory**, you can inspect, correct, or forget saved information. Turning off learning leaves existing information in place. **Note access** controls note scope. **Pagelet** controls background discovery. [Full disclosure](./docs/operations/network-and-dependencies.md) · [Memory controls](./Manual.md#7-memory-integration)
 
 </details>
 

@@ -1,6 +1,6 @@
 # Personal Assistant Plugin Manual
 
-Updated on 2026-10-31 against current **`master`**, prepared for the next stable release. Older installed releases may have different settings; use a matching release or the [source-build instructions](./README.md#install-and-configure-chat). [中文手册](./Manual-CN.md) · [Quick start](./README.md#try-one-note)
+Updated on 2026-12-25 for builds with settings organized by feature. If your installed version has different settings, use the manual for that release or follow the [source-build instructions](./README.md#install-and-configure-chat). [中文手册](./Manual-CN.md) · [Quick start](./README.md#try-one-note)
 
 ## Background
 
@@ -26,11 +26,13 @@ Personal Assistant provides Chat inside your vault. Select note context to ask a
 
 ### 3. Configuration
 
-In **Settings → Personal Assistant → AI connection**, open **AI connections**:
+Open **Settings → Personal Assistant**. Before adding credentials, review **Note access** and **Memory**. For a first try with just the selected note, turn off Memory and disable **Discover connections in the background** under **Pagelet**. Memory is on by default. Your first Chat may prepare eligible notes in the background, sending their text to the embedding provider and using API credits even when the index is local.
 
-1. Select **Add default service**, choose OpenAI, DashScope China/International, or Custom, and enter your API Key. Provider presets fill the relevant models and addresses; Custom needs compatible Chat/embedding settings. Credentials use Obsidian's secret storage.
-2. Check **Advanced settings** when you need to change a model or API address, then select **Save and set as default**. New OpenAI connections default to `gpt-6.1-terra`; saved connections are not automatically changed, and your account needs access to the selected model.
-3. Inspect the overview's **Chat**, **Note retrieval (Memory)** and **Images** rows. They can follow the default service where supported. Use **Adjust by function** for a different saved connection; use **Manage saved connections** to edit or remove connections.
+1. Open **AI services & models → Add default service**, choose OpenAI, DashScope China/International, or Custom, and enter your API Key. Presets fill the relevant models and addresses. For Custom, supply compatible addresses and models for the functions you need. Credentials use Obsidian's secret storage.
+2. Check the models and API addresses, then select **Save and set as default**. New OpenAI connections default to `gpt-6.1-terra`. Existing connections keep their models. Your account needs access to the selected model.
+3. Check **Chat**, **Note retrieval (Memory)** and **Images** on the **AI services & models** page. Each can follow a supported default, use a separate connection or remain unconfigured. After changing a choice, review the affected functions and select **Apply function choices**. The first-note task needs only Chat.
+
+You can edit models or remove a connection in the saved connections list. Saved API addresses are read-only. To change an address, add a connection and assign it to the relevant functions.
 
 PA selects the Chat model's context window automatically. When the window is unknown, PA uses 200,000 tokens to plan the input. If your administrator gives you a window for your deployment, enter it in that connection's advanced settings and save. Clear the field and save to restore automatic sizing.
 
@@ -40,9 +42,7 @@ The Chat empty state also offers standard-provider setup and **Advanced setup** 
 
 OpenAI connections use the Responses API for Chat and text assistance across their selected models. Custom Chat uses OpenAI-compatible Chat Completions; DashScope uses the SDK's compatible route and its service settings. The saved service determines this choice; a model name or an official address entered in Custom does not switch its protocol. Protocol compatibility alone does not guarantee tool calls, image input, embedding, or access to every model.
 
-Before adding credentials, check **Notes & privacy → Notes PA can use** and the Memory settings. Only Chat is needed for the first-note task; embedding and an image-generation connection are separate requirements. If you want to try only the selected note first, turn off Memory and Pagelet automatic discovery before sending. Memory is enabled by default and a first Chat can otherwise prepare eligible notes in the background, sending their text to the embedding provider and using API credits. A local index does not make remote processing local.
-
-Memory keeps separate device-local profiles for retrieval configurations. A profile switch does not automatically rebuild the entire vault; compatible existing profiles can be reused, and inactive profiles do not receive paid background maintenance. A changed embedding model/dimension can need preparation; inspect the Memory status and choose **Prepare Memory** or **Update Memory** when appropriate.
+Memory keeps separate device-local profiles for retrieval configurations. Switching can reuse a compatible profile without rebuilding the vault. Inactive profiles receive no paid background maintenance. After changing the embedding model or dimensions, open **Memory** to check whether to prepare or update your notes.
 
 ### 4. Sending messages
 
@@ -66,10 +66,10 @@ Memory keeps separate device-local profiles for retrieval configurations. A prof
 
 ### 7. Memory integration
 
-Memory also includes personal context, separate from the searchable note index. **AI Memory Extraction** can learn useful preferences from your messages when Memory, learning and the required consent conditions permit; this may send user messages to the configured Chat provider in the background and use credits. Inspect, correct or forget personal information in the Memory settings. Turning extraction off stops new learning; existing information can still be used while Memory remains on, until forgotten or Memory is disabled.
+Open **PA settings → Memory** to manage personal context separately from the searchable note index. With Memory and conversation learning enabled and the required consent, PA may send your messages to the configured Chat provider in the background to learn preferences. This may use credits. You can review, correct or forget saved information here. Turning off conversation learning stops new learning and revokes vault structure sharing. Existing information can still be used while Memory remains on, until you forget it.
 
 - After Memory has been prepared, the assistant can search your indexed notes before answering. The composer Memory button surfaces Memory status (ready / preparing / disabled).
-- Memory is enabled by default but can be turned off under **Notes & privacy → Use memory from my notes**. Its index stays device-local in SQLite/WASM. After you configure a retrieval connection and send the first Chat message, Memory may start preparing in the background without a blocking prompt: eligible note text is sent to that embedding provider and may use API credits. Folder, tag, and generated-note exclusions are applied; recovery, settings-change, and manual rebuilds still ask before costly work.
+- Memory is on by default. Its main switch and background update preference are in **Memory**. The index stays on this device in SQLite/WASM. After you configure retrieval and send the first Chat message, background preparation may start without a blocking prompt. It sends eligible note text to the embedding provider and may use API credits. **Note access** controls folder, tag and generated-note exclusions. Recovery, configuration changes and manual rebuilds still require confirmation before costly work.
 
 ### 8. Images, Pagelet, and Ghost
 
@@ -128,7 +128,7 @@ Obsidian's Local Graph helps users view the relationships between the current no
 
 Open a note, then run **hover local graph** from the command palette. Assign your own shortcut in Obsidian if useful. Graph rendering relies on Obsidian's graph capability and requires no AI model. [Historical demos](./docs/guides/historical-demos.md) show older layouts.
 
-The default desktop popover presentation also requires the **Hover Editor** plugin, because PA uses its convert-to-popover command. Install/enable that dependency, or choose the ordinary graph presentation in PA's local-graph settings. Mobile does not use the desktop popover conversion.
+The default desktop popover requires the **Hover Editor** plugin because PA uses its convert-to-popover command. Enable that plugin or select **Tab** in **PA settings → Graph options**. Mobile skips the desktop popover conversion.
 
 ### 3. Configuration
 
@@ -150,7 +150,7 @@ Use Quick Capture to save a thought, and Records Preview to browse a configured 
 
 ### Create Records with Templates
 
-Run **PA: Quick Capture**, enter your text, check the displayed destination, and save. Settings let you choose the daily note, an inbox, or the current note. Local capture needs no model. Optional AI post-processing is a separate, default-off setting and may send the captured text to the configured provider.
+Choose the destination under **PA settings → Quick Capture & saving**. PA can append to a record note named by your folder and filename rules, an inbox note at a path you specify, or the current file. Run **PA: Quick Capture**, enter your text, check the destination, and save. Local capture needs no model. Optional AI post-processing is off by default and may send the captured text to the configured provider.
 
 Configure templates for new records in PA's **Note Template** setting, or leave it empty to use the built-in default. Templates support the built-in placeholders; Templater scripts are not executed. The old `note record` demonstration does not describe the current command; see [historical demos](./docs/guides/historical-demos.md).
 
@@ -162,7 +162,7 @@ Reflecting on and organizing inspiration records requires a centralized place fo
 
 #### 2. Use and configuration
 
-Set the record folder and preview limit in PA settings, then run **Preview records from configured folder**. Open an item to continue editing the original note. No model is required. See [historical demos](./docs/guides/historical-demos.md) for older recordings.
+Set the record folder and preview limit under **Quick Capture & saving**, then run **Preview records from configured folder**. Open an item to continue editing the original note. No model is required. See [historical demos](./docs/guides/historical-demos.md) for older recordings.
 
 ## Show Statistics
 
@@ -181,17 +181,14 @@ Run **Show statistics** from the command palette. The dashboard has four views:
 
 ### 3. Configuration
 
-The Show Statistics function of the Personal Assistant plugin exposes these settings:
+PA remembers the view you select in the dashboard. Under **PA settings → Vault statistics**, you can toggle animation, show word counts below headings, include comments in counts, and sync statistics history across devices. Enabling sync creates history files in your vault for your existing sync service to transfer.
 
-1. Show Statistics: the default dashboard view;
-2. Sync statistics history across devices: optional vault-visible history files for cross-device sync;
-3. Animation: enable or disable animated dashboard rendering.
 No AI model is required. [Historical demos](./docs/guides/historical-demos.md) contain the previous appearance.
 
 ## AI Summary and sharing
 
 - Open a note and run **AI Summary** to request a summary with the configured Chat provider; note text is sent for that task.
-- **AI Featured Images** generates an illustration through a compatible image service. It needs image-service configuration and credits, separately from image input in Chat.
+- **AI Featured Images** generates an illustration through a compatible image service. Choose the service in **AI services & models** and set the default model, count and save folder in **Images & featured images**. Generation needs a compatible service and credits, separately from image input in Chat.
 - **Share Selection as Card** turns selected content into a shareable layout; it is not model image generation. Local text layout needs no model. Content with remote image references can cause requests to those image hosts.
 
 ## Update Metadatas

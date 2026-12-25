@@ -1,6 +1,6 @@
 # Settings Current Status
 
-Updated: 2026-11-03
+Updated: 2026-12-25
 
 ## Status
 
@@ -16,15 +16,16 @@ This document is the current entry point for Settings work. The original
 contains historical finding evidence. It does not own current implementation
 or delivery status.
 
-## Settings UX — 2026-10-29
+## Settings UX — 2026-12-25
 
-[DEC-076](../product/decisions/dec-076-settings-ux-and-adaptive-graph.md) 与
-[B-191 Product Spec](../product/specs/pa-settings-ux-product-spec.md) 接续 Settings
-呈现与导航设计：四组摘要、按需详情、真实状态、保留 Policy model、图谱初始尺寸自适应，
-并明确中英文／桌面／移动端要求。设计基线保留为
-[已确认预览](../archive/2026/b191-settings-ux-preview.html)。
-以下说明当前源码行为；已完成的开发、双端运行验收与证据边界见
-[B-191 最终验证](../archive/2026/b191-settings-ux-validation.md)，不代表已发布版本。
+[DEC-089](../product/decisions/dec-089-settings-by-feature.md) 与
+[B-208 产品规格](../product/specs/pa-settings-by-feature-product-spec.md) 定义当前设置的
+功能分区、详情来源和平台差异。视觉参照为[确认版预览](../archive/2026/b208-settings-by-feature-preview.html)，
+演示中的示例值、合并保存和简化的授权动作不能代替实际功能约束。
+`SettingTab` 维护五个固定分区与标签页内的访问路径。进入已在路径中的页面时截断回环，外部意图从首页建立新路径。返回时恢复滚动并按入口定位，关闭后释放订阅和定位请求。旧折叠偏好不再读写。
+首页摘要依赖已保存的 AI 用途、凭据缓存和 Memory 状态快照。Memory、拾页与首页复用同一笔记范围编辑器，各项单独提交。图片用途切换后重新绑定对应模型及数量限制，保留独立路径草稿。
+原 [B-191](../product/specs/pa-settings-ux-product-spec.md) 的权限、图谱自适应与双语双端要求继续生效。
+如需回退，导航、入口调用与局部样式一并回退，保留用户已保存的偏好和原有授权。旧分组偏好无需迁移。双端验证和适用边界见 [B-208 验收记录](../archive/2026/b208-settings-by-feature-validation.md)。
 
 ## AI 连接与协议适配的职责原则
 
@@ -94,7 +95,7 @@ OpenAI 显式 `store:false`，每轮组装当前准入历史，不新增远端�
 
 ## Current Summary
 
-Settings 的 AI 入口、子页与交互按
+Settings 的 AI 子页与连接事务沿用
 [DEC-079](../product/decisions/dec-079-settings-ai-configuration-ux.md) 和
 [B-195 Product Spec](../product/specs/pa-settings-ai-configuration-ux-product-spec.md)
 收束；本地验收见 [B-195 最终验收](../archive/2026/b195-settings-ai-configuration-ux-validation.md)。
@@ -105,14 +106,12 @@ Settings 的 AI 入口、子页与交互按
 实现；运行验收及其证据范围见 [B-192 最终验证](../archive/2026/b192-multi-provider-validation.md)，
 以下源码契约不表示已发布。
 
-- 概览保留四组与原折叠偏好；AI 组只显示已保存的默认服务、例外和缓存状态，并以
-  统一“打开”入口进入 AI 详情。顶部跳转、移动进度及其专属监听／置顶偏移已移除；
-  scrollRoot、摘要刷新和 Memory 精确深链接保留。Chat 的 AI 修复／高级入口直达 AI 详情。
-  已保存 AI 事实变化同时刷新分组与入口主行，不把未应用草稿写入总览摘要。
-- AI 详情直接显示默认连接、按需展开的三用途选择和已保存连接列表。选择器只选择，
+- 首页的 AI 服务与模型行显示实际聊天用途，独立聊天连接优先于默认连接。
+  未应用的用途草稿不进入摘要，个人凭据不参与首页查询。Chat 的 AI 修复／高级入口直达 AI 详情。
+- AI 详情直接显示默认连接、三用途选择和已保存连接列表。选择器只选择，
   相邻原生添加按钮携带默认／具体用途；添加、编辑共用一处页面标题和返回栏。
-  聊天、笔记 Memory、图片默认继承；独立或未配置项收起仍显示真实状态。
-  独立连接即使与默认是同一条，也明确标注单独使用；全部继承时只显示一条简短摘要。
+  聊天、笔记检索、图片按各自的配置展示跟随默认、独立或未配置。
+  独立连接即使与默认是同一条，也明确标注单独使用。
   连接模型直接可见，新建标准服务的非必要字段收起；Custom 已支持的地址与模型直显。
   可保存不完整连接并如实提示不可用；现有地址只读，修复复用新增连接及显式切换。
   普通 Custom 新增表单和连接行说明自身缺地址／模型的原因，不受其它用途绑定影响。
@@ -210,13 +209,17 @@ Highest-risk Settings issues are no longer open:
 - Memory settings copy and visibility have been aligned with current product
   language.
 
-The current Settings implementation uses four groups: AI connection,
-Preferences, Notes & privacy, and Advanced & maintenance. Committed summaries
-identify the current configuration; advanced fields use native details.
-Feature management opens an internal detail with Back to settings, preserving
-the overview's expansion, scroll position, entry focus and neighboring drafts.
-Old Memory and Appearance deep links resolve to the corresponding detail;
-exact recovery targets open the maintenance detail.
+The five fixed sections are AI & memory, Capture & content, Appearance & tools,
+Sync & publishing, and Advanced. The overview ignores and preserves the old
+`pa-settings-collapsed` value. Save suggestions, tag styles and Debug are direct
+switches. Memory and Pagelet each have a dedicated detail. Note access has one
+editor with seven independent commits. Memory and Pagelet link to their own
+exclusions there. Sharing with Membase has its own authorization.
+
+Each internal detail returns to its actual source, restoring the scroll
+position, entry focus and adjacent drafts. Revisiting a page already on the
+path unwinds to it. Old Memory and Appearance links resolve to management
+and record formatting respectively. Recovery targets open maintenance.
 Detail navigation has a separate local lifetime from the tab's async generation.
 Back, switching details, and leaving then reopening invalidate old navigation and
 pending exact targets. Late Memory completions can still refresh committed data
@@ -229,7 +232,7 @@ Mobile Settings and the shared graph / featured-image editors keep text inputs
 and selectors at least 16px while retaining larger host fonts; primary controls
 retain 44px targets and narrow layouts wrap long values.
 
-Tag styles 位于 Preferences。`tagStyleEnabled` 默认
+Tag styles 位于首页「外观与工具」。`tagStyleEnabled` 默认
 false，加载时仅原始 `true` 开启；设置切片提交成功后同步标签外观，保存期间禁用
 当前开关，失败回滚并保留原有效外观。关闭或卸载清理自有资源，使当前主题和
 snippets 接管；跨视图与固定配色契约见 [Tag Appearance](./tag-appearance.md)。

@@ -1,11 +1,12 @@
 # Documentation Disposition Log
 
 Document status: Current
-Updated: 2026-12-24
+Updated: 2026-12-25
 Authority: 曾被当前文档入链/索引、带稳定身份，或无法证明内容连续移动的 tracked Markdown 紧凑吸收记录。
 
 | Date | Original path | Disposition | Current destination | Reason |
 | --- | --- | --- | --- | --- |
+| 2026-12-25 | `docs/development/active/settings-by-feature/**` | deleted-after-absorption | [DEC-089](../product/decisions/dec-089-settings-by-feature.md)、[产品规格](../product/specs/pa-settings-by-feature-product-spec.md)、[设置架构](../architecture/settings-status.md)、[B-208 验收](./2026/b208-settings-by-feature-validation.md) | B-208 固定分区、功能详情、跨页返回及旧入口兼容已落入契约与回归测试。保留[确认版预览](./2026/b208-settings-by-feature-preview.html)及双端验收证据，移除未提交的 Home、SDD 和 Tracker。无未完成承诺。 |
 | 2026-12-24 | `docs/development/active/membase-note-sharing/**` | deleted-after-absorption | [DEC-088](../product/decisions/dec-088-membase-note-sharing.md)、[产品规格与验收](../product/specs/pa-membase-note-sharing-product-spec.md#首版验收证据)、[模块职责](../architecture/module-ownership.md)、[T-022](../backlog.md#触发型评估) | B-207 开发收尾。共享、移除及同步边界已吸收，保留独立托管服务证据。停止后提示的可见性补验及两项触发型评估转入 Backlog。 |
 | 2026-12-08 | `docs/development/active/chat-composer-controls/**` | deleted-after-absorption | [DEC-086](../product/decisions/dec-086-chat-composer-controls.md)、[产品规格](../product/specs/pa-chat-composer-controls-product-spec.md)、[最终验收](./2026/b204-chat-composer-controls-validation.md)、[T-020](../backlog.md#触发型评估) | 维护者授权收尾与远程交付。稳定交互、超窗规则及 iPhone 兼容边界已吸收。真实桌面、移动模拟、iPhone 证据压缩归档。触屏滚动闲置计时保留为触发型观察。过程文件的终态在本机保留副本。 |
 | 2026-12-08 | `docs/development/active/community-warning-follow-up/**` | deleted-after-absorption | [DEC-085](../product/decisions/dec-085-community-review-warning-target.md)、[后续验收](./2026/b203-community-review-warning-validation.md#315-托管基线与后续验收)、[正式版验收](./2026/b203-community-review-warning-validation.md#316-正式版验收) | B-203 后续候选完成本地验收，保留 3.1.5 托管基线、规则减量与最低宿主对照证据。3.1.6 正式版托管结果已归档，T-019 已关闭。 |
