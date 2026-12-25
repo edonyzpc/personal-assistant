@@ -104,6 +104,26 @@ function createStoredConnection() {
     };
 }
 
+function createFindWindow() {
+    const clipboardWrite = jest.fn(async (_text: string) => undefined);
+    let resolveOpened!: () => void;
+    const opened = new Promise<void>(resolve => {
+        resolveOpened = resolve;
+    });
+    const open = jest.fn((_url: string, _target: string, _features: string) => {
+        resolveOpened();
+        return ({}) as Window;
+    });
+    const clickDocument = {
+        visibilityState: "visible",
+        defaultView: {
+            navigator: { clipboard: { writeText: clipboardWrite } },
+            open,
+        },
+    } as unknown as Document;
+    return { clipboardWrite, open, clickDocument, opened };
+}
+
 describe("MembasePluginIntegration", () => {
     beforeEach(() => {
         mockOperationsInstances.length = 0;
@@ -190,15 +210,7 @@ describe("MembasePluginIntegration", () => {
 
         const file = new TFileCtor("项目甲/周报.md");
         const editor = { getValue: jest.fn(() => "# Whole note") } as unknown as Editor;
-        const clipboardWrite = jest.fn(async (_text: string) => undefined);
-        const open = jest.fn((_url: string, _target: string, _features: string) => ({}) as Window);
-        const clickDocument = {
-            visibilityState: "visible",
-            defaultView: {
-                navigator: { clipboard: { writeText: clipboardWrite } },
-                open,
-            },
-        } as unknown as Document;
+        const { clipboardWrite, open, clickDocument, opened } = createFindWindow();
         const info = {
             file,
             containerEl: { ownerDocument: clickDocument },
@@ -207,8 +219,7 @@ describe("MembasePluginIntegration", () => {
 
         integration.handleEditorMenu(menu, editor, info);
         clicks[1]!();
-        await flushAsync();
-        await flushAsync();
+        await opened;
 
         expect(clipboardWrite).toHaveBeenCalledTimes(1);
         expect(clipboardWrite.mock.calls[0]![0]).toMatch(/^pa-[a-f0-9]{12}$/);
@@ -249,15 +260,7 @@ describe("MembasePluginIntegration", () => {
 
         const file = new TFileCtor("Notes/NoKey.md");
         const editor = { getValue: jest.fn(() => "# Whole note") } as unknown as Editor;
-        const clipboardWrite = jest.fn(async (_text: string) => undefined);
-        const open = jest.fn((_url: string, _target: string, _features: string) => ({}) as Window);
-        const clickDocument = {
-            visibilityState: "visible",
-            defaultView: {
-                navigator: { clipboard: { writeText: clipboardWrite } },
-                open,
-            },
-        } as unknown as Document;
+        const { clipboardWrite, open, clickDocument, opened } = createFindWindow();
         const info = {
             file,
             containerEl: { ownerDocument: clickDocument },
@@ -267,8 +270,7 @@ describe("MembasePluginIntegration", () => {
         integration.handleEditorMenu(menu, editor, info);
         expect(menu.addItem).toHaveBeenCalledTimes(1);
         clicks[0]!();
-        await flushAsync();
-        await flushAsync();
+        await opened;
 
         expect(clipboardWrite).toHaveBeenCalledTimes(1);
         expect(open).toHaveBeenCalledWith(
