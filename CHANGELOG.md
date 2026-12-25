@@ -2,6 +2,31 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [3.2.0](https://github.com/edonyzpc/personal-assistant/compare/3.1.9...3.2.0) (2026-12-25)
+
+### Features
+- membase: implement note sharing and folder sync
+- membase: follow the configured write target for multi-memory keys
+- settings: organize PA settings by feature
+
+### Improvements
+- lint: catch ineffective directives and suppressed TypeScript errors
+- dependencies: update cross-spawn and semver to patched versions
+- docs: simplify SDD routing and lifecycle contracts
+
+### Docs
+- glm: select named permissions explicitly for isolated workers
+- governance: close B-206 and verify examples before reuse
+- membase: define note sharing and folder sync for B-207
+- agents: focus delivery and review on concrete risks
+- agents: scope local validation and deployment to change risk
+- agents: record workflow tradeoffs and simplify Codex task prompts
+- settings: close B-208 and update the settings guides
+
+### Tests
+- pagelet: verify writes stay on the confirmed review path
+- membase: wait for the Files page to open in Find tests
+
 ## [3.1.9](https://github.com/edonyzpc/personal-assistant/compare/3.1.8...3.1.9) (2026-12-21)
 
 ### Fix
