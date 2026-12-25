@@ -1,6 +1,6 @@
 # Share Card Architecture
 
-Updated: 2026-10-24
+Updated: 2026-12-25
 
 | Field | Value |
 | --- | --- |
@@ -224,7 +224,7 @@ data URL，必须在测量前就绪。SnapDOM 的 document-wide font discovery �
   不按字符数截断输入。页码、品牌、来源与署名各有空间；测量、预览和捕获使用
   一致页脚预留，不通过另行缩字、裁剪正文或 export-only 排版消除冲突。署名与其他
   footer 元素一并排除 Xerox 文字滤镜。
-- 两张原生 `540×720` PNG 作为内嵌 data URI 按主题设置于卡片根背景；正常混合、
+- 两张原生 `540×720` 无损 WebP 作为内嵌 data URI 按主题设置于卡片根背景，正常混合、
   opacity 1、no-repeat、`100% 100%`，不追加旧 noise 层。创建最终页前按 owner Document /
   theme 复用图片解码，等待受 renderer 现有取消和超时控制，解码失败不留成功缓存，
   沿可恢复错误流程处理。不读取外部纹理、字体或品牌资源，不在运行时生成 Shader。
@@ -297,7 +297,7 @@ wrinkles=0, crumples=0, drops=0, distortion=0, angle=300, seed=4, scale=1`。
 - 深色：同一 Shader 使用等尺寸中性白输入和白纸／黑影，取得同一折痕明暗场；
   以灰阶中位数 190 为中性点，将正负明暗分别映射到 `#2B473B` 与 `#10231F`，
   强度 `.82`，叠合于夜松墨垂直渐变。此离线处理避免 Shader 深色图像模式的泛白。
-- 生产只携带冻结 PNG，不携带 Shader、GPU 调用或调色算法。生成工具的许可与声明
+- 生产只携带冻结纸面的无损 WebP，不携带原 PNG、Shader、GPU 调用或调色算法。生成工具的许可与声明
   作为来源记录保留，见 [第三方资源说明](../../THIRD_PARTY_NOTICES.md#share-card-paper-texture-provenance)。
 
 | 纸面 | 原 PNG 字节数 | SHA-256 |
@@ -305,11 +305,16 @@ wrinkles=0, crumples=0, drops=0, distortion=0, angle=300, seed=4, scale=1`。
 | 纸灰 | 680727 | `8cdbf029e1332b3cf451093afda2ea96464d9d0826b42d494de782b9269364d2` |
 | 夜松墨 | 534809 | `2cb2e29ad81cef4ad013d0048d7c69a30ba9fe18e6fd5a454fb3694f4c536a64` |
 
-两张纸面合计约 1.55 MiB 未压缩 Base64 数据，沿用单 `main.js` 安装布局，无需外置
+原图可从 `7eb455aa` 的 `src/share-card/share-card-paper-data.ts` 提取。
+使用 Pillow 10.2.0 与 libwebp 1.3.2 离线转码（`lossless=True, quality=100, method=6, exact=True`）。
+两张图解码后的 RGBA 字节必须各自与原 PNG 完全一致。随包 WebP 的字节数、指纹和尺寸由
+[纸面资源测试](../../__tests__/share-card-assets.test.ts) 锁定。
+
+两张纸面合计 631,344 字节 Base64 数据，沿用单 `main.js` 安装布局，无需外置
 资源路径、打包规则或新运行时依赖。根背景不属于正文 `<img>` 就绪等待范围，按上文
 owner Document／theme 解码机制显式就绪后才创建最终页。预览、放大、Copy、Save 继续
-共用 renderer 与固定 `1080×1440` 输出。若需回滚纸面，可恢复旧背景与噪声；不改变
-内容、分页、设置或用户笔记。
+共用 renderer，复制与保存仍输出 `1080×1440` PNG。若需回滚编码，恢复上表两张原始 PNG
+及相应资源测试，保留相同的纸面视觉。
 
 ## Capture And Export
 

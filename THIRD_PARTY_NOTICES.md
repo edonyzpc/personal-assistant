@@ -92,8 +92,9 @@ SOFTWARE.
 
 ## Share Card Paper Texture Provenance
 
-The two fixed Share Card paper PNGs were generated with
-`@paper-design/shaders@0.0.81` (PaperTexture), then embedded as image data URIs.
+The two fixed Share Card paper textures were generated as PNGs with
+`@paper-design/shaders@0.0.81` (PaperTexture). The plugin embeds lossless
+WebP data URIs that preserve the original RGBA pixels.
 The dark version maps the same fold field to the PA night-pine palette. The
 plugin does not bundle or execute the Shader library. Exact image identities,
 palette and generation details are in the

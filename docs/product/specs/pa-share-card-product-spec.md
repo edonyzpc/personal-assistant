@@ -1,7 +1,7 @@
 # PA Share Card Product Spec
 
 Document status: Approved
-Updated: 2026-10-24
+Updated: 2026-12-25
 Work item: B-124
 Decision: [DEC-026 — Share Card 采用本地、显式导出的完整渲染卡片](../decisions/dec-026-local-share-card.md)
 Authority: Share Card 的入口、可分享内容、视觉、分页、导出、失败、数据与兼容性边界。
@@ -117,8 +117,8 @@ Authority: Share Card 的入口、可分享内容、视觉、分页、导出、�
   或来源路径。
 - B-124/REQ-03: v1 卡片固定为 `540×720` CSS px、DPR 2 PNG（`1080×1440`），提供
   纸灰 light 与夜松墨 dark 两种样式，默认由Modal打开时当前主题选定，也可按REQ-15
-  在当前Modal内切换；两者均使用固定
-  十字折痕和纤维纸纹的整张本地背景，深色高光/暗面保持松墨色相，不叠加旧平铺噪声。
+  在当前Modal内切换。两张背景内嵌为无损 WebP，解码后与各自原始 PNG 逐像素一致，
+  保留固定十字折痕和纤维纸纹，深色高光/暗面保持松墨色相，不叠加旧平铺噪声。
   正文、引用、强调和细线采用[已确认配色](../../architecture/share-card-architecture.md#paper-palette-and-frozen-provenance)，
   纸面就绪失败时可重试，不静默导出缺失纸面的卡片；不增加运行时 Shader 或远程请求。
   每页有一致内容区、细 divider、PA 图形 logo + `Personal Assistant`

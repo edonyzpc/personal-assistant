@@ -70,16 +70,22 @@ describe("Share Card SVG assets", () => {
 
 describe("Share Card frozen paper", () => {
     it.each([
-        ["light", 680727, "8cdbf029e1332b3cf451093afda2ea96464d9d0826b42d494de782b9269364d2"],
-        ["dark", 534809, "2cb2e29ad81cef4ad013d0048d7c69a30ba9fe18e6fd5a454fb3694f4c536a64"],
-    ] as const)("preserves the approved %s PNG bytes and native dimensions", (theme, size, sha256) => {
+        ["light", 286660, "07d16d922f5a41eed727cbfa7676fbe1e0ccf645963a36b0ddc34b345b893c67"],
+        ["dark", 186846, "026f91339fe17cf67d8714debae9676d6e147f7d03d45cedec095b0f72681a1e"],
+    ] as const)("preserves the approved %s paper as lossless WebP with native dimensions", (theme, size, sha256) => {
         const uri = getPaperDataUri(theme);
-        expect(uri.startsWith("data:image/png;base64,")).toBe(true);
-        const png = Buffer.from(uri.slice(uri.indexOf(",") + 1), "base64");
-        expect(png.length).toBe(size);
-        expect(createHash("sha256").update(png).digest("hex")).toBe(sha256);
-        expect([...png.subarray(0, 8)]).toEqual([137, 80, 78, 71, 13, 10, 26, 10]);
-        expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([540, 720]);
+        expect(uri.startsWith("data:image/webp;base64,")).toBe(true);
+        const webp = Buffer.from(uri.slice(uri.indexOf(",") + 1), "base64");
+        expect(webp.length).toBe(size);
+        expect(createHash("sha256").update(webp).digest("hex")).toBe(sha256);
+        expect(webp.subarray(0, 4).toString("ascii")).toBe("RIFF");
+        expect(webp.readUInt32LE(4)).toBe(size - 8);
+        expect(webp.subarray(8, 12).toString("ascii")).toBe("WEBP");
+        expect(webp.subarray(12, 16).toString("ascii")).toBe("VP8L");
+        expect(webp.readUInt32LE(16)).toBe(size - 20);
+        expect(webp[20]).toBe(0x2f);
+        const vp8l = webp.readUInt32LE(21);
+        expect([(vp8l & 0x3fff) + 1, ((vp8l >>> 14) & 0x3fff) + 1]).toEqual([540, 720]);
     });
 
     it("reuses a pending decode only for the same owner document and theme", async () => {

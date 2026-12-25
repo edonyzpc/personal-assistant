@@ -2,9 +2,14 @@
 
 Decision ID: DEC-026
 Status: Accepted
-Updated: 2026-10-24
+Updated: 2026-12-25
 Authority: 用户于 2026-08-04 授权审查、设计、开发与测试，于 2026-08-05 明确选择内容/媒体方案 C（完整渲染保真）及 capture runtime 方案 A（SnapDOM 窄例外），于 2026-08-06 修订 Action Ring 入口、来源优先级、品牌、字体、标签、布局与分页字号，并于 2026-08-07 明确以当前 `master` 行为作为最终规则；2026-09-17 确认预览与操作的可见性边界及点击放大查看；2026-09-18 允许可悬停端 Ring 默认只显示图标，悬停时显示文字；2026-10-15 确认分享者署名预览并授权实现默认 by + EZ SVG、自定义名字替换及清空恢复，同日批准脚注在整组卡片末尾完整分页，并明确允许独立完整图表整体等比缩小入页
 Work item: B-124
+
+> [!note] Owner amendment 2026-12-25 — Lossless paper encoding
+> 用户确认两张冻结纸面改用内嵌无损 WebP，取代 2026-10-16 指定的背景 PNG 编码。
+> 两个主题各自解码后的 `540×720` RGBA 像素必须与原 PNG 完全一致。预览沿用同一纸面，
+> 复制与保存仍输出 `1080×1440` PNG。原图指纹与编码方式见[纸面来源](../../architecture/share-card-architecture.md#paper-palette-and-frozen-provenance)。
 
 > [!note] Owner amendment 2026-10-16 — Appearance control
 > 用户要求在控制页增加外观配置，并注意设置区布局。兼容设计采用当前Modal内的
