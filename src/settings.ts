@@ -3118,7 +3118,6 @@ export class SettingTab extends PluginSettingTab {
 
         new Setting(parentEl)
             .setName(this.t("plugin.settings.retrievalHabit.clear.name"))
-            .setDesc(this.t("plugin.settings.retrievalHabit.clear.desc"))
             .addButton(button => button
                 .setButtonText(this.t("plugin.settings.retrievalHabit.clear.button"))
                 .setDisabled(plugin.settings.retrievalHabitProfile.state.aggregates.length === 0)
@@ -4568,7 +4567,6 @@ export class SettingTab extends PluginSettingTab {
         if (plugin.settings.memoryExtractionEnabled) {
             new Setting(container)
                 .setName(this.t("plugin.memoryExtraction.settings.viewInsights.name"))
-                .setDesc(this.t("plugin.memoryExtraction.settings.viewInsights.desc"))
                 .addButton((button) => {
                     button
                         .setButtonText(this.t("plugin.memoryExtraction.settings.viewInsights.button"))

@@ -4827,6 +4827,19 @@ body.is-mobile .pa-memory-control-center__card > button {
 		flex-basis: 100%;
 		width: 100%;
 	}
+
+	.pa-settings-tab [data-settings-detail="memory"] .pa-setting-layout--compact.mod-toggle > .setting-item-info {
+		display: contents;
+	}
+
+	.pa-settings-tab [data-settings-detail="memory"] .pa-setting-layout--compact.mod-toggle .setting-item-description {
+		grid-column: 1 / -1;
+		margin-top: 0;
+	}
+
+	.pa-settings-tab [data-settings-detail="memory"] .pa-setting-layout--compact.mod-toggle > .setting-item-control {
+		grid-area: 1 / 2;
+	}
 }
 
 @container pa-settings-tab (max-width: 515px) {

@@ -5128,7 +5128,7 @@ describe('Phase 4 P1 UX', () => {
 
             const record = getMockSettingRecords().find((r) => r.name === 'AI Insights');
             expect(record?.buttons[0]).toMatchObject({
-                text: 'View AI Insights',
+                text: pluginT('plugin.memoryExtraction.settings.viewInsights.button'),
                 disabled: false,
             });
 
@@ -5155,7 +5155,7 @@ describe('Phase 4 P1 UX', () => {
 
             const record = getMockSettingRecords().find((r) => r.name === 'AI Insights');
             expect(record?.buttons[0]).toMatchObject({
-                text: 'View AI Insights',
+                text: pluginT('plugin.memoryExtraction.settings.viewInsights.button'),
                 disabled: false,
             });
 
@@ -5315,7 +5315,7 @@ describe('Phase 4 P1 UX', () => {
             tab.display();
 
             const toggle = getMockSettingRecords()
-                .find((r) => r.name === 'Keep memory updated in background')?.toggles[0];
+                .find((r) => r.name === pluginT('plugin.settings.memory.background.name'))?.toggles[0];
             expect(toggle?.onChange).toBeDefined();
 
             setMockConfirmDecision(false);
@@ -5346,7 +5346,7 @@ describe('Phase 4 P1 UX', () => {
             tab.display();
 
             const toggle = getMockSettingRecords()
-                .find((r) => r.name === 'Keep memory updated in background')?.toggles[0];
+                .find((r) => r.name === pluginT('plugin.settings.memory.background.name'))?.toggles[0];
             await toggle!.onChange!(false);
 
             expect(confirmUserAction).not.toHaveBeenCalled();
@@ -5406,7 +5406,7 @@ describe('Phase 4 P1 UX', () => {
     });
 
     describe('4c: pre-chat copy', () => {
-        it('describes silent first-use and confirmed recovery preparation without internal jargon', () => {
+        it('exposes the localized Memory setup toggle without internal jargon', () => {
             const plugin = makePlugin();
             const tab = new SettingTab(makeMockApp() as never, plugin as never);
             tab.containerEl = new MockContainerEl('div') as never;
@@ -5419,12 +5419,9 @@ describe('Phase 4 P1 UX', () => {
             expect(record).toBeUndefined();
             expect(getMockSettingRecords().map(row => row.name))
                 .not.toContain(pluginT('plugin.settings.memory.advancedControls.name'));
-            expect(enabled?.desc).toContain('prepares Memory quietly in the background');
-            expect(enabled?.desc).toContain('PA asks before preparing again');
-            expect(enabled?.desc).toContain('configured AI provider');
-            expect(enabled?.desc).toContain('API credits or calls');
-            expect(enabled?.desc).toContain('notes are not modified or deleted');
-            expect(enabled?.desc).toContain('Turn this off');
+            // Rebuild confirmation wording is covered by the provider-disclosure locale test.
+            expect(enabled?.toggles[0]?.onChange).toBeDefined();
+            expect(enabled?.desc).toBe(pluginT('plugin.settings.memory.enabled.desc'));
             // Avoid leaking VSS / RAG / embedding internals into normal copy.
             expect(enabled?.desc).not.toMatch(/vss|rag|embedding|vector|chunk/i);
         });
