@@ -1,7 +1,7 @@
 # Obsidian Resource SDK
 
 Document status: Current
-Updated: 2026-10-25
+Updated: 2026-12-25
 Work item: B-174
 Authority: 已实现的核心 SDK 接线与数据合同；产品范围由 [DEC-064](../product/decisions/dec-064-obsidian-resource-sdk.md) 和 [Product Spec](../product/specs/pa-obsidian-resource-sdk-product-spec.md) 持有。
 
@@ -188,7 +188,8 @@ Stop/throw/return/unload 结束 RPC 接纳并释放 Worker、timer、listener、
 已开始的宿主工作继续按 owner 返回真实完成/失败/未知；迟到正文不回旧 Worker，
 必要时查询原操作，不自动重跑脚本。没有持久 guest 状态或跨 reload Undo。
 
-Worker、WASM、固定库全部内嵌；安装仍仅需 main.js、manifest.json、styles.css，
+Worker、WASM、固定库全部内嵌。生产构建时对 `quickjs.wasm` 做原始 DEFLATE 压缩并编码为 Base64，
+计算 Worker 内部在加载模块时还原原始 WASM 字节。安装仍仅需 main.js、manifest.json、styles.css，
 最低 App 仍为 manifest 的 1.11.4。没有新设置、provider、网络下载或持久备份目录。
 后续具体插件适配通过同一 registry 的明确数据接口和 owner 接入，不开放实例反射。
 回退撤回新入口、保留纯计算与旧工具；不得通过隐藏入口抹去已经发生的效果。

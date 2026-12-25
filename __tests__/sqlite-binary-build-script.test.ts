@@ -10,20 +10,27 @@ import { runInNewContext } from 'node:vm';
 type BinaryExports = {
     getBinary: () => Uint8Array;
     getSqliteWasmBinaryAsync: () => Promise<Uint8Array>;
+    quickjsWorkerSource: string;
 };
 
 const repositoryRoot = process.cwd();
 let fixtureRoot: string | undefined;
 let builtSource: string;
 let expectedBytes: Buffer;
+let quickjsWorkerSource: string;
+let expectedQuickjsBytes: Buffer;
 
 beforeAll(() => {
     fixtureRoot = mkdtempSync(join(tmpdir(), 'pa-sqlite-binary-build-'));
     mkdirSync(join(fixtureRoot, 'src'));
     symlinkSync(join(repositoryRoot, 'node_modules'), join(fixtureRoot, 'node_modules'),
         process.platform === 'win32' ? 'junction' : 'dir');
-    writeFileSync(join(fixtureRoot, 'src/main.ts'),
-        'export { default as getBinary, getSqliteWasmBinaryAsync } from "@sqlite.org/sqlite-wasm/sqlite3.wasm";\n');
+    writeFileSync(join(fixtureRoot, 'src/quickjs-worker.ts'),
+        'import wasmBytes from "quickjs-wasi/quickjs.wasm";\nself.postMessage(wasmBytes);\n');
+    writeFileSync(join(fixtureRoot, 'src/main.ts'), [
+        'export { default as getBinary, getSqliteWasmBinaryAsync } from "@sqlite.org/sqlite-wasm/sqlite3.wasm";',
+        'export { default as quickjsWorkerSource } from "./quickjs-worker.ts?worker-source";',
+    ].join('\n'));
     const outputPath = join(fixtureRoot, 'built.cjs');
     const configUrl = pathToFileURL(join(repositoryRoot, 'esbuild.config.mjs')).href;
     // Use the real production loader with a small entrypoint. This child does
@@ -39,17 +46,24 @@ beforeAll(() => {
     ].join('\n')], { encoding: 'utf8' });
     builtSource = readFileSync(outputPath, 'utf8');
     expectedBytes = readFileSync(wasmPath);
+    quickjsWorkerSource = loadFreshModule().exports.quickjsWorkerSource;
+    expectedQuickjsBytes = readFileSync(join(repositoryRoot, 'node_modules/quickjs-wasi/quickjs.wasm'));
 });
 
 afterAll(() => {
     if (fixtureRoot) rmSync(fixtureRoot, { recursive: true, force: true });
 });
 
-function loadFreshBinary() {
+function loadFreshModule() {
     const decode = jest.fn((base64: string) => Buffer.from(base64, 'base64').toString('binary'));
     const module = { exports: {} as BinaryExports };
     runInNewContext(builtSource, { module, Uint8Array, atob: decode });
-    return { binary: module.exports, decode };
+    return { exports: module.exports, decode };
+}
+
+function loadFreshBinary() {
+    const { exports, decode } = loadFreshModule();
+    return { binary: exports, decode };
 }
 
 function expectOriginalWasm(bytes: Uint8Array): void {
@@ -103,5 +117,23 @@ describe('production SQLite binary loader', () => {
         expect(asyncBytes).toBe(syncBytes);
         expect(await binary.getSqliteWasmBinaryAsync()).toBe(syncBytes);
         expect(decode).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('production QuickJS worker binary', () => {
+    it('inflates the embedded wasm inside the worker sub-build to the original bytes', () => {
+        const posted: unknown[] = [];
+        const self = { postMessage: (value: unknown) => posted.push(value) };
+        const decode = jest.fn((base64: string) => Buffer.from(base64, 'base64').toString('binary'));
+
+        runInNewContext(quickjsWorkerSource, { self, Uint8Array, atob: decode });
+
+        expect(decode).toHaveBeenCalledTimes(1);
+        expect(posted).toHaveLength(1);
+        const bytes = posted[0];
+        expect(bytes).toBeInstanceOf(Uint8Array);
+        expect((bytes as Uint8Array).byteLength).toBe(expectedQuickjsBytes.byteLength);
+        expect(createHash('sha256').update(bytes as Uint8Array).digest('hex'))
+            .toBe(createHash('sha256').update(expectedQuickjsBytes).digest('hex'));
     });
 });

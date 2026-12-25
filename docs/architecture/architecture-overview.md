@@ -910,14 +910,14 @@ graph LR
     subgraph Source["源码"]
         TS_SRC[src/**/*.ts<br/>src/**/*.tsx]
         PCSS[src/custom.pcss]
-        WASM_BIN[sqlite3.wasm<br/>inlined asset]
-        WORKER_SRC[sqlite-worker.ts]
+        WASM_BIN[sqlite3.wasm]
+        WORKER_SRC[SQLite 与计算 Worker<br/>含 quickjs.wasm]
     end
 
     subgraph Plugins["esbuild 自定义插件"]
         P1[externalNodeBuiltins<br/>Node 内置外部化]
-        P2[lazyBinaryPlugin<br/>WASM base64 懒加载]
-        P3[inlineSqliteWorker<br/>Worker 内联]
+        P2[inline-binary<br/>SQLite WASM 按需解压]
+        P3[inline-sqlite-worker<br/>Worker 内联]
         P4[esbuild-plugin-copy<br/>资源复制]
     end
 
@@ -948,6 +948,10 @@ graph LR
     style Build fill:#e8f5e9
     style QA fill:#e8f4fd
 ```
+
+主包、Worker 和计算沙箱的固定库使用 UTF-8 输出。生产构建时仅对两份 WASM
+使用原始 DEFLATE 压缩，再以 Base64 内嵌。SQLite 在首次取用时还原原始字节，
+QuickJS 在独立计算 Worker 中还原。安装包仍只需要三个文件。
 
 ### 8.2 发布流程
 

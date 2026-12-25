@@ -31,9 +31,8 @@ let cachedSqliteWasmUrl: string | null = null;
  * and returns them as-is, so caching here avoids rebuilding the Blob on every reconnect (the
  * old dataurl path was paying that cost per instance).
  *
- * The Uint8Array itself is now produced lazily by `lazyBinaryPlugin` (esbuild.config.mjs): the
- * first call to `getSqliteWasmBinary()` runs atob + byte copy and nulls the base64 string so
- * GC can reclaim ~1.25MB. Subsequent calls return the cached Uint8Array.
+ * On first use the production loader inflates the embedded SQLite bytes, releases the
+ * Base64 string and caches the Uint8Array for subsequent calls.
  */
 export function getInlineSqliteWasmUrl(): string {
     if (cachedSqliteWasmUrl === null) {

@@ -2,6 +2,7 @@ import { build as esbuildBuild, context } from 'esbuild';
 import process from 'process';
 import { copy } from 'esbuild-plugin-copy';
 import path from 'node:path';
+import { deflateRawSync } from 'node:zlib';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
@@ -9,6 +10,8 @@ import {
 	readFtsIosProductionBuildInputEvidence,
 	writeFtsIosLocalProductionBuildProvenance,
 } from './scripts/lib/fts-ios-runtime-artifact.mjs';
+
+const configDir = path.dirname(fileURLToPath(import.meta.url));
 
 const banner =
 	`/*
@@ -41,7 +44,7 @@ const createInlineGuestLibraryPlugin = (production) => ({
 			const result = await esbuildBuild({
 				entryPoints: [args.path], bundle: true, platform: "browser", format: "iife",
 				mainFields: ["browser", "module", "main"], conditions: ["browser"],
-				target: "es2020", write: false, metafile: true, minify: production,
+				target: "es2020", charset: "utf8", write: false, metafile: true, minify: production,
 				logLevel: "silent",
 			});
 			return {
@@ -72,10 +75,15 @@ const createInlineSqliteWorkerPlugin = (production) => ({
 				bundle: true,
 				format: "esm",
 				target: "es2020",
+				charset: "utf8",
 				logLevel: "silent",
 				write: false,
 				metafile: true,
-				plugins: [createInlineGuestLibraryPlugin(production)],
+				plugins: [
+					createInlineGuestLibraryPlugin(production),
+					createInlineBinaryPlugin({ production, eager: true }),
+					createInlineBinaryDecoderPlugin(),
+				],
 				minify: production ? true : false,
 				sourcemap: false,
 				loader: {
@@ -97,61 +105,88 @@ const createInlineSqliteWorkerPlugin = (production) => ({
 	},
 });
 
-// Lazy binary loader: keeps WASM/font base64 in the bundle (Obsidian plugins ship as one
-// main.js), but defers conversion until first use. WASM becomes a Uint8Array; Share Card
-// consumes its WOFF2 as a data URL directly, avoiding an atob -> bytes -> btoa round trip.
-const lazyBinaryPlugin = {
-	name: "lazy-binary",
+// Production builds embed raw DEFLATE for WASM. Share Card uses the original WOFF2
+// Base64 directly as a data URL. Resolve fflate relative to this config in both builds.
+const INLINE_BINARY_DECODER_MODULE = "pa-inline-binary-decoder";
+const INLINE_BINARY_DECODER_SOURCE = `import { inflateSync } from "fflate";
+
+function bytesFromBase64(base64) {
+    var binary = atob(base64);
+    var bytes = new Uint8Array(binary.length);
+    for (var i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    return bytes;
+}
+
+export function createInlineBinary(base64, compressed) {
+    var b64 = base64;
+    var decoded = null;
+    var decoding = null;
+    var dataUrl = null;
+
+    function decode() {
+        if (decoded !== null) return decoded;
+        decoded = compressed ? inflateSync(bytesFromBase64(b64)) : bytesFromBase64(b64);
+        b64 = null;
+        return decoded;
+    }
+
+    return {
+        getBinary: decode,
+        getBinaryAsync: function () {
+            if (decoded !== null) return Promise.resolve(decoded);
+            if (decoding !== null) return decoding;
+            decoding = Promise.resolve().then(function () {
+                if (decoded !== null) return decoded;
+                return decode();
+            });
+            return decoding;
+        },
+        getDataUrlAsync: function () {
+            if (dataUrl !== null) return Promise.resolve(dataUrl);
+            if (b64 === null) return Promise.reject(new Error("Bundled font base64 is unavailable."));
+            dataUrl = "data:font/woff2;base64," + b64;
+            b64 = null;
+            return Promise.resolve(dataUrl);
+        },
+    };
+}
+`;
+
+const createInlineBinaryDecoderPlugin = () => ({
+	name: "inline-binary-decoder",
 	setup(build) {
-		// No onResolve: let esbuild's default resolver walk node_modules so bare imports
-		// like `@sqliteai/sqlite-wasm/sqlite3.wasm` end up with an absolute on-disk path.
-		// onLoad in the default `file` namespace then handles the bytes.
+		build.onResolve({ filter: /^pa-inline-binary-decoder$/ }, () => ({
+			path: INLINE_BINARY_DECODER_MODULE,
+			namespace: INLINE_BINARY_DECODER_MODULE,
+		}));
+		build.onLoad({ filter: /.*/, namespace: INLINE_BINARY_DECODER_MODULE }, () => ({
+			contents: INLINE_BINARY_DECODER_SOURCE,
+			loader: "js",
+			resolveDir: configDir,
+		}));
+	},
+});
+
+// SQLite uses a lazy getter. The computation Worker expects QuickJS bytes at module load.
+const createInlineBinaryPlugin = ({ production, eager = false }) => ({
+	name: "inline-binary",
+	setup(build) {
 		build.onLoad({ filter: /\.(wasm|woff2)$/ }, async (args) => {
+			const compressed = production && args.path.endsWith(".wasm");
 			const bytes = await readFile(args.path);
-			const base64 = bytes.toString("base64");
+			const payload = compressed ? deflateRawSync(bytes, { level: 9 }) : bytes;
+			const base64 = payload.toString("base64");
+			const decoderImport = `import { createInlineBinary } from ${JSON.stringify(INLINE_BINARY_DECODER_MODULE)};`;
 			return {
-				contents: `
-var _b64 = ${JSON.stringify(base64)};
-var _decoded = null;
-var _decoding = null;
-var _fontDataUrl = null;
-export default function getBinary() {
-    if (_decoded !== null) return _decoded;
-    var b = atob(_b64);
-    _decoded = new Uint8Array(b.length);
-    for (var i = 0; i < b.length; i++) _decoded[i] = b.charCodeAt(i);
-    _b64 = null;
-    return _decoded;
-}
-export function getBinaryAsync() {
-    if (_decoded !== null) return Promise.resolve(_decoded);
-    if (_decoding !== null) return _decoding;
-    _decoding = Promise.resolve().then(() => {
-        if (_decoded !== null) return _decoded;
-        var b = atob(_b64);
-        _decoded = new Uint8Array(b.length);
-        for (var i = 0; i < b.length; i++) _decoded[i] = b.charCodeAt(i);
-        _b64 = null;
-        return _decoded;
-    });
-    return _decoding;
-}
-export var getSqliteWasmBinary = getBinary;
-export var getSqliteWasmBinaryAsync = getBinaryAsync;
-export function getShareCardFontDataUrlAsync() {
-    if (_fontDataUrl !== null) return Promise.resolve(_fontDataUrl);
-    if (_b64 === null) return Promise.reject(new Error("Bundled font base64 is unavailable."));
-    _fontDataUrl = "data:font/woff2;base64," + _b64;
-    _b64 = null;
-    return Promise.resolve(_fontDataUrl);
-}
-`,
+				contents: eager
+					? `${decoderImport}\nvar _binary = createInlineBinary(${JSON.stringify(base64)}, ${compressed});\nexport default _binary.getBinary();\n`
+					: `${decoderImport}\nvar _binary = createInlineBinary(${JSON.stringify(base64)}, ${compressed});\nexport default _binary.getBinary;\nexport var getSqliteWasmBinary = _binary.getBinary;\nexport var getSqliteWasmBinaryAsync = _binary.getBinaryAsync;\nexport var getShareCardFontDataUrlAsync = _binary.getDataUrlAsync;\n`,
 				loader: "js",
 				watchFiles: [args.path],
 			};
 		});
 	},
-};
+});
 
 function createMainBuildOptions({
 	absWorkingDir = process.cwd(),
@@ -190,6 +225,7 @@ function createMainBuildOptions({
 			"@lezer/lr"],
 		format: "cjs",
 		target: "es2020",
+		charset: "utf8",
 		logLevel,
 		sourcemap: production ? false : "inline",
 		treeShaking: true,
@@ -203,10 +239,6 @@ function createMainBuildOptions({
 			'.jsx': 'jsx',
 			'.md': 'text',
 			'.txt': 'text',
-			// `.wasm` is handled by `lazyBinaryPlugin` (see plugin block above) — not via the
-			// `binary` loader anymore. The plugin keeps the base64 string inline but defers
-			// atob+Uint8Array decoding until first use, saving ~941KB of plugin-load heap and
-			// allowing GC to reclaim the base64 string after decode.
 		},
 		define: {
 			"process.env.NODE_ENV": production ? '"production"' : '"development"',
@@ -230,7 +262,8 @@ function createMainBuildOptions({
 				],
 			})] : []),
 			createInlineSqliteWorkerPlugin(production),
-			lazyBinaryPlugin,
+			createInlineBinaryPlugin({ production, eager: false }),
+			createInlineBinaryDecoderPlugin(),
 			externalNodeBuiltinsPlugin,
 		],
 	};

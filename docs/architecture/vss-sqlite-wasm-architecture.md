@@ -1,6 +1,6 @@
 # VSS SQLite/WASM Current Architecture
 
-Updated: 2026-11-29
+Updated: 2026-12-25
 
 Status: Current runtime contract. The SQLite/WASM baseline was verified against `src/vss/`, `src/plugin.ts`, `src/memory-manager.ts`, the current package manifest, and VSS tests during the documentation restructure; DEC-028/B-126 owns silent first-use Memory, while DEC-031 is the dated B-125 amendment for the platform-scoped retrieval shipping default and tracks its current implementation/validation in the [B-125 最终验证](../archive/2026/b125-retrieval-shipping-default-validation.md).
 
@@ -345,7 +345,7 @@ Additional lifecycle rules:
 ## Packaging
 
 - Runtime package: `@sqlite.org/sqlite-wasm`.
-- `src/vss/sqlite-inline-assets.ts` resolves the bundled WASM bytes.
+- The production build embeds the raw DEFLATE stream for `sqlite3.wasm` as Base64. On first use the binary loader restores the original bytes and caches them for both synchronous and asynchronous callers. `src/vss/sqlite-inline-assets.ts` caches the resulting blob URL.
 - The Worker source and WASM payload are prepared as inline object URLs so normal plugin packaging remains `main.js`, `manifest.json`, and `styles.css`.
 - Any future external Worker/WASM asset change must audit build, deploy, release, install, and docs together.
 
