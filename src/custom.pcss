@@ -3983,9 +3983,23 @@ body.is-mobile .llm-view.is-compact .llm-input textarea {
 
 .pa-graph-options__details > summary,
 .pa-featured-image-options__details > summary {
+	align-items: center;
+	display: flex;
+	gap: 8px;
 	min-height: 44px;
 	padding-block: 12px;
 	cursor: pointer;
+	list-style: none;
+}
+
+.pa-graph-options__details > summary::-webkit-details-marker,
+.pa-featured-image-options__details > summary::-webkit-details-marker {
+	display: none;
+}
+
+.pa-graph-options__details[open] > summary .pa-settings-disclosure-icon,
+.pa-featured-image-options__details[open] > summary .pa-settings-disclosure-icon {
+	transform: rotate(90deg);
 }
 
 .pa-graph-options__hint,
@@ -4329,8 +4343,16 @@ details.pa-settings-detail[open] > summary .pa-settings-disclosure-icon {
 .pa-settings-connection-preview { color: var(--text-muted); overflow-wrap: anywhere; }
 .pa-ai-connections-result { color: var(--text-muted); margin: 8px 0 12px; overflow-wrap: anywhere; }
 .pa-ai-connections-memory { margin: 8px 0 16px; }
-.pa-ai-connections-memory p { margin: 0 0 6px; }
-.pa-ai-connections-memory button { margin-inline-end: 8px; min-height: 36px; }
+.pa-ai-connections-memory p { margin: 0; max-width: none; }
+.pa-ai-connections-memory__actions {
+	align-items: center;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	justify-content: flex-start;
+	margin-block-start: 8px;
+}
+.pa-ai-connections-memory button { margin: 0; min-height: max(36px, var(--input-height)); }
 .pa-ai-connections h3 { margin-top: 20px; }
 @container pa-settings-tab (max-width: 455px) {
 	.pa-ai-connections .setting-item:not(.pa-setting-layout) {
@@ -4624,6 +4646,19 @@ body.is-mobile .pa-memory-control-center__card > button {
 	flex: 1 1 140px;
 }
 
+.pa-settings-tab [data-settings-detail="membase"] .setting-item.pa-setting-layout--cluster {
+	grid-template-columns: minmax(0, 1fr);
+}
+
+.pa-settings-tab [data-settings-detail="membase"] .pa-setting-layout--cluster .setting-item-control {
+	justify-content: flex-start;
+}
+
+.pa-settings-tab [data-settings-detail="membase"] .setting-item-control button {
+	flex: none;
+	overflow-wrap: normal;
+}
+
 .pa-settings-tab .pa-policy-model-setting .setting-item-description {
 	max-width: 62ch;
 }
@@ -4774,12 +4809,17 @@ body.is-mobile .pa-memory-control-center__card > button {
 }
 
 @container pa-settings-tab (max-width: 455px) {
-	.pa-settings-tab .setting-item:is(.pa-setting-layout--field, .pa-setting-layout--cluster) {
+	.pa-settings-tab .setting-item:is(.pa-setting-layout--field, .pa-setting-layout--cluster),
+	.pa-settings-tab [data-settings-detail="membase"] .setting-item.pa-setting-layout--compact {
 		grid-template-columns: minmax(0, 1fr);
 	}
 
 	.pa-settings-tab :is(.pa-setting-layout--field, .pa-setting-layout--cluster) .setting-item-control {
 		justify-content: flex-start;
+	}
+
+	body.is-mobile .pa-settings-tab [data-settings-detail="membase"] .pa-setting-layout--compact .setting-item-control {
+		margin-block: 0;
 	}
 
 	.pa-settings-tab .pa-setting-layout--field select.pa-setting-form-input,

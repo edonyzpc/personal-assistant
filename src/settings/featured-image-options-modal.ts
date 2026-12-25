@@ -3,6 +3,7 @@ import { getPluginUiLanguage, makePluginTranslator } from '../locales/plugin';
 import { imageCountLimit, imageModelChoices, isImageModelSupported,
     type FeaturedImageDefaults } from '../ai-services/featured-image-options';
 import type { ImageGenerationConnection } from '../ai-services/image-generation-connection';
+import { decorateDisclosureSummary } from './disclosure-summary';
 
 type WritableFeaturedImageDefaults = {
     -readonly [K in keyof FeaturedImageDefaults]: FeaturedImageDefaults[K];
@@ -94,7 +95,7 @@ export function mountFeaturedImageOptionsEditor(
     }
     if (show('featuredImagePath')) {
         const details = fieldset.createEl('details', { cls: 'pa-featured-image-options__details' });
-        details.createEl('summary', { text: t('plugin.settings.featuredImage.path.name') });
+        decorateDisclosureSummary(details.createEl('summary'), t('plugin.settings.featuredImage.path.name'));
         const pathLabel = details.createEl('label', { cls: 'pa-featured-image-options__field' });
         pathLabel.createSpan({ text: t('plugin.settings.featuredImage.path.name') });
         path = pathLabel.createEl('input', {

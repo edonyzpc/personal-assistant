@@ -2281,6 +2281,15 @@ describe('Phase 3 IA reorder + provider UX', () => {
         await Promise.resolve();
         await Promise.resolve();
         expect(memoryText()).toContain(pluginT('plugin.settings.connections.memoryNeedsPrepare'));
+        const memory = container.findAll('.pa-ai-connections-memory')[0];
+        const actions = memory.findAll('.pa-ai-connections-memory__actions')[0];
+        expect(memory.children[0].tagName).toBe('p');
+        expect(memory.children[0].findAll('button')).toHaveLength(0);
+        expect(memory.children[1]).toBe(actions);
+        expect(actions.children.map(child => child.textContent)).toEqual([
+            pluginT('plugin.settings.connections.memory.prepare'),
+            pluginT('plugin.settings.connections.memory.details'),
+        ]);
         const prepareButton = () => container.findAll('button')
             .find(button => button.textContent === pluginT('plugin.settings.connections.memory.prepare'));
         prepareButton()?.dispatchEvent('click');

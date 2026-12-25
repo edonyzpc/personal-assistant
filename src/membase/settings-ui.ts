@@ -79,6 +79,7 @@ const CLIENT_ERROR_MESSAGES: Record<MembaseClientError["code"], PluginMessageKey
 export function renderMembaseSettings(
     container: HTMLElement,
     host: MembaseSettingsHost,
+    onLayoutChange?: () => void,
 ): MembaseSettingsDisposer {
     const t = host.t.bind(host);
     let alive = true;
@@ -265,6 +266,7 @@ export function renderMembaseSettings(
                         void removeDirectory(directory);
                     }));
         }
+        onLayoutChange?.();
     }
 
     function updateProgress(): void {
@@ -613,5 +615,6 @@ export function renderMembaseSettings(
         updateControls();
     };
     dispose.clearSensitiveDraft = clearSensitiveDraft;
+    onLayoutChange?.();
     return dispose;
 }

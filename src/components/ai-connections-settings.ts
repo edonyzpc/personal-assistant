@@ -676,7 +676,11 @@ export class AIConnectionsSettingsView {
             text: memoryEnabled ? this.text('checking') : this.text('memoryOff'),
             cls: 'pa-settings-section-desc',
         });
-        const details = container.createEl('button', {
+        const actions = container.createDiv({ cls: 'pa-ai-connections-memory__actions' });
+        // Reserve the leading action slot before Memory details so Prepare/Update stays first.
+        const actionButton = actions.createEl('button', { attr: { type: 'button' } });
+        actionButton.hidden = true;
+        const details = actions.createEl('button', {
             text: this.text('memory.details'),
             attr: { type: 'button', 'data-pa-detail': 'memory' },
         });
@@ -695,26 +699,27 @@ export class AIConnectionsSettingsView {
                 : plan.reason === 'unavailable' ? 'memoryRecovery'
                     : plan.reason === 'ready' ? 'memoryReady'
                         : plan.action === 'refresh' || plan.action === 'rebuild-lexical' ? 'memoryPending' : 'memoryNeedsPrepare'));
-            this.renderMemoryAction(plan, status);
+            this.renderMemoryAction(plan, actionButton, status);
         }).catch(() => {
             if (version === this.versionToken() && this.root.isConnected) status.setText(this.text('memoryRecovery'));
         });
     }
 
-    private renderMemoryAction(plan: MemoryMaintenancePlan, after: HTMLElement): void {
+    private renderMemoryAction(plan: MemoryMaintenancePlan, action: HTMLButtonElement, status: HTMLElement): void {
         if (!this.options.memoryAction || plan.reason === 'ready' || this.options.isMemoryActive?.()
             || (plan.action !== 'refresh' && plan.action !== 'rebuild')) return;
-        const action = plan.action === 'refresh' ? 'update' : 'prepare';
+        const actionName = plan.action === 'refresh' ? 'update' : 'prepare';
         const version = this.versionToken();
-        const button = after.createEl('button', { text: this.text(`memory.${action}`), attr: { type: 'button' } });
-        button.addEventListener('click', () => {
-            button.disabled = true;
-            void Promise.resolve(this.options.memoryAction?.(action)).then(() => {
+        action.setText(this.text(`memory.${actionName}`));
+        action.hidden = false;
+        action.addEventListener('click', () => {
+            action.disabled = true;
+            void Promise.resolve(this.options.memoryAction?.(actionName)).then(() => {
                 if (version === this.versionToken() && this.root.isConnected) this.renderOverview();
             }).catch(() => {
                 if (version === this.versionToken() && this.root.isConnected) {
-                    after.setText(this.text('memoryRecovery'));
-                    button.disabled = false;
+                    status.setText(this.text('memoryRecovery'));
+                    action.disabled = false;
                 }
             });
         });

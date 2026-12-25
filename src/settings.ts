@@ -1548,7 +1548,7 @@ export class SettingTab extends PluginSettingTab {
                 stopScheduler: () => integration.stopScheduler(),
                 subscribeProgress: listener => integration.subscribeProgress(listener),
                 t: (key, params) => this.t(key, params),
-            });
+            }, () => this.markFormControlSettings(editor));
             this.disposeMembaseSettings = dispose;
             return dispose;
         }

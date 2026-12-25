@@ -1,6 +1,7 @@
 import { Modal, Notice, Platform, type App } from 'obsidian';
 import type { PluginManagerSettings } from '../settings';
 import { getPluginUiLanguage, makePluginTranslator } from '../locales/plugin';
+import { decorateDisclosureSummary } from './disclosure-summary';
 
 export type GraphOptions = Pick<PluginManagerSettings, 'localGraph' | 'enableGraphColors' | 'colorGroups'>;
 export type GraphOptionsPatch = {
@@ -111,7 +112,7 @@ export function mountGraphOptionsEditor(
     }
 
     const colors = fields.createEl('details', { cls: 'pa-graph-options__details' });
-    colors.createEl('summary', { text: t('plugin.settings.graphColors.title') });
+    decorateDisclosureSummary(colors.createEl('summary'), t('plugin.settings.graphColors.title'));
     const enabled = colors.createDiv();
     const rules = colors.createDiv({ cls: 'pa-graph-options__colors' });
     const renderRules = () => {
@@ -164,7 +165,7 @@ export function mountGraphOptionsEditor(
 
        if (options.showOpening !== false) {
             const opening = fields.createEl('details', { cls: 'pa-graph-options__details' });
-            opening.createEl('summary', { text: t('plugin.settings.graph.options.nextOpen') });
+            decorateDisclosureSummary(opening.createEl('summary'), t('plugin.settings.graph.options.nextOpen'));
             opening.createEl('p', {
                 text: t('plugin.settings.graph.initialSize.desc'),
                 cls: 'pa-graph-options__hint',
