@@ -5,6 +5,7 @@ import {
     MembaseClientError,
     validateMembaseUpload,
     type MembaseDocument,
+    type MembaseLearningScope,
     type MembaseRequest,
     type MembaseRequestGate,
 } from "./client";
@@ -61,7 +62,7 @@ export interface MembaseOperationBatch {
 interface OperationContext {
     readonly revision: number;
     readonly apiKey: string;
-    readonly memoryName: string;
+    readonly memoryName: string | null;
     readonly directories: readonly string[] | null;
     readonly isCurrent?: () => boolean;
     readonly snapshot?: MembaseSourceSnapshot;
@@ -104,6 +105,7 @@ const BATCH_STOP_CODES = new Set([
     "not-found",
     "network",
     "http",
+    "write-target-required",
 ]);
 
 function sameDirectories(left: readonly string[], right: readonly string[]): boolean {
@@ -113,17 +115,27 @@ function sameDirectories(left: readonly string[], right: readonly string[]): boo
 
 function sameMemory(
     credential: MembaseCredentialSnapshot,
-    memoryName: string,
+    memoryName: string | null,
 ): boolean {
-    return credential.settings.memory.name === memoryName
-        && credential.settings.memory.kind === "text";
+    const configuredMemory = credential.settings.memory;
+    if (configuredMemory === null) return memoryName === null;
+    return memoryName !== null
+        && configuredMemory.name === memoryName
+        && configuredMemory.kind === "text";
 }
 
 function targetKey(credential: MembaseCredentialSnapshot): string {
+    const memoryName = credential.settings.memory?.name ?? null;
     return JSON.stringify([
         credential.settings.secretReference,
-        credential.settings.memory.name,
+        memoryName,
     ]);
+}
+
+function uniqueMemoryName(
+    learning: readonly MembaseLearningScope[] | undefined,
+): string | null {
+    return learning?.length === 1 ? learning[0].memoryName : null;
 }
 
 function sourceKey(identity: MembaseSourceSnapshot["identity"]): string {
@@ -239,10 +251,12 @@ export class MembaseOperations {
         });
         const gate = this.createGate(context);
         const client = this.createClient(credential);
+        const fixedName = credential.settings.memory?.name ?? null;
 
         let candidates: MembaseFileDocument[] | null = [];
         let documents: MembaseDocument[];
         let verifyingDetails = false;
+        let previewMemoryName: string | null = null;
         try {
             await this.verifyTarget(client, credential, gate);
             documents = await client.listDocuments(gate);
@@ -253,7 +267,7 @@ export class MembaseOperations {
             candidates = this.getSourceDocuments(
                 documents,
                 snapshot.identity,
-                credential.settings.memory.name,
+                fixedName,
             );
             if (candidates === null) {
                 return { status: "failed", reason: "document-mismatch" };
@@ -261,14 +275,27 @@ export class MembaseOperations {
             if (candidates.length === 0) return { status: "not-found" };
 
             verifyingDetails = true;
+            const memoryNames = new Set<string>();
             for (const document of sortedDocuments(candidates)) {
-                await client.getDocument(document.id, {
+                const detail = await client.getDocument(document.id, {
                     customId: document.customId,
-                    memoryName: credential.settings.memory.name,
+                    memoryName: fixedName,
                 }, gate);
+                const memoryName = uniqueMemoryName(detail.learning);
+                if (memoryName === null) {
+                    return { status: "failed", reason: "document-mismatch" };
+                }
+                previewMemoryName = memoryName;
+                memoryNames.add(memoryName);
+            }
+            if (fixedName === null && memoryNames.size !== 1) {
+                return { status: "failed", reason: "memory-ambiguous" };
             }
         } catch (error) {
             return this.requestFailure(error, context, verifyingDetails);
+        }
+        if (previewMemoryName === null) {
+            return { status: "failed", reason: "document-mismatch" };
         }
 
         const confirmed = sortedDocuments(candidates).map(document => ({
@@ -278,7 +305,7 @@ export class MembaseOperations {
         let confirmedByUser: boolean;
         try {
             confirmedByUser = await confirm({
-                memoryName: credential.settings.memory.name,
+                memoryName: previewMemoryName,
                 path: snapshot.identity.path,
                 count: confirmed.length,
             });
@@ -290,6 +317,7 @@ export class MembaseOperations {
         return this.runExclusive(async () => this.removeConfirmedDocuments({
             snapshot,
             credential,
+            memoryName: previewMemoryName,
             directories: credential.settings.directories,
             confirmed,
         }));
@@ -415,7 +443,7 @@ export class MembaseOperations {
         return {
             revision: input.credential.revision,
             apiKey: input.credential.apiKey,
-            memoryName: input.credential.settings.memory.name,
+            memoryName: input.credential.settings.memory?.name ?? null,
             directories: input.directories,
             snapshot: input.snapshot,
             isCurrent: input.isCurrent,
@@ -500,8 +528,9 @@ export class MembaseOperations {
         gate: MembaseRequestGate,
     ): Promise<void> {
         const capabilities = await client.capabilities(gate);
-        if (!sameMemory(credential, capabilities.memory.name)
-            || capabilities.memory.kind !== credential.settings.memory.kind) {
+        const memoryName = credential.settings.memory?.name ?? null;
+        if (memoryName === null) return;
+        if (!sameMemory(credential, capabilities.memory?.name ?? null)) {
             throw new MembaseClientError("invalid-capabilities", "failed");
         }
     }
@@ -509,7 +538,7 @@ export class MembaseOperations {
     private getSourceDocuments(
         documents: readonly MembaseDocument[],
         identity: MembaseSourceSnapshot["identity"],
-        memoryName: string,
+        memoryName: string | null,
     ): MembaseFileDocument[] | null {
         const candidates = documents.filter((document): document is MembaseFileDocument => {
             if (document.kind !== "file" || document.customId === null) return false;
@@ -519,7 +548,7 @@ export class MembaseOperations {
                 || parsed.vaultHash !== identity.vaultHash) return false;
             return true;
         });
-        if (candidates.some(document => (
+        if (memoryName !== null && candidates.some(document => (
             document.learning !== undefined
             && (document.learning.length !== 1
                 || document.learning[0].memoryName !== memoryName)
@@ -562,6 +591,7 @@ export class MembaseOperations {
             content: input.snapshot.markdown,
             customId: input.snapshot.identity.customId,
         };
+        const fixedName = input.credential.settings.memory?.name ?? null;
 
         let documents: MembaseDocument[];
         if (input.documents === null) {
@@ -582,7 +612,7 @@ export class MembaseOperations {
         const sourceDocuments = this.getSourceDocuments(
             documents,
             input.snapshot.identity,
-            input.credential.settings.memory.name,
+            fixedName,
         );
         if (sourceDocuments === null) {
             return { status: "failed", reason: "document-mismatch" };
@@ -591,77 +621,142 @@ export class MembaseOperations {
         const current = candidates.filter(document => (
             document.customId === input.snapshot.identity.customId
         ));
-        if (current.length === 0) {
-            try {
-                validateMembaseUpload(upload);
-            } catch (error) {
-                return this.mutationFailure(error, context, {
-                    removed: 0,
-                    skipped: 0,
-                }, false);
-            }
-        }
-        const removals = current.length > 0
-            ? candidates.filter(document => document !== current[0])
-            : candidates;
+        if (fixedName === null && current.length > 0) return { status: "unchanged" };
 
         let removed = 0;
-        let deletionComplete = false;
-        try {
-            for (const document of removals) {
+        let failureCounts = { removed: 0, skipped: 0, gap: false };
+        let writeIssued = false;
+        let failureStage: "upload" | "detail" | "delete" = "upload";
+        const send = async (): Promise<Awaited<ReturnType<MembaseClient["addDocument"]>>> => {
+            uploadAttempt.issued = false;
+            failureStage = "upload";
+            try {
+                await this.verifyTarget(client, input.credential, readGate);
+                const receipt = await client.addDocument(upload, uploadGate);
+                this.recordPendingSubmission(input.credential, input.snapshot.identity);
+                input.onMutated?.();
+                return receipt;
+            } catch (error) {
+                writeIssued = uploadAttempt.issued;
+                throw error;
+            }
+        };
+        const deleteDocuments = async (
+            removals: readonly MembaseFileDocument[],
+            memoryName: string,
+        ): Promise<void> => {
+            for (const [index, document] of removals.entries()) {
                 deleteAttempt.issued = false;
+                writeIssued = false;
+                failureStage = "delete";
                 try {
                     await this.deleteVerifiedDocument(
                         client,
                         document,
                         input.credential,
+                        memoryName,
                         readGate,
                         deleteGate,
                     );
                 } catch (error) {
-                    if (this.isUnknownMutation(error, deleteAttempt.issued)) {
-                        input.onMutated?.();
+                    if (fixedName === null
+                        && document.learning === undefined
+                        && error instanceof MembaseClientError
+                        && error.code === "document-mismatch") {
+                        continue;
                     }
-                    return this.mutationFailure(error, context, {
+                    writeIssued = deleteAttempt.issued;
+                    failureCounts = {
                         removed,
-                        skipped: (error instanceof MembaseClientError
+                        skipped: error instanceof MembaseClientError
                             && error.code === "gate-rejected"
-                            ? removals.length - removed
-                            : removals.length - removed - 1),
-                        gap: current.length === 0 && removed > 0,
-                    }, deleteAttempt.issued, !this.isSingleSourceDetailError(error));
+                            ? removals.length - index
+                            : removals.length - index - 1,
+                        gap: fixedName !== null && current.length === 0 && removed > 0,
+                    };
+                    throw error;
                 }
                 input.onMutated?.();
                 this.removeDocument(documents, document.id);
                 removed += 1;
             }
-            deletionComplete = true;
+            failureCounts = {
+                removed,
+                skipped: 0,
+                gap: fixedName !== null && current.length === 0 && removed > 0,
+            };
+        };
+
+        try {
+            validateMembaseUpload(upload);
+            if (fixedName === null) {
+                const receipt = await send();
+                const status = receipt.id === null ? "pending" : "accepted";
+                if (receipt.id === null || candidates.length === 0) return { status };
+
+                let targetMemory = uniqueMemoryName(receipt.learning);
+                if (targetMemory === null) {
+                    if (receipt.learning !== undefined && receipt.learning.length > 1) {
+                        return { status };
+                    }
+                    failureStage = "detail";
+                    writeIssued = false;
+                    try {
+                        const detail = await client.getDocument(receipt.id, {
+                            customId: input.snapshot.identity.customId,
+                            memoryName: null,
+                        }, readGate);
+                        targetMemory = uniqueMemoryName(detail.learning);
+                    } catch (error) {
+                        failureCounts = { removed: 0, skipped: 0, gap: false };
+                        throw error;
+                    }
+                }
+                if (targetMemory === null) {
+                    return {
+                        status: "failed",
+                        reason: "document-mismatch",
+                        failed: 1,
+                        skipped: 0,
+                    };
+                }
+
+                const removals = candidates.filter(document => (
+                    document.learning === undefined
+                    || (document.learning.length === 1
+                        && document.learning[0].memoryName === targetMemory)
+                ));
+                await deleteDocuments(removals, targetMemory);
+                return removed > 0 ? { status: "accepted", removed } : { status: "accepted" };
+            }
+
+            const removals = current.length > 0
+                ? candidates.filter(document => document !== current[0])
+                : candidates;
+            await deleteDocuments(removals, fixedName);
             if (current.length > 0) {
                 return removed > 0 ? { status: "unchanged", removed } : { status: "unchanged" };
             }
 
-            uploadAttempt.issued = false;
-            await this.verifyTarget(client, input.credential, readGate);
-            const receipt = await client.addDocument(upload, uploadGate);
-            this.recordPendingSubmission(input.credential, input.snapshot.identity);
-            input.onMutated?.();
-
+            const receipt = await send();
             const status = receipt.id === null ? "pending" : "accepted";
             return removed > 0 ? { status, removed } : { status };
         } catch (error) {
-            if (this.isUnknownMutation(error, uploadAttempt.issued)) {
+            if (this.isUnknownMutation(error, writeIssued)) {
                 input.onMutated?.();
                 if (error instanceof MembaseClientError && error.status === 202) {
                     this.recordPendingSubmission(input.credential, input.snapshot.identity);
                 }
             }
-            return this.mutationFailure(error, context, {
-                removed,
-                skipped: deletionComplete || uploadAttempt.issued ? 0 : removals.length - removed - 1,
-                gap: current.length === 0 && removed > 0,
-            }, uploadAttempt.issued, !(
-                uploadAttempt.issued && this.isSingleSourceUploadError(error)
-            ));
+            return this.mutationFailure(
+                error,
+                context,
+                failureCounts,
+                writeIssued,
+                failureStage === "upload"
+                    ? !(writeIssued && this.isSingleSourceUploadError(error))
+                    : !this.isSingleSourceDetailError(error),
+            );
         }
     }
 
@@ -669,13 +764,14 @@ export class MembaseOperations {
         client: MembaseClient,
         document: MembaseFileDocument,
         credential: MembaseCredentialSnapshot,
+        memoryName: string,
         readGate: MembaseRequestGate,
         writeGate: MembaseRequestGate,
     ): Promise<void> {
         await this.verifyTarget(client, credential, readGate);
         await client.getDocument(document.id, {
             customId: document.customId,
-            memoryName: credential.settings.memory.name,
+            memoryName,
         }, readGate);
         await client.deleteDocument(document.id, writeGate);
     }
@@ -683,6 +779,7 @@ export class MembaseOperations {
     private async removeConfirmedDocuments(input: {
         readonly snapshot: MembaseSourceSnapshot;
         readonly credential: MembaseCredentialSnapshot;
+        readonly memoryName: string;
         readonly directories: readonly string[];
         readonly confirmed: readonly ConfirmedMembaseDocument[];
     }): Promise<MembaseResult> {
@@ -716,7 +813,7 @@ export class MembaseOperations {
         const candidates = this.getSourceDocuments(
             documents,
             input.snapshot.identity,
-            input.credential.settings.memory.name,
+            input.memoryName,
         );
         if (candidates === null) {
             return { status: "failed", reason: "document-mismatch" };
@@ -729,6 +826,19 @@ export class MembaseOperations {
             return { status: "stale", reason: "confirmed-members-changed" };
         }
 
+        if (input.credential.settings.memory?.name == null) {
+            try {
+                for (const document of sortedDocuments(candidates)) {
+                    await client.getDocument(document.id, {
+                        customId: document.customId,
+                        memoryName: input.memoryName,
+                    }, readGate);
+                }
+            } catch (error) {
+                return this.requestFailure(error, context);
+            }
+        }
+
         let removed = 0;
         for (const document of sortedDocuments(candidates)) {
             deleteAttempt.issued = false;
@@ -737,6 +847,7 @@ export class MembaseOperations {
                     client,
                     document,
                     input.credential,
+                    input.memoryName,
                     readGate,
                     deleteGate,
                 );

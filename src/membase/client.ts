@@ -6,7 +6,7 @@ export interface MembaseMemory {
 }
 
 export interface MembaseCapabilities {
-    memory: MembaseMemory;
+    memory: MembaseMemory | null;
     actions: string[];
 }
 
@@ -26,7 +26,7 @@ export interface MembaseDocument {
 
 export interface MembaseDocumentIdentity {
     customId: string;
-    memoryName: string;
+    memoryName: string | null;
 }
 
 export interface MembaseAddDocumentInput {
@@ -37,6 +37,7 @@ export interface MembaseAddDocumentInput {
 
 export interface MembaseAddReceipt {
     id: string | null;
+    learning?: MembaseLearningScope[];
 }
 
 /** Called before every physical request and before committing awaited local state. */
@@ -49,7 +50,8 @@ export type MembaseRequestOutcome = "not-sent" | "failed" | "unknown";
 export type MembaseClientErrorCode =
     | "invalid-input" | "gate-rejected" | "network" | "unauthorized" | "rate-limited"
     | "invalid-capabilities" | "incomplete-response" | "invalid-response"
-    | "document-mismatch" | "confirmation-required" | "not-found" | "http";
+    | "document-mismatch" | "confirmation-required" | "not-found" | "write-target-required"
+    | "http";
 
 export class MembaseClientError extends Error {
     constructor(
@@ -148,13 +150,17 @@ export function validateMembaseUpload(input: MembaseAddDocumentInput): void {
     }
 }
 
-function parseLearning(raw: unknown): MembaseLearningScope[] {
-    if (!Array.isArray(raw)) responseError("invalid-response", "failed");
+function parseLearning(
+    raw: unknown,
+    outcome: MembaseRequestOutcome = "failed",
+    status?: number,
+): MembaseLearningScope[] {
+    if (!Array.isArray(raw)) responseError("invalid-response", outcome, status);
     return raw.map(item => {
         const learning = object(item);
         if (!learning || typeof learning.memory_name !== "string" || !learning.memory_name
             || !isLearningStatus(learning.status)) {
-            responseError("invalid-response", "failed");
+            responseError("invalid-response", outcome, status);
         }
         return { memoryName: learning.memory_name, status: learning.status };
     });
@@ -181,6 +187,15 @@ function parseDocument(raw: unknown): MembaseDocument {
         customId: customId ?? null,
         ...(learning === undefined || learning === null ? {} : { learning: parseLearning(learning) }),
     };
+}
+
+function isWriteTargetRequired(response: MembaseTransportResponse): boolean {
+    try {
+        const error = object(response.json)?.error;
+        return object(error)?.code === "write_target_required";
+    } catch {
+        return false;
+    }
 }
 
 function sameDocument(left: MembaseDocument, right: MembaseDocument): boolean {
@@ -222,20 +237,29 @@ export class MembaseClient {
         if (response.status !== 200) httpError(response, false);
 
         const value = object(responseJson(response, "failed"));
-        if (!value || !Array.isArray(value.memories) || value.memories.length !== 1
+        if (!value || !Array.isArray(value.memories) || value.memories.length === 0
             || !Array.isArray(value.actions) || !value.actions.every(action => typeof action === "string")) {
             responseError("invalid-capabilities", "failed", response.status);
         }
 
-        const memory = object(value.memories[0]);
-        if (!memory || typeof memory.name !== "string" || !memory.name || memory.kind !== "text") {
-            responseError("invalid-capabilities", "failed", response.status);
+        const memories: MembaseMemory[] = [];
+        for (const raw of value.memories) {
+            const memory = object(raw);
+            if (!memory || typeof memory.name !== "string" || !memory.name
+                || typeof memory.kind !== "string" || !memory.kind) {
+                responseError("invalid-capabilities", "failed", response.status);
+            }
+            if (memory.kind === "text") memories.push({ name: memory.name, kind: "text" });
         }
         const actions = value.actions as string[];
+        if (memories.length === 0) responseError("invalid-capabilities", "failed", response.status);
         if (!MEMBASE_REQUIRED_DOCUMENT_ACTIONS.every(action => actions.includes(action))) {
             responseError("invalid-capabilities", "failed", response.status);
         }
-        return { memory: { name: memory.name, kind: "text" }, actions: [...actions] };
+        return {
+            memory: memories.length === 1 ? memories[0] : null,
+            actions: [...actions],
+        };
     }
 
     async listDocuments(gate: MembaseRequestGate): Promise<MembaseDocument[]> {
@@ -282,8 +306,9 @@ export class MembaseClient {
         gate: MembaseRequestGate,
     ): Promise<MembaseDocument> {
         if (typeof id !== "string" || !id || typeof expected.customId !== "string"
-            || !CUSTOM_ID_PATTERN.test(expected.customId) || typeof expected.memoryName !== "string"
-            || !expected.memoryName) invalidInput();
+            || !CUSTOM_ID_PATTERN.test(expected.customId)
+            || (expected.memoryName !== null
+                && (typeof expected.memoryName !== "string" || !expected.memoryName))) invalidInput();
 
         const response = await this.dispatch({
             path: `/v1/documents/${encodeURIComponent(id)}`,
@@ -300,10 +325,12 @@ export class MembaseClient {
         const raw = responseJson(response, "failed");
         const document = parseDocument(raw);
         const memoryName = object(raw)?.memory_name;
+        const learning = document.learning ?? [];
         if (document.id !== id || document.kind !== "file" || document.customId !== expected.customId
-            || document.learning?.length !== 1
-            || document.learning[0].memoryName !== expected.memoryName
-            || (memoryName !== undefined && memoryName !== expected.memoryName)) {
+            || learning.length !== 1
+            || (expected.memoryName !== null
+                && learning[0].memoryName !== expected.memoryName)
+            || (memoryName !== undefined && memoryName !== learning[0].memoryName)) {
             responseError("document-mismatch", "failed", response.status);
         }
         return document;
@@ -325,13 +352,22 @@ export class MembaseClient {
             }),
             gate,
         });
+        if (response.status === 422 && isWriteTargetRequired(response)) {
+            responseError("write-target-required", "failed", response.status);
+        }
         if (response.status !== 202) httpError(response, true);
 
         const value = object(responseJson(response, "unknown"));
         if (!value || !(value.id === null || typeof value.id === "string" && value.id)) {
             responseError("invalid-response", "unknown", response.status);
         }
-        return { id: value.id };
+        const learning = value.learning;
+        return {
+            id: value.id,
+            ...(learning === undefined || learning === null
+                ? {}
+                : { learning: parseLearning(learning, "unknown", response.status) }),
+        };
     }
 
     async deleteDocument(id: string, gate: MembaseRequestGate): Promise<void> {

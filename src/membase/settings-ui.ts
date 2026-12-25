@@ -36,7 +36,7 @@ export interface MembaseSettingsDisposer {
 
 interface ConnectionSnapshot {
     revision: number;
-    memoryName: string;
+    memoryName: string | null;
     directories: string[];
 }
 
@@ -71,6 +71,7 @@ const CLIENT_ERROR_MESSAGES: Record<MembaseClientError["code"], PluginMessageKey
     "document-mismatch": "plugin.membase.settings.error.targetMismatch",
     "confirmation-required": "plugin.membase.settings.error.confirmationRequired",
     "not-found": "plugin.membase.settings.error.response",
+    "write-target-required": "plugin.membase.settings.error.writeTargetRequired",
     http: "plugin.membase.settings.error.response",
 };
 
@@ -215,10 +216,14 @@ export function renderMembaseSettings(
 
     function updateConnectionStatus(): void {
         if (connection) {
-            connectionStatus.textContent = t("plugin.membase.settings.connection.configured", {
-                memory: connection.memoryName,
-                count: connection.directories.length,
-            });
+            connectionStatus.textContent = connection.memoryName === null
+                ? t("plugin.membase.settings.connection.configuredWritesTo", {
+                    count: connection.directories.length,
+                })
+                : t("plugin.membase.settings.connection.configured", {
+                    memory: connection.memoryName,
+                    count: connection.directories.length,
+                });
             return;
         }
         connectionStatus.textContent = connectionError
@@ -382,7 +387,7 @@ export function renderMembaseSettings(
             const snapshot = await host.settings.getCredentialSnapshot();
             connection = {
                 revision: snapshot.revision,
-                memoryName: snapshot.settings.memory.name,
+                memoryName: snapshot.settings.memory?.name ?? null,
                 directories: [...snapshot.settings.directories],
             };
             disconnectable = true;
@@ -412,7 +417,11 @@ export function renderMembaseSettings(
             const confirmed = await showConfirmation({
                 title: t("plugin.membase.settings.risk.title"),
                 paragraphs: [
-                    t("plugin.membase.settings.risk.memory", { memory: capabilities.memory.name }),
+                    capabilities.memory === null
+                        ? t("plugin.membase.settings.risk.writesTo")
+                        : t("plugin.membase.settings.risk.memory", {
+                            memory: capabilities.memory.name,
+                        }),
                     t("plugin.membase.settings.risk.scope"),
                     t("plugin.membase.settings.risk.cost"),
                     t("plugin.membase.settings.risk.removal"),
@@ -428,7 +437,9 @@ export function renderMembaseSettings(
 
             await host.settings.save({
                 apiKey: key,
-                memoryName: capabilities.memory.name,
+                memoryName: capabilities.memory === null
+                    ? null
+                    : capabilities.memory.name,
                 informedVersion: MEMBASE_INFORMED_VERSION,
                 directories: [],
             }, requestGate);
@@ -502,7 +513,9 @@ export function renderMembaseSettings(
             title: t("plugin.membase.settings.directories.confirmTitle"),
             paragraphs: [
                 t("plugin.membase.settings.directories.confirmPath", {
-                        memory: connection.memoryName,
+                        memory: connection.memoryName === null
+                            ? t("plugin.membase.settings.writesTo")
+                            : connection.memoryName,
                     path: directoryLabel(selectedDirectory),
                 }),
                 t("plugin.membase.settings.directories.confirmCount", { count }),

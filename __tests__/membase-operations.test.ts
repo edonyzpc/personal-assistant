@@ -3,7 +3,10 @@ import { TFile, type CachedMetadata } from "obsidian";
 
 import type { MembaseRequest } from "../src/membase/client";
 import { MembaseOperations, type MembaseRemovePreview } from "../src/membase/operations";
-import { MembaseSettingsError, type MembaseStoredSettings } from "../src/membase/settings";
+import {
+    MembaseSettingsError,
+    type MembaseStoredSettings,
+} from "../src/membase/settings";
 import {
     createMembaseSourceSnapshot,
     type MembaseSourceHost,
@@ -23,6 +26,12 @@ const createFile = (path: string): TFile => {
 };
 
 class TestSettings {
+    private readonly memory: MembaseStoredSettings["memory"];
+
+    constructor(memory: MembaseStoredSettings["memory"] = { name: "Memory", kind: "text" }) {
+        this.memory = memory;
+    }
+
     revision = 1;
     apiKey = "key-1";
     secretReference = "pa-membase-00000000000000000000000000000000";
@@ -39,7 +48,7 @@ class TestSettings {
         const settings: MembaseStoredSettings = {
             version: 1,
             secretReference: this.secretReference,
-            memory: { name: "Memory", kind: "text" },
+            memory: this.memory,
             informedVersion: "informed",
             directories: [...this.directories],
         };
@@ -60,11 +69,11 @@ interface RemoteDocument {
     learning?: { memory_name: string; status: string }[];
 }
 
-const remoteDocument = (id: string, customId: string): RemoteDocument => ({
+const remoteDocument = (id: string, customId: string, memoryName = "Memory"): RemoteDocument => ({
     id,
     kind: "file",
     custom_id: customId,
-    learning: [{ memory_name: "Memory", status: "succeeded" }],
+    learning: [{ memory_name: memoryName, status: "succeeded" }],
 });
 
 const customIdForContent = async (path: string, markdown: string) => {
@@ -113,13 +122,24 @@ const createHarness = (options: {
     fail?: (
         method: string,
         route: string,
-    ) => { status?: number; headers?: Record<string, string>; throw?: boolean } | undefined;
+    ) => {
+        status?: number;
+        headers?: Record<string, string>;
+        json?: unknown;
+        throw?: boolean;
+    } | undefined;
     onRequest?: (method: string, route: string) => void;
     nullAddId?: boolean;
     beforeRead?: () => void | Promise<void>;
     delayAddRegistration?: number;
+    followWritesTo?: boolean;
+    omitAddLearning?: boolean;
 }) => {
-    const settings = new TestSettings();
+    const settings = new TestSettings(
+        options.followWritesTo === true
+            ? null
+            : { name: "Memory", kind: "text" },
+    );
     const host = createHost({
         files: options.files,
         markdown: options.markdown,
@@ -142,14 +162,23 @@ const createHarness = (options: {
         const failure = options.fail?.(method, route);
         if (failure?.throw) throw new Error("network failed");
         if (failure?.status !== undefined) {
-            return { status: failure.status, json: {}, headers: failure.headers };
+            return {
+                status: failure.status,
+                json: failure.json ?? {},
+                headers: failure.headers,
+            };
         }
 
         if (route === "/v1/capabilities") {
             return {
                 status: 200,
                 json: {
-                    memories: [{ name: "Memory", kind: "text" }],
+                    memories: options.followWritesTo === true
+                        ? [
+                            { name: "Memory", kind: "text" },
+                            { name: "Other", kind: "text" },
+                        ]
+                        : [{ name: "Memory", kind: "text" }],
                     actions: [
                         "documents.list", "documents.get", "documents.add", "documents.delete",
                     ],
@@ -166,7 +195,9 @@ const createHarness = (options: {
             return {
                 status: 200,
                 json: {
-                    items: documents,
+                    items: options.omitAddLearning
+                        ? documents.map(({ learning: _learning, ...document }) => document)
+                        : documents,
                     partial: [],
                     has_more: false,
                     next_cursor: null,
@@ -178,16 +209,28 @@ const createHarness = (options: {
                 title: string; content: string; custom_id: string;
             };
             bodies.push(body);
+            const memoryName = options.followWritesTo === true
+                ? "Other"
+                : "Memory";
+            const learning = [{ memory_name: memoryName, status: "succeeded" }];
             const id = `doc-${documents.length + 1}`;
             const document: RemoteDocument = {
                 id,
                 kind: "file",
                 custom_id: body.custom_id,
-                learning: [{ memory_name: "Memory", status: "succeeded" }],
+                learning,
             };
             if (options.delayAddRegistration) delayedDocuments.push(document);
             else documents.push(document);
-            return { status: 202, json: { id: options.nullAddId ? null : id } };
+            return {
+                status: 202,
+                json: {
+                    id: options.nullAddId ? null : id,
+                    ...(options.followWritesTo === true && !options.omitAddLearning
+                        ? { learning }
+                        : {}),
+                },
+            };
         }
         if (route.endsWith("/delete")) {
             const id = decodeURIComponent(route.split("/")[3]);
@@ -424,6 +467,116 @@ describe("membase operations", () => {
         ]);
     });
 
+    it.each([false, true])(
+        "uploads before deleting only the old version in the server-selected memory (learning omitted: %p)",
+        async omitAddLearning => {
+            const file = createFile("Team/report.md");
+            const oldCustomId = await customIdForContent("Team/report.md", "old\n");
+            const harness = createHarness({
+                files: [file],
+                markdown: () => "current\n",
+                documents: [
+                    remoteDocument("first-library-id", oldCustomId, "Memory"),
+                    remoteDocument("second-library-id", oldCustomId, "Other"),
+                ],
+                followWritesTo: true,
+                omitAddLearning,
+            });
+
+            expect(await harness.operations.share(file)).toEqual({
+                status: "accepted",
+                removed: 1,
+            });
+            expect(harness.requests.filter(request => request.startsWith("POST "))).toEqual([
+                "POST /v1/documents/add",
+                "POST /v1/documents/second-library-id/delete",
+            ]);
+            if (omitAddLearning) {
+                expect(harness.requests).toContain("GET /v1/documents/doc-3");
+            }
+            expect(harness.documents.map(document => document.id)).toEqual([
+                "first-library-id",
+                "doc-3",
+            ]);
+        },
+    );
+
+    it("keeps old versions when an accepted receipt cannot be verified", async () => {
+        const file = createFile("Team/report.md");
+        const oldCustomId = await customIdForContent("Team/report.md", "old\n");
+        const harness = createHarness({
+            files: [file],
+            markdown: () => "current\n",
+            documents: [
+                remoteDocument("first-library-id", oldCustomId, "Memory"),
+                remoteDocument("second-library-id", oldCustomId, "Other"),
+            ],
+            followWritesTo: true,
+            omitAddLearning: true,
+            fail: (method, route) => (
+                method === "GET" && route === "/v1/documents/doc-3"
+                    ? { status: 404 }
+                    : undefined
+            ),
+        });
+
+        expect(await harness.operations.share(file)).toEqual({
+            status: "failed",
+            failed: 1,
+            skipped: 0,
+            reason: "not-found",
+        });
+        expect(harness.requests.filter(request => request.endsWith("/delete"))).toEqual([]);
+        expect(harness.documents.map(document => document.id)).toEqual([
+            "first-library-id",
+            "second-library-id",
+            "doc-3",
+        ]);
+    });
+
+    it("stops a batch without deleting old versions when the write target is required", async () => {
+        const file = createFile("Team/report.md");
+        const oldCustomId = await customIdForContent("Team/report.md", "old\n");
+        const harness = createHarness({
+            files: [file],
+            markdown: () => "current\n",
+            documents: [
+                remoteDocument("first-library-id", oldCustomId, "Memory"),
+                remoteDocument("second-library-id", oldCustomId, "Other"),
+            ],
+            followWritesTo: true,
+            fail: (method, route) => (
+                method === "POST" && route === "/v1/documents/add"
+                    ? {
+                        status: 422,
+                        json: { error: { code: "write_target_required" } },
+                    }
+                    : undefined
+            ),
+        });
+        harness.settings.directories = ["Team"];
+        const batch = harness.operations.createBatch(() => true);
+        const expected = {
+            status: "failed",
+            failed: 1,
+            skipped: 0,
+            reason: "write-target-required",
+            stopBatch: true,
+        } as const;
+
+        expect(await batch.sync(file)).toEqual(expected);
+        const requestCountAfterFirstSync = harness.requests.length;
+        expect(await batch.sync(file)).toEqual(expected);
+        expect(harness.requests).toHaveLength(requestCountAfterFirstSync);
+        expect(harness.requests.filter(request => request.startsWith("POST ")))
+            .toEqual(["POST /v1/documents/add"]);
+        expect(harness.requests.filter(request => request.endsWith("/delete"))).toEqual([]);
+        expect(harness.documents.map(document => document.id)).toEqual([
+            "first-library-id",
+            "second-library-id",
+        ]);
+    });
+
     it("replaces an old version only after detail verification and reports a gap when upload is unknown", async () => {
         const file = createFile("Team/report.md");
         let markdown = "new\n";
@@ -566,6 +719,59 @@ describe("membase operations", () => {
             "POST /v1/documents/remove-id/delete",
         ]);
         expect(harness.documents.map(document => document.id)).toEqual(["covered-id", "doc-3"]);
+    });
+
+    it("rejects active remove when same-source documents span multiple memories", async () => {
+        const file = createFile("Team/report.md");
+        const oldCustomId = await customIdForContent("Team/report.md", "old\n");
+        const confirm = jest.fn(async (_preview: MembaseRemovePreview) => true);
+        const harness = createHarness({
+            files: [file],
+            markdown: () => "current\n",
+            documents: [
+                remoteDocument("memory-id", oldCustomId, "Memory"),
+                remoteDocument("other-id", oldCustomId, "Other"),
+            ],
+            followWritesTo: true,
+        });
+
+        expect(await harness.operations.remove(file, confirm)).toEqual({
+            status: "failed",
+            reason: "memory-ambiguous",
+        });
+        expect(confirm).not.toHaveBeenCalled();
+        expect(harness.requests.filter(request => request.endsWith("/delete"))).toEqual([]);
+    });
+
+    it("confirms and removes only a verified multi-memory scope", async () => {
+        const file = createFile("Team/report.md");
+        const olderCustomId = await customIdForContent("Team/report.md", "older\n");
+        const oldCustomId = await customIdForContent("Team/report.md", "old\n");
+        const confirm = jest.fn(async (_preview: MembaseRemovePreview) => true);
+        const harness = createHarness({
+            files: [file],
+            markdown: () => "current\n",
+            documents: [
+                remoteDocument("older-id", olderCustomId, "Other"),
+                remoteDocument("old-id", oldCustomId, "Other"),
+            ],
+            followWritesTo: true,
+        });
+
+        expect(await harness.operations.remove(file, confirm)).toEqual({
+            status: "removed",
+            removed: 2,
+        });
+        expect(confirm).toHaveBeenCalledWith({
+            memoryName: "Other",
+            path: "Team/report.md",
+            count: 2,
+        });
+        expect(harness.requests.filter(request => request.endsWith("/delete"))).toEqual([
+            "POST /v1/documents/old-id/delete",
+            "POST /v1/documents/older-id/delete",
+        ]);
+        expect(harness.documents).toEqual([]);
     });
 
     it("does not replay a confirmed remove after the confirmed member set changes", async () => {

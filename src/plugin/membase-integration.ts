@@ -76,8 +76,10 @@ const RESULT_REASON_MESSAGES: Partial<Record<string, PluginMessageKey>> = {
     "invalid-capabilities": "plugin.membase.settings.error.capabilities",
     "invalid-response": "plugin.membase.reason.response",
     "incomplete-response": "plugin.membase.reason.response",
+    "write-target-required": "plugin.membase.settings.error.writeTargetRequired",
     "invalid-input": "plugin.membase.reason.invalidInput",
     "gate-rejected": "plugin.membase.reason.notActive",
+    "memory-ambiguous": "plugin.membase.reason.memoryAmbiguous",
 };
 
 /** Owns Obsidian lifetime, menu dispatch, confirmation and user-facing feedback. */

@@ -93,14 +93,7 @@ describe("Membase REST client", () => {
     });
 
     it.each([
-        [
-            "multiple memories",
-            {
-                memories: [{ name: MEMORY_NAME, kind: "text" }, { name: "Other", kind: "text" }],
-                actions: [...ACTIONS],
-                private: PRIVATE_ERROR,
-            },
-        ],
+        ["no text memory", { memories: [], actions: [...ACTIONS], private: PRIVATE_ERROR }],
         [
             "a non-text memory",
             {
@@ -128,6 +121,40 @@ describe("Membase REST client", () => {
         expect(error.message).not.toContain(API_KEY);
         expect(error.message).not.toContain(PRIVATE_ERROR);
         expect(request).toHaveBeenCalledTimes(1);
+    });
+
+    it("accepts multiple text memories without selecting a write target", async () => {
+        const request = jest.fn(async (_input: RecordedRequest) => ({
+            status: 200,
+            json: {
+                memories: [{ name: MEMORY_NAME, kind: "text" }, { name: "Other", kind: "text" }],
+                actions: [...ACTIONS],
+            },
+        }));
+        const admission = gate();
+
+        const result = await client(request).capabilities(admission);
+
+        expect(result).toEqual({ memory: null, actions: [...ACTIONS] });
+        expect(request).toHaveBeenCalledTimes(1);
+        expect(admission.beforeRequest).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps a lone text memory fixed when capabilities include media", async () => {
+        const request = jest.fn(async (_input: RecordedRequest) => ({
+            status: 200,
+            json: {
+                memories: [
+                    { name: MEMORY_NAME, kind: "text" },
+                    { name: "Attachment", kind: "media" },
+                ],
+                actions: [...ACTIONS],
+            },
+        }));
+
+        const result = await client(request).capabilities(gate());
+
+        expect(result).toEqual(capabilities());
     });
 
     it("reports a provider Retry-After hint without retrying a 429 response", async () => {

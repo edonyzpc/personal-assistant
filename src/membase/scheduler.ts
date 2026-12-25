@@ -221,7 +221,7 @@ export class MembaseScheduler {
 
     private applyCredentialSnapshot(snapshot: MembaseCredentialSnapshot): void {
         this.directories = snapshot.settings.directories;
-        this.memoryName = snapshot.settings.memory.name;
+        this.memoryName = snapshot.settings.memory?.name ?? null;
     }
 
     private stopForUnavailableCredential(): void {

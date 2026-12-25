@@ -10,7 +10,8 @@ export const MEMBASE_INFORMED_VERSION = "2026-12-23";
 export interface MembaseStoredSettings {
     version: 1;
     secretReference: string;
-    memory: { name: string; kind: "text" };
+    /** Null means writes follow the service-selected target across multiple text Memories. */
+    memory: { name: string; kind: "text" } | null;
     informedVersion: string;
     directories: string[];
 }
@@ -39,7 +40,7 @@ export class MembaseSettingsError extends Error {
 
 export interface MembaseSettingsInput {
     apiKey: string;
-    memoryName: string;
+    memoryName: string | null;
     informedVersion: string;
     directories: readonly string[];
 }
@@ -70,8 +71,14 @@ function parseSettings(value: unknown): MembaseStoredSettings | null {
     if (!record || record.version !== 1 || typeof record.secretReference !== "string"
         || !SECRET_REFERENCE_PATTERN.test(record.secretReference)) return null;
 
-    const memory = object(record.memory);
-    if (!memory || typeof memory.name !== "string" || !memory.name || memory.kind !== "text") return null;
+    let memory: MembaseStoredSettings["memory"] = null;
+    if (record.memory !== null) {
+        const raw = object(record.memory);
+        if (!raw || typeof raw.name !== "string" || !raw.name || raw.kind !== "text") {
+            return null;
+        }
+        memory = { name: raw.name, kind: "text" };
+    }
     if (typeof record.informedVersion !== "string" || !record.informedVersion) return null;
     const directories = parseDirectories(record.directories);
     if (!directories) return null;
@@ -79,7 +86,7 @@ function parseSettings(value: unknown): MembaseStoredSettings | null {
     return {
         version: 1,
         secretReference: record.secretReference,
-        memory: { name: memory.name, kind: "text" },
+        memory,
         informedVersion: record.informedVersion,
         directories,
     };
@@ -125,7 +132,8 @@ export class MembaseSettings {
     async save(input: MembaseSettingsInput, gate: MembaseRequestGate): Promise<void> {
         if (this.changing > 0) throw new MembaseSettingsError("changing");
         if (typeof input.apiKey !== "string" || !input.apiKey
-            || typeof input.memoryName !== "string" || !input.memoryName
+            || (input.memoryName !== null
+                && (typeof input.memoryName !== "string" || !input.memoryName))
             || input.informedVersion !== MEMBASE_INFORMED_VERSION) {
             throw new MembaseSettingsError("invalid-input");
         }
@@ -135,7 +143,11 @@ export class MembaseSettings {
         this.changing += 1;
         try {
             const capabilities = await this.dependencies.verifyCredentials(input.apiKey, gate);
-            if (capabilities.memory.name !== input.memoryName || capabilities.memory.kind !== "text") {
+            const targetMatches = input.memoryName === null
+                ? capabilities.memory === null
+                : capabilities.memory?.name === input.memoryName
+                    && capabilities.memory.kind === "text";
+            if (!targetMatches) {
                 throw new MembaseSettingsError("target-mismatch");
             }
             try {
@@ -153,7 +165,9 @@ export class MembaseSettings {
             const settings: MembaseStoredSettings = {
                 version: 1,
                 secretReference,
-                memory: { name: input.memoryName, kind: "text" },
+                memory: input.memoryName === null
+                    ? null
+                    : { name: input.memoryName, kind: "text" },
                 informedVersion: input.informedVersion,
                 // A new target cannot inherit directory authorization.
                 directories: [],
@@ -249,7 +263,11 @@ export class MembaseSettings {
             throw new MembaseSettingsError("secret-unavailable");
         }
         if (!apiKey) throw new MembaseSettingsError("missing-secret");
-        return { revision: this.revision, apiKey, settings };
+        return {
+            revision: this.revision,
+            apiKey,
+            settings,
+        };
     }
 
     async getCredentialStatus(): Promise<MembaseCredentialStatus> {

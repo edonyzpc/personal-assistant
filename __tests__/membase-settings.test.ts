@@ -125,6 +125,24 @@ describe("Membase device settings", () => {
         expect((await snapshot(app.settings)).apiKey).toBe(API_KEY);
     });
 
+    it("stores and returns explicit multi-memory follow mode", async () => {
+        const app = setup();
+        app.verifyCredentials.mockImplementationOnce(async (): Promise<MembaseCapabilities> => ({
+            ...CAPABILITIES,
+            memory: null,
+        }));
+
+        await app.settings.save({
+            apiKey: API_KEY,
+            memoryName: null,
+            informedVersion: MEMBASE_INFORMED_VERSION,
+            directories: [],
+        }, app.gate);
+
+        expect(app.stored).toMatchObject({ memory: null, directories: [] });
+        expect((await snapshot(app.settings)).settings.memory).toBeNull();
+    });
+
     it("clears directory authorization when connecting a new target", async () => {
         const app = setup();
 
@@ -273,6 +291,12 @@ describe("Membase device settings", () => {
 
     it.each([
         { name: "corrupt record", stored: { version: 1, secretReference: 7 } },
+        { name: "missing memory", stored: {
+            version: 1,
+            secretReference: "pa-membase-00000000000000000000000000000001",
+            informedVersion: MEMBASE_INFORMED_VERSION,
+            directories: [],
+        } },
         { name: "missing secret", stored: {
             version: 1,
             secretReference: "pa-membase-00000000000000000000000000000001",
@@ -282,10 +306,16 @@ describe("Membase device settings", () => {
         } },
     ])("does not fall back to an unusable authorization for $name", async ({ stored }) => {
         const app = setup({ initial: stored });
+        const missingMemory = stored.memory === undefined;
+        if (missingMemory) {
+            app.secrets.set("pa-membase-00000000000000000000000000000001", API_KEY);
+        }
 
-        expect(await app.settings.getCredentialStatus()).toBe(stored.secretReference === 7 ? "invalid-record" : "missing-secret");
+        expect(await app.settings.getCredentialStatus()).toBe(stored.secretReference === 7 || missingMemory
+            ? "invalid-record"
+            : "missing-secret");
         await expect(app.settings.getCredentialSnapshot()).rejects.toThrow(MembaseSettingsError);
-        expect(app.secrets.size).toBe(0);
+        if (!missingMemory) expect(app.secrets.size).toBe(0);
     });
 
     it("disconnect invalidates first, removes local authorization and its own secret, and makes no request", async () => {
