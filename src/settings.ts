@@ -10,6 +10,7 @@ import {
 import {
     mountFeaturedImageOptionsEditor,
     type FeaturedImageDefaultsPatch,
+    type FeaturedImageOptionsModalHost,
 } from "./settings/featured-image-options-modal";
 import { mountGraphOptionsEditor, type GraphOptionsPatch } from "./settings/graph-options-modal";
 
@@ -19,11 +20,11 @@ import type {
 } from "./ai-services/plugin-configuration";
 import type { APITokenCacheState } from "./ai-services/ai-utils";
 import {
-    AI_PURPOSES,
     type AIConnection,
     type AIPurpose,
     type AIConnectionsSettings,
 } from "./ai-services/ai-connection-types";
+import { resolveAIConnection } from "./ai-services/ai-connection-resolver";
 import type { PluginAIConfiguration } from "./ai-services/plugin-configuration";
 import {
     AIConnectionsSettingsView,
@@ -49,16 +50,14 @@ import { confirmUserAction } from "./confirm";
 import {
     PAGELET_DEFAULTS,
     mergePageletSettings,
-    renderPageletSaveLocation,
     renderPageletSourceExclusions,
     renderPageletPreferences,
     type PageletSettings,
-    type PageletSettingFactory,
 } from "./settings/pagelet";
 import { getPageletUiLanguage } from "./locales/pagelet";
 import { getPluginUiLanguage, pluginT, type PluginMessageKey, type PluginLookupKey } from "./locales/plugin";
 import { LEGACY_CONFIG_DIR } from "./obsidian-paths";
-import { getPlatformDocument, getPlatformLocalStorage } from "./platform-dom";
+import { getPlatformDocument } from "./platform-dom";
 import { MOCK_LICENSE_TIER, type AgentCapabilityTier } from "./ai-services/capability-types";
 import {
     QUICK_CAPTURE_DEFAULTS,
@@ -87,7 +86,7 @@ import type {
 } from "./pa/memory-control-center";
 import type { MemoryRecordActionResult } from "./memory/plugin-governance-actions";
 import type { SettingsPermissionPatch } from "./plugin/settings-persistence";
-import type { MemoryManager } from "./memory-manager";
+import type { MemoryManager, MemoryStatusSnapshot } from "./memory-manager";
 import type { VSS } from "./vss";
 import {
     normalizeMaintenanceMoveActionLog,
@@ -903,6 +902,7 @@ interface SettingsPageletHost {
         modelTurns: number;
         toolCalls: number;
     }>;
+    isBackgroundDiscoveryEnabled(): boolean;
 }
 
 interface SettingsAIConfigurationHost {
@@ -939,6 +939,8 @@ interface SettingsFeatureHost {
 interface SettingsMemoryHost {
     readonly memoryManager: MemoryManager | null;
     readonly vss: VSS | null;
+    onSettingsChanged?(listener: () => void | Promise<void>): () => void;
+    onMemoryStatusChanged?(listener: () => void | Promise<void>): () => void;
     setMemoryAutoAcceptPaused(paused: boolean): Promise<void>;
     updateMemoryStatusBar(): Promise<void>;
     showTechnicalMemoryStatus(): Promise<void>;
@@ -976,9 +978,11 @@ export type SettingsPluginHost = Plugin
     & SettingsMemoryHost;
 
 type SettingsDetailId =
+    | "memory"
+    | "pagelet"
+    | "capture"
     | "graph-options"
     | "image-defaults"
-    | "image-path"
     | "statistics"
     | "memory-management"
     | "source-scope"
@@ -1000,8 +1004,6 @@ export class SettingTab extends PluginSettingTab {
     private memoryAdvancedContainer: HTMLDivElement | null = null;
     private memoryPreferenceStatus: HTMLElement | null = null;
     private featuredImageContainer: HTMLDivElement | null = null;
-    private pageletSaveLocationContainer: HTMLElement | null = null;
-    private pageletSourceExclusionsContainer: HTMLElement | null = null;
     private memoryModelTextControl: { inputEl: HTMLInputElement; setValue(value: string): unknown } | null = null;
     private apiTokenSecretModal: (Modal & { closeSafely(): void }) | null = null;
     private memoryControlCenterGeneration = 0;
@@ -1010,7 +1012,8 @@ export class SettingTab extends PluginSettingTab {
     private memoryControlCenterRefresh: (() => void) | null = null;
     private memoryRecoveryContainer: HTMLElement | null = null;
     private pageletPreferencesContainer: HTMLElement | null = null;
-    private pendingSettingsGroup: { id: string; targetId?: string } | null = null;
+    private pageletPreferencesRefresh: (() => void) | null = null;
+    private pendingSettingsGroup: { id: string; targetId?: string; external?: boolean } | null = null;
     private pendingSettingsAIDetail: {
         target: AIPurpose | "default";
         containerEl: HTMLElement;
@@ -1018,30 +1021,35 @@ export class SettingTab extends PluginSettingTab {
     private pendingMemoryControlCenterTargetId: string | null = null;
     private pendingMemoryControlCenterNavigationLifetime = 0;
     private memoryControlCenterNavigationLifetime = 0;
-    private settingsGroupSummaries = new Map<string, HTMLElement>();
+    private readonly settingsNavSummaries = new Map<string, HTMLElement>();
     private settingsScrollRoot: HTMLElement | null = null;
     private settingsLayout: HTMLElement | null = null;
     private settingsDetailPage: HTMLElement | null = null;
     private activeDetailId: SettingsDetailId | null = null;
-    private activeDetailTrigger: HTMLElement | null = null;
-    private settingsOverviewScrollTop = 0;
+    private detailHeading: HTMLElement | null = null;
+    private readonly settingsNavStack: Array<{
+        id: SettingsDetailId | null;
+        trigger: HTMLElement | null;
+        scrollTop: number;
+    }> = [];
     private settingsDetailKeydownHandler: ((event: KeyboardEvent) => void) | null = null;
     private readonly settingsDetailContainers = new Map<string, HTMLElement>();
     private readonly disposeSettingsDetails = new Map<string, () => void>();
     private readonly settingsDetailTriggers = new Map<SettingsDetailId, HTMLElement>();
     private aiProviderPresetDropdown: { setValue(value: string): unknown } | null = null;
     private aiConnectionSummarySetting: { setDesc(value: string): unknown } | null = null;
-    private aiConfigurationEntrySetting: { setDesc(value: string): unknown } | null = null;
     private aiConnectionsView: AIConnectionsSettingsView | null = null;
     private settingsDetailBack: HTMLButtonElement | null = null;
-    private aiMemoryReturnContext: { scrollTop: number } | null = null;
     private pendingAISelection: PendingAISelection | null = null;
     private readonly pendingAIAssetCreations = new Map<string, PendingAISelection>();
     private settingsDetailTitleOverride: string | null = null;
-    private readonly settingsDetailHeadings = new Map<SettingsDetailId, HTMLElement>();
-    private featuredImageDefaultsSetting: { setDesc(value: string): unknown } | null = null;
     private disposeGhostSettings: GhostSettingsDisposer | null = null;
     private disposeMembaseSettings: MembaseSettingsDisposer | null = null;
+    private retrievalDescription: HTMLElement | null = null;
+    private imageDescription: HTMLElement | null = null;
+    private refreshImageOptions: (() => void) | null = null;
+    private memoryDetailStatusContainer: HTMLElement | null = null;
+    private settingsStatusUnsubscribe: (() => void) | null = null;
 
     // Set by rebuildQwenOptions(); invoked by Base URL onChange.
     private refreshQwenResponseOptionAvailability: ((baseURL?: string) => void) | null = null;
@@ -1103,99 +1111,153 @@ export class SettingTab extends PluginSettingTab {
 
     openGroup(groupId: string, memoryTargetId?: string, options: { external?: boolean } = {}): void {
         this.pendingSettingsAIDetail = null;
-        const requestedId = groupId.trim();
-        const activeIsMemory = this.activeDetailId === "memory-management" || this.activeDetailId === "memory-maintenance";
-        const preserveAIReturn = options.external !== true && requestedId === "memory-personalization"
-            && activeIsMemory && this.aiMemoryReturnContext !== null;
-        if (!preserveAIReturn) this.aiMemoryReturnContext = null;
-        if (this.activeDetailId) this.closeSettingsDetail({ preserveAIReturn });
-        const normalizedTargetId = memoryTargetId?.trim();
-        const normalizedId = requestedId === "memory-personalization"
-            ? normalizedTargetId === "memory-data-recovery" ? "system" : "data-privacy"
-            : requestedId === "appearance" ? "data-privacy" : requestedId;
-        if (requestedId === "memory-personalization") {
-            this.openSettingsDetail(normalizedTargetId === "memory-data-recovery"
-                ? "memory-maintenance"
-                : "memory-management");
-        }
-        if (!normalizedId) return;
-        if (normalizedTargetId) {
-            this.pendingMemoryControlCenterTargetId = normalizedTargetId;
-            this.pendingMemoryControlCenterNavigationLifetime = this.memoryControlCenterNavigationLifetime;
-        }
-        const details = this.containerEl.querySelector(`#pa-settings-group-${normalizedId}`);
-        if (!details || details.tagName.toLowerCase() !== "details") {
-            this.pendingSettingsGroup = { id: requestedId, targetId: normalizedTargetId };
+        const id = groupId.trim();
+        const targetId = memoryTargetId?.trim();
+        if (!this.settingsVisible || !this.settingsLayout) {
+            this.pendingSettingsGroup = { id, targetId, external: options.external };
             return;
         }
         this.pendingSettingsGroup = null;
-        (details as HTMLDetailsElement).open = true;
-        this.persistGroupCollapseState(normalizedId, false);
-        const summary = details.querySelector("summary");
-        if (summary) {
-            this.scrollSettingsSummaryIntoView(
-                summary,
-                this.settingsScrollBehavior(),
-            );
+        switch (id) {
+            case "memory-personalization":
+                this.openSettingsDetail(targetId === "memory-data-recovery" ? "memory-maintenance" : "memory-management",
+                    undefined, { ...options, targetId });
+                break;
+            case "memory":
+                this.openSettingsDetail("memory", undefined, options);
+                break;
+            case "features":
+                this.openSettingsDetail("pagelet", undefined, options);
+                break;
+            case "appearance":
+                this.openSettingsDetail("capture", undefined, { ...options, targetId: "record-format" });
+                break;
+            case "data-privacy":
+            case "pagelet-scope":
+                this.openSettingsDetail("source-scope", undefined,
+                    { ...options, targetId: id === "pagelet-scope" ? "pagelet" : "global" });
+                break;
+            case "system":
+            case "ai-provider": {
+                this.settingsNavStack.length = 0;
+                this.showSettingsPage(null);
+                const target = id === "system"
+                    ? this.containerEl.querySelector<HTMLElement>("#pa-settings-group-advanced")
+                    : this.settingsDetailTriggers.get("ai-connections");
+                this.focusSettingsTarget(target);
+                break;
+            }
         }
-        if (!normalizedTargetId) {
-            summary?.focus?.({ preventScroll: true });
-        }
-        if (requestedId === "memory-personalization" && !normalizedTargetId) {
-            this.expandSettingsTarget(this.containerEl.querySelector("#pa-settings-memory-management"));
-        } else if (requestedId === "appearance") {
-            this.expandSettingsTarget(this.containerEl.querySelector("#pa-settings-save-format"));
-        }
-        this.focusPendingMemoryControlCenterTarget(this.memoryControlCenterSnapshotReady);
     }
 
     openAIDetail(target: AIPurpose | "default" = "default"): void {
         this.pendingSettingsGroup = null;
-        if (!this.settingsVisible || !this.settingsDetailPage || !this.settingsLayout) {
+        if (!this.settingsVisible || !this.settingsLayout) {
             this.pendingSettingsAIDetail = { target, containerEl: this.containerEl };
             return;
         }
         this.pendingSettingsAIDetail = null;
-        this.openSettingsDetail("ai-connections");
-        this.aiConnectionsView?.focusSelectionTarget(target);
+        this.openSettingsDetail("ai-connections", undefined, { external: true, aiPurpose: target });
     }
 
-    private openSettingsDetail(id: SettingsDetailId, trigger?: HTMLElement): void {
+    private openSettingsDetail(
+        id: SettingsDetailId,
+        trigger?: HTMLElement,
+        options: { external?: boolean; targetId?: string; aiPurpose?: AIPurpose | "default" } = {},
+    ): void {
+        const source = this.activeDetailId;
+        const stack = this.settingsNavStack;
+        if (options.external) {
+            const home = id === "memory-management" || id === "memory-maintenance" ? "memory" : id;
+            stack.length = 0;
+            stack.push({ id: null, trigger: this.settingsDetailTriggers.get(home) ?? null, scrollTop: 0 });
+        } else if (source !== id) {
+            const earlier = stack.findIndex(item => item.id === id);
+            if (earlier >= 0) {
+                stack.splice(earlier);
+            } else {
+                stack.push({
+                    id: source,
+                    trigger: trigger ?? this.settingsDetailTriggers.get(id) ?? null,
+                    scrollTop: this.settingsScrollRoot?.scrollTop ?? 0,
+                });
+            }
+        }
+        if (source !== id) this.showSettingsPage(id);
+        const target = options.targetId;
+        if (id === "memory-management" || id === "memory-maintenance") {
+            this.pendingMemoryControlCenterTargetId = target || null;
+            this.pendingMemoryControlCenterNavigationLifetime = this.memoryControlCenterNavigationLifetime;
+            if (target) this.focusPendingMemoryControlCenterTarget(this.memoryControlCenterSnapshotReady);
+        } else if (id === "ai-connections" && options.aiPurpose) {
+            this.aiConnectionsView?.focusSelectionTarget(options.aiPurpose);
+        } else if (id === "source-scope" && target) {
+            this.focusSettingsTarget(this.settingsDetailContainers.get(id)
+                ?.querySelector<HTMLElement>(`[data-pa-scope-section="${target}"]`), "start");
+        } else if (id === "capture" && target === "record-format") {
+            this.focusSettingsTarget(this.containerEl.querySelector<HTMLElement>("#pa-settings-save-format"), "start");
+        }
+        if (source === id) this.updateSettingsDetailBack();
+    }
+
+    private focusSettingsTarget(target: HTMLElement | null | undefined, block: ScrollLogicalPosition = "center"): void {
+        target?.focus?.({ preventScroll: true });
+        target?.scrollIntoView?.({ behavior: this.settingsScrollBehavior(), block });
+    }
+
+    private showSettingsPage(id: SettingsDetailId | null, scrollTop = 0, trigger?: HTMLElement | null): void {
         const page = this.settingsDetailPage;
         const layout = this.settingsLayout;
         if (!page || !layout) return;
-        const body = page.findAll(".pa-settings-detail-page__body")[0];
-        if (!body) return;
+        const previous = this.activeDetailId;
+        this.advanceMemoryNavigationLifetime();
+        if (previous === "membase") this.disposeMembaseSettingsDetail(true);
+        if (previous === "ghost") this.disposeGhostSettings?.clearSensitiveDraft();
+        if (previous === "ai-connections") this.aiConnectionsView?.deactivate();
         this.settingsDetailTitleOverride = null;
-        const hasCachedDetail = this.settingsDetailContainers.has(id);
-        let container = this.settingsDetailContainers.get(id);
-        if (!container) {
-            container = body.createDiv({
+        this.activeDetailId = id;
+        layout.hidden = id !== null;
+        page.hidden = id === null;
+        if (id && !this.settingsDetailContainers.has(id)) {
+            const panel = page.findAll(".pa-settings-detail-page__body")[0].createDiv({
                 cls: "pa-settings-detail-page__panel",
                 attr: { "data-settings-detail": id },
             });
-            this.settingsDetailContainers.set(id, container);
-            this.mountSettingsDetail(id, container);
+            this.settingsDetailContainers.set(id, panel);
+            this.mountSettingsDetail(id, panel);
         }
-        if (this.activeDetailId !== id) this.advanceMemoryNavigationLifetime();
-        if (!this.activeDetailId) this.settingsOverviewScrollTop = this.settingsScrollRoot?.scrollTop ?? 0;
-        layout.hidden = true;
-        page.hidden = false;
-        for (const [detailId, detailContainer] of this.settingsDetailContainers) {
-            detailContainer.hidden = detailId !== id;
-        }
-        this.activeDetailId = id;
-        this.activeDetailTrigger = trigger ?? this.settingsDetailTriggers.get(id) ?? null;
-        this.settingsScrollRoot?.scrollTo?.({ top: 0, behavior: "auto" });
-        page.findAll(".pa-settings-detail-page__back")[0]?.focus?.({ preventScroll: true });
+        for (const [key, panel] of this.settingsDetailContainers) panel.hidden = key !== id;
+        if (id === "ai-connections") this.aiConnectionsView?.activate();
+        if (id === "pagelet") this.pageletPreferencesRefresh?.();
+        if (id === "image-defaults") this.refreshImageOptions?.();
+        if (id === null || id === "memory") this.refreshSettingsGroupSummaries();
         this.updateSettingsDetailBack();
-        if (id === "ai-connections" && hasCachedDetail) this.aiConnectionsView?.activate();
+        this.settingsScrollRoot?.scrollTo?.({ top: scrollTop, behavior: "auto" });
+        const fallback = id ? this.settingsDetailBack : layout.querySelector<HTMLElement>(".pa-settings-home-title");
+        if (id && trigger?.isConnected === false && trigger.dataset.paDetail) {
+            trigger = this.settingsDetailContainers.get(id)
+                ?.querySelector<HTMLElement>(`[data-pa-detail="${trigger.dataset.paDetail}"]`);
+        }
+        const focus = trigger && trigger.isConnected !== false && !trigger.closest?.("[hidden]") ? trigger : fallback;
+        focus?.focus?.({ preventScroll: true });
+        if (focus === trigger) focus?.scrollIntoView?.({ block: "nearest" });
     }
 
     private premountSettingsDetails(): void {
         const body = this.settingsDetailPage?.findAll(".pa-settings-detail-page__body")[0];
         if (!body) return;
-        for (const id of ["memory-management", "source-scope", "statistics", "memory-maintenance", "about-legal"] as const) {
+        const initial: SettingsDetailId[] = [
+            "memory-management",
+            "source-scope",
+            "statistics",
+            "memory-maintenance",
+            "memory",
+            "pagelet",
+            "capture",
+            "about-legal",
+        ];
+        if (!this.plugin.getAIConnectionsController?.()) initial.push("ai-connections");
+        for (const id of initial) {
             if (this.settingsDetailContainers.has(id)) continue;
             const container = body.createDiv({
                 cls: "pa-settings-detail-page__panel",
@@ -1229,34 +1291,9 @@ export class SettingTab extends PluginSettingTab {
         this.settingsDetailKeydownHandler = null;
     }
 
-    private closeSettingsDetail(options: { preserveAIReturn?: boolean } = {}): void {
-        const id = this.activeDetailId;
-        this.settingsDetailTitleOverride = null;
-        if (id) this.advanceMemoryNavigationLifetime();
-        if (id === "membase") this.disposeMembaseSettingsDetail(true);
-        if (id === "ghost") this.disposeGhostSettings?.clearSensitiveDraft();
-        if (id === "ai-connections") this.aiConnectionsView?.deactivate();
-        const aiReturn = options.preserveAIReturn === true
-            || ((id === "memory-management" || id === "memory-maintenance") && this.aiMemoryReturnContext !== null)
-            ? this.aiMemoryReturnContext
-            : null;
-        if (!options.preserveAIReturn) this.aiMemoryReturnContext = null;
-        const page = this.settingsDetailPage;
-        const layout = this.settingsLayout;
-        if (page && layout) {
-            page.hidden = true;
-            layout.hidden = false;
-            this.settingsScrollRoot?.scrollTo?.({ top: this.settingsOverviewScrollTop, behavior: "auto" });
-        }
-        this.activeDetailId = null;
-        this.activeDetailTrigger?.focus?.({ preventScroll: true });
-        this.activeDetailTrigger = null;
-        if (aiReturn && !options.preserveAIReturn) {
-            this.openSettingsDetail("ai-connections");
-            this.settingsScrollRoot?.scrollTo?.({ top: aiReturn.scrollTop, behavior: "auto" });
-            this.aiMemoryReturnContext = null;
-            this.aiConnectionsView?.refreshOverview();
-        }
+    private closeSettingsDetail(): void {
+        const source = this.settingsNavStack.pop();
+        this.showSettingsPage(source?.id ?? null, source?.scrollTop, source?.trigger);
     }
 
     closeMembaseSettings(): void {
@@ -1274,18 +1311,14 @@ export class SettingTab extends PluginSettingTab {
     }
 
     private updateSettingsDetailBack(): void {
-        if (!this.settingsDetailBack) return;
-        const label = (this.activeDetailId === "ai-connections" && this.aiConnectionsView?.hasSubpage())
-            || (this.aiMemoryReturnContext !== null && (this.activeDetailId === "memory-management" || this.activeDetailId === "memory-maintenance"))
-            ? this.t("plugin.settings.detail.backToAI")
-            : this.t("plugin.settings.detail.back");
-        const labelElement = this.settingsDetailBack.querySelector(".pa-settings-detail-page__back-label");
-        labelElement?.setText?.(label);
-        if (!labelElement) this.settingsDetailBack.textContent = label;
-        const activeDetailId = this.activeDetailId;
-        if (activeDetailId === null) return;
-        const heading = this.settingsDetailHeadings.get(activeDetailId);
-        heading?.setText?.(this.settingsDetailTitleOverride ?? this.settingsDetailTitle(activeDetailId));
+        if (!this.settingsDetailBack || !this.activeDetailId) return;
+        const parent = this.activeDetailId === "ai-connections" && this.aiConnectionsView?.hasSubpage()
+            ? "ai-connections" : this.settingsNavStack.at(-1)?.id;
+        const source = parent ? this.settingsDetailTitle(parent) : this.t("plugin.settings.home.title");
+        this.settingsDetailBack.setAttr("aria-label", this.t("plugin.settings.detail.backTo", { source }));
+        if (this.detailHeading) {
+            this.detailHeading.textContent = this.settingsDetailTitleOverride ?? this.settingsDetailTitle(this.activeDetailId);
+        }
     }
 
     private requestSettingsDetailBack(): void {
@@ -1331,10 +1364,12 @@ export class SettingTab extends PluginSettingTab {
         callbacks: { close(): void; cancel(): void },
     ): () => void {
         const plugin = this.plugin;
-        const heading = container.createEl("h2", { text: this.settingsDetailTitle(id) });
-        this.settingsDetailHeadings.set(id, heading);
         const editor = container.createDiv();
         if (id === "ai-connections") {
+            if (!plugin.getAIConnectionsController?.()) {
+                this.renderAISection(editor);
+                return () => editor.empty();
+            }
             const root = editor.createDiv({ cls: "pa-ai-connections" });
             const view = new AIConnectionsSettingsView(root, {
                 app: this.app,
@@ -1359,14 +1394,26 @@ export class SettingTab extends PluginSettingTab {
                 getConnectionTaskCount: id => plugin.imageGenerationService?.getUnfinishedTaskCount(id) ?? Promise.resolve(undefined),
                 onCommitted: () => {
                     this.refreshSettingsGroupSummaries();
-                    this.refreshAIConfigurationEntry();
-                    this.featuredImageDefaultsSetting?.setDesc(this.featuredImageDefaultsDescription());
                 },
                 isMemoryActive: () => Boolean(plugin.memoryManager?.getActivePreparationStatus()),
-                openMemoryDetails: () => this.openMemoryFromAI(),
+                openMemoryDetails: trigger => this.openSettingsDetail("memory", trigger),
+                renderSetupLinks: (parent) => {
+                    this.renderSettingsNav(
+                        parent,
+                        "source-scope",
+                        this.t("plugin.settings.home.scope.title"),
+                        this.t("plugin.settings.home.scope.desc"),
+                    );
+                    this.renderSettingsNav(
+                        parent,
+                        "memory",
+                        this.t("plugin.settings.home.memory.title"),
+                        this.t("plugin.settings.home.memory.detailDesc"),
+                    );
+                },
                 memoryAction: async action => {
                     if (action === "details") {
-                        this.openMemoryFromAI();
+                        this.openSettingsDetail("memory");
                         return;
                     }
                     await plugin.runManualMemoryAction(async () => {
@@ -1386,25 +1433,53 @@ export class SettingTab extends PluginSettingTab {
                 beginAIAssetCreation: request => this.beginAIAssetCreationOperation(request),
             });
             this.aiConnectionsView = view;
-            view.render();
             return () => {
                 view.deactivate();
                 if (this.aiConnectionsView === view) this.aiConnectionsView = null;
             };
         }
         if (id === "statistics") {
-            this.renderStatisticsSection(editor);
+            this.renderStatisticsSection(this.createRows(editor));
             return () => editor.empty();
         }
         if (id === "memory-management") {
             this.renderMemoryControlCenterOverview(editor);
             return () => editor.empty();
         }
+        if (id === "memory") {
+            this.renderMemorySettingsDetail(editor);
+            return () => {
+                if (this.memoryDetailStatusContainer?.isConnected === false) {
+                    this.memoryDetailStatusContainer = null;
+                }
+                editor.empty();
+            };
+        }
+        if (id === "pagelet") {
+            this.renderPageletSettingsDetail(editor);
+            return () => {
+                this.pageletPreferencesRefresh = null;
+                editor.empty();
+            };
+        }
+        if (id === "capture") {
+            this.renderCaptureSettingsDetail(editor);
+            return () => editor.empty();
+        }
         if (id === "source-scope") {
-            this.renderDataBoundarySection(editor, false);
-            this.pageletSourceExclusionsContainer = editor.createDiv();
+            const globalSection = this.createSettingsRowsSection(
+                editor,
+                "global",
+                "plugin.settings.home.scope.global",
+            );
+            this.renderDataBoundarySection(globalSection);
+            const pageletSection = this.createSettingsRowsSection(
+                editor,
+                "pagelet",
+                "plugin.settings.home.scope.pagelet",
+            );
             renderPageletSourceExclusions(
-                this.pageletSourceExclusionsContainer,
+                pageletSection,
                 plugin,
                 { create: (containerEl) => new Setting(containerEl) },
                 getPageletUiLanguage(),
@@ -1413,8 +1488,12 @@ export class SettingTab extends PluginSettingTab {
                     isCurrent: () => this.settingsVisible,
                 },
             );
-            this.renderMemoryExclusions(editor);
-            this.renderGeneratedNotePolicy(editor);
+            const memorySection = this.createSettingsRowsSection(
+                editor,
+                "memory",
+                "plugin.settings.home.scope.memory",
+            );
+            this.renderMemoryExclusions(memorySection);
             return () => editor.empty();
         }
         if (id === "chat-images") {
@@ -1433,7 +1512,8 @@ export class SettingTab extends PluginSettingTab {
             return () => editor.empty();
         }
         if (id === "about-legal") {
-            this.renderLegalSection(editor);
+            this.renderHeader(editor);
+            this.renderLegalSection(this.createRows(editor));
             return () => editor.empty();
         }
         if (id === "graph-options") {
@@ -1482,11 +1562,34 @@ export class SettingTab extends PluginSettingTab {
             this.disposeGhostSettings = dispose;
             return dispose;
         }
-        const fields = id === "image-defaults"
-            ? (["featuredImageModel", "numFeaturedImages"] as const)
-            : (["featuredImagePath"] as const);
+        if (id !== "image-defaults") return () => editor.empty();
+        this.imageDescription = this.renderSettingsNav(this.createRows(editor), "ai-connections",
+            this.t("plugin.settings.home.image.aiTitle"), this.connectionSummary("image"),
+            { aiPurpose: "image" }).findAll(".pa-settings-nav__desc")[0];
+        const legacy = this.createRows(editor);
+        if (!plugin.settings.aiConnections) this.renderFeaturedImageSection(legacy);
+        const options = mountFeaturedImageOptionsEditor(editor.createDiv(), this.imageOptionsHost(), callbacks);
+        this.refreshImageOptions = () => {
+            legacy.hidden = Boolean(plugin.settings.aiConnections);
+            options.refresh(this.imageOptionsHost());
+        };
+        this.renderSettingsNav(
+            this.createRows(editor),
+            "chat-images",
+            this.t("plugin.settings.chat.images.name"),
+            this.t("plugin.settings.chat.images.description"),
+        );
+        return () => {
+            this.refreshImageOptions = null;
+            options.dispose();
+        };
+    }
+
+    private imageOptionsHost(): FeaturedImageOptionsModalHost {
+        const plugin = this.plugin;
         const connection = plugin.getImageGenerationConnection();
-        return mountFeaturedImageOptionsEditor(editor, {
+        const connectionId = connection?.connectionId;
+        return {
             mode: "edit",
             connection,
             defaults: {
@@ -1496,17 +1599,170 @@ export class SettingTab extends PluginSettingTab {
                 numFeaturedImages: plugin.settings.numFeaturedImages,
                 featuredImagePath: plugin.settings.featuredImagePath,
             },
-            ...(connection?.connectionId ? { saveSourceImageModel: async (model: string) => {
-                await plugin.getAIConnectionsController!().updateAIConnection(connection.connectionId!, { models: { sourceImage: model } });
-            } } : {}),
-            saveDefaults: (options) => plugin.saveFeaturedImageDefaults(options),
-        }, callbacks, fields);
+            saveSourceImageModel: connectionId ? async model => {
+                await plugin.getAIConnectionsController!().updateAIConnection(connectionId, { models: { sourceImage: model } });
+            } : undefined,
+            saveDefaults: options => plugin.saveFeaturedImageDefaults(options),
+        };
     }
 
-    private openMemoryFromAI(): void {
-        this.aiConnectionsView?.deactivate();
-        this.aiMemoryReturnContext = { scrollTop: this.settingsScrollRoot?.scrollTop ?? 0 };
-        this.openSettingsDetail("memory-management");
+    private createRows(parent: HTMLElement, heading?: PluginMessageKey): HTMLElement {
+        if (heading) parent.createEl("h2", { text: this.t(heading) });
+        return parent.createDiv({ cls: "pa-settings-rows" });
+    }
+
+    private createSettingsRowsSection(
+        parent: HTMLElement,
+        section: string,
+        headingKey: PluginMessageKey,
+    ): HTMLElement {
+        const wrapper = parent.createDiv({
+            cls: "pa-settings-rows-section",
+            attr: { "data-pa-scope-section": section, tabindex: "-1" },
+        });
+        return this.createRows(wrapper, headingKey);
+    }
+
+    private renderSettingsNav(
+        parent: HTMLElement,
+        id: SettingsDetailId,
+        name: string,
+        description: string,
+        options: {
+            targetId?: string;
+            aiPurpose?: AIPurpose | "default";
+        } = {},
+    ): HTMLButtonElement {
+        const button = parent.createEl("button", {
+            cls: "pa-settings-nav",
+            attr: { type: "button", "data-pa-detail": id },
+        });
+        const info = button.createSpan({ cls: "pa-settings-nav__info" });
+        info.createSpan({ cls: "pa-settings-nav__name", text: name });
+        const descriptionEl = info.createSpan({
+            cls: "pa-settings-nav__desc",
+            text: description,
+        });
+        const icon = button.createSpan({
+            cls: "pa-settings-open-icon",
+            attr: { "aria-hidden": "true" },
+        });
+        setIcon(icon, "chevron-right");
+        button.onclick = () => this.openSettingsDetail(id, button, options);
+        if (!this.settingsDetailPage?.contains?.(button) && !this.settingsDetailTriggers.has(id)) {
+            this.settingsDetailTriggers.set(id, button);
+            this.settingsNavSummaries.set(id, descriptionEl);
+        }
+        return button;
+    }
+
+    private renderMemorySettingsDetail(editor: HTMLElement): void {
+        const plugin = this.plugin;
+        const main = this.createRows(editor);
+        new Setting(main)
+            .setName(this.t("plugin.settings.memory.enabled.name"))
+            .setDesc(this.t("plugin.settings.memory.enabled.desc"))
+            .addToggle(toggle => this.configurePermissionToggle("memoryEnabled", toggle,
+                () => plugin.settings.memoryEnabled,
+                async value => {
+                    if (!value) plugin.cancelActiveMemoryPreparation();
+                    await plugin.saveSettingsPermissions({ memoryEnabled: value });
+                }, undefined, () => {
+                    this.rebuildMemorySubSettings();
+                    this.aiConnectionsView?.refreshOverview();
+                }));
+        this.memoryDetailStatusContainer = main.createDiv({ attr: { role: "status", "aria-live": "polite" } });
+
+        const notes = this.createRows(editor, "plugin.settings.home.memory.notes");
+        this.renderSettingsNav(notes, "source-scope", this.t("plugin.settings.home.scope.available"),
+            this.t("plugin.settings.home.memory.scopeDesc"), { targetId: "memory" });
+        this.renderMemoryUpdatePreference(notes);
+        const retrieval = this.renderSettingsNav(notes, "ai-connections", this.t("plugin.settings.home.memory.aiTitle"),
+            this.connectionSummary("embedding"), { aiPurpose: "embedding" });
+        this.retrievalDescription = retrieval.findAll(".pa-settings-nav__desc")[0];
+
+        const personal = this.createRows(editor, "plugin.settings.home.memory.personal");
+        this.memoryPreferenceStatus = personal.createEl("p", {
+            cls: "pa-sr-only pa-settings-memory-preference-status",
+            attr: { role: "status" },
+        });
+        this.memorySubContainer = personal.createDiv({ cls: "pa-settings-learning" });
+        this.rebuildMemorySubSettings();
+        this.renderSettingsNav(personal, "memory-management", this.settingsDetailTitle("memory-management"),
+            this.t("plugin.settings.home.memory.manageDesc"));
+
+        const maintenance = this.createRows(editor, "plugin.settings.home.memory.maintenance");
+        this.renderSettingsNav(maintenance, "memory-maintenance", this.settingsDetailTitle("memory-maintenance"),
+            this.t("plugin.settings.home.memory.recoveryDesc"));
+    }
+
+    private updateMemoryDetailStatus(): void {
+        const container = this.memoryDetailStatusContainer;
+        if (!container) return;
+        const plugin = this.plugin;
+        const snapshot = this.memoryStatusSnapshot();
+        container.empty();
+        const row = new Setting(container).setName(this.memoryStatusSummary(snapshot, false));
+        if (!plugin.settings.memoryEnabled) {
+            row.setDesc(this.memoryPreferenceStatus?.textContent ?? "");
+            return;
+        }
+        const progress = snapshot.preparation;
+        if (progress) {
+            if (progress.filesTotal && progress.filesDone !== undefined) {
+                row.setDesc(this.t("plugin.settings.home.memory.progress", { done: progress.filesDone, total: progress.filesTotal }));
+            }
+            row.addButton(button => button.setButtonText(this.t("plugin.settings.home.memory.progressButton"))
+                .onClick(() => { plugin.memoryManager?.showPreparationProgress(); }));
+            return;
+        }
+        const connections = plugin.settings.aiConnections;
+        if (connections !== undefined && !resolveAIConnection(connections, "embedding").ok) {
+            row.setDesc(this.t("plugin.settings.connections.memory.configureRetrieval"));
+            row.addButton(button => {
+                button.buttonEl.dataset.paDetail = "ai-connections";
+                button.setButtonText(this.t("plugin.settings.home.memory.aiTitle"))
+                    .onClick(() => this.openSettingsDetail("ai-connections", button.buttonEl, { aiPurpose: "embedding" }));
+            });
+        } else if (snapshot.status === "unprepared" || snapshot.status === "ready" || snapshot.status === "stale") {
+            const prepare = snapshot.status === "unprepared";
+            row.addButton(button => {
+                if (prepare) button.setCta();
+                button.setButtonText(this.t(prepare ? "plugin.settings.connections.memory.prepare"
+                    : "plugin.settings.memory.update.button")).onClick(async () => {
+                    await plugin.runManualMemoryAction(async () => {
+                        if (prepare) await plugin.memoryManager?.prepareFromCommand();
+                        else await plugin.memoryManager?.updateFromCommand();
+                        await plugin.updateMemoryStatusBar();
+                    });
+                });
+            });
+        } else if (snapshot.status === "error") {
+            row.addButton(button => button.setButtonText(this.settingsDetailTitle("memory-maintenance"))
+                .onClick(() => this.openSettingsDetail("memory-maintenance", button.buttonEl)));
+        }
+    }
+
+    private renderPageletSettingsDetail(editor: HTMLElement): void {
+        this.pageletPreferencesContainer = editor;
+        this.pageletPreferencesRefresh = renderPageletPreferences(
+            editor, this.plugin, { create: el => new Setting(el) }, getPageletUiLanguage(), {
+                renderScopeLink: parent => {
+                    this.renderSettingsNav(parent, "source-scope", this.t("plugin.settings.home.scope.available"),
+                        this.t("plugin.settings.home.pagelet.scopeDesc"), { targetId: "pagelet" });
+                },
+                isToolbarPet: () => !!editor.ownerDocument?.querySelector?.(".pa-pagelet-pet--mobile-toolbar"),
+                onChanged: () => this.refreshSettingsGroupSummaries(),
+            });
+    }
+
+    private renderCaptureSettingsDetail(editor: HTMLElement): void {
+        this.renderQuickCaptureSection(this.createRows(editor));
+        const format = this.createRows(editor, "plugin.settings.simple.saveFormat");
+        format.setAttr("id", "pa-settings-save-format");
+        format.setAttr("tabindex", "-1");
+        this.renderRecordDestination(format);
+        this.renderRecordFormattingDetails(format);
     }
 
     private beginAISelectionOperation(request: {
@@ -1532,8 +1788,6 @@ export class SettingTab extends PluginSettingTab {
                     ? "preview-changed" : "applied";
                 if (state.status === "applied") {
                     this.refreshSettingsGroupSummaries();
-                    this.refreshAIConfigurationEntry();
-                    this.featuredImageDefaultsSetting?.setDesc(this.featuredImageDefaultsDescription());
                 }
             }
             this.aiConnectionsView?.syncPendingSelection();
@@ -1574,8 +1828,6 @@ export class SettingTab extends PluginSettingTab {
         state.promise = request.operation().then(result => {
             if (this.pendingAIAssetCreations.get(request.key) === state) state.status = "applied";
             this.refreshSettingsGroupSummaries();
-            this.refreshAIConfigurationEntry();
-            this.featuredImageDefaultsSetting?.setDesc(this.featuredImageDefaultsDescription());
             return result;
         }).catch(error => {
             if (this.pendingAIAssetCreations.get(request.key) === state) state.status = "failed";
@@ -1587,15 +1839,17 @@ export class SettingTab extends PluginSettingTab {
 
     private settingsDetailTitle(id: SettingsDetailId): string {
         if (id === "graph-options") return this.t("plugin.settings.graph.options.title");
-        if (id === "image-defaults") return this.t("plugin.settings.featuredImage.options.title");
-        if (id === "image-path") return this.t("plugin.settings.featuredImage.path.name");
+        if (id === "image-defaults") return this.t("plugin.settings.home.image.title");
+        if (id === "capture") return this.t("plugin.settings.home.capture.title");
+        if (id === "pagelet") return this.t("plugin.settings.home.pagelet.title");
+        if (id === "memory") return this.t("plugin.settings.home.memory.title");
         if (id === "statistics") return this.t("plugin.settings.statistics.title");
-        if (id === "ai-connections") return this.t("plugin.settings.connections.detailTitle");
-        if (id === "memory-management") return this.t("plugin.settings.memoryControlCenter.title");
-        if (id === "source-scope") return this.t("plugin.settings.sourceScope.detailTitle");
+        if (id === "ai-connections") return this.t("plugin.settings.home.ai.title");
+        if (id === "memory-management") return this.t("plugin.settings.home.memory.manage");
+        if (id === "source-scope") return this.t("plugin.settings.home.scope.title");
         if (id === "chat-images") return this.t("plugin.settings.chat.images.name");
-        if (id === "memory-maintenance") return this.t("plugin.settings.simple.memoryMaintenance");
-        if (id === "about-legal") return this.t("plugin.settings.legal.title");
+        if (id === "memory-maintenance") return this.t("plugin.settings.home.memory.recovery");
+        if (id === "about-legal") return this.t("plugin.settings.home.about.title");
         if (id === "membase") return this.t("plugin.membase.settings.title");
         return this.t("plugin.ghost.settings.title");
     }
@@ -1604,9 +1858,8 @@ export class SettingTab extends PluginSettingTab {
         const ownerDocument = this.containerEl.ownerDocument;
         if (!ownerDocument?.body?.classList.contains("pa-settings-tab-open")) return false;
         if (!this.pageletPreferencesContainer?.isConnected) return false;
-        this.pageletPreferencesContainer.empty();
-        this.renderPageletSection(this.pageletPreferencesContainer);
-        this.markFormControlSettings(this.pageletPreferencesContainer);
+        this.pageletPreferencesRefresh?.();
+        this.refreshSettingsGroupSummaries();
         return true;
     }
 
@@ -1618,15 +1871,10 @@ export class SettingTab extends PluginSettingTab {
         parent: HTMLElement,
         labelKey: PluginMessageKey,
         id?: string,
-        legacyGroup?: string,
     ): HTMLDivElement {
         const details = parent.createEl("details", {
             cls: "pa-settings-detail",
             attr: id ? { id } : {},
-        });
-        details.open = legacyGroup ? !this.isGroupCollapsed(legacyGroup) : false;
-        if (legacyGroup) details.addEventListener("toggle", () => {
-            this.persistGroupCollapseState(legacyGroup, !details.open);
         });
         const summary = details.createEl("summary");
         this.decorateSettingsSummary(summary);
@@ -1674,14 +1922,6 @@ export class SettingTab extends PluginSettingTab {
         }
     }
 
-    private decorateOpenButton(button: HTMLElement): void {
-        const icon = button.createSpan({
-            cls: "pa-settings-open-icon",
-            attr: { "aria-hidden": "true" },
-        });
-        setIcon(icon, "chevron-right");
-    }
-
     private t(key: PluginLookupKey, params?: Readonly<Record<string, string | number>>, fallback?: string): string {
         return pluginT(key, getPluginUiLanguage(), params, fallback);
     }
@@ -1700,21 +1940,23 @@ export class SettingTab extends PluginSettingTab {
         this.clearSourceScopeBindings();
         this.memoryControlCenterRefresh = null;
         this.memoryRecoveryContainer = null;
+        this.memoryDetailStatusContainer = null;
+        this.retrievalDescription = null;
+        this.imageDescription = null;
         this.pageletPreferencesContainer = null;
-        this.pageletSaveLocationContainer = null;
-        this.pageletSourceExclusionsContainer = null;
+        this.pageletPreferencesRefresh = null;
         this.settingsLayout = null;
         this.settingsDetailPage = null;
         this.settingsDetailBack = null;
         this.settingsDetailTitleOverride = null;
         this.activeDetailId = null;
-        this.activeDetailTrigger = null;
-        this.settingsOverviewScrollTop = 0;
+        this.settingsNavStack.length = 0;
+        this.settingsNavSummaries.clear();
         this.disposeSettingsDetails.forEach((dispose) => dispose());
         this.disposeSettingsDetails.clear();
         this.settingsDetailContainers.clear();
         this.settingsDetailTriggers.clear();
-        this.settingsDetailHeadings.clear();
+        this.clearSettingsStatusSubscriptions();
 
         this.stopSettingsNavigation();
         containerEl.empty();
@@ -1729,107 +1971,38 @@ export class SettingTab extends PluginSettingTab {
         this.memoryAdvancedContainer = null;
         this.featuredImageContainer = null;
         this.aiConnectionsView = null;
-        this.featuredImageDefaultsSetting = null;
         this.memoryModelTextControl = null;
         this.aiProviderPresetDropdown = null;
         this.refreshQwenResponseOptionAvailability = null;
 
         const shell = containerEl.createDiv({ cls: "pa-settings-shell" });
-        this.renderHeader(shell);
         this.settingsSaveFeedback = shell.createDiv({
             cls: "pa-settings-save-feedback",
             attr: { role: "status", "aria-live": "polite", "aria-atomic": "true" },
         });
         this.updateSettingsSaveFeedback();
 
-        const groups: Array<{ id: string; labelKey: string; sections: Array<(parent: HTMLElement) => void> }> = [
-            { id: "ai-provider", labelKey: "plugin.settings.group.aiProvider", sections: [
-                (p) => this.renderAISection(p),
-            ] },
-            { id: "features", labelKey: "plugin.settings.group.features", sections: [
-                (p) => {
-                    this.pageletPreferencesContainer = p.createDiv();
-                    this.pageletPreferencesContainer.addEventListener("change", () => {
-                        this.refreshSettingsGroupSummaries();
-                    });
-                    this.renderPageletSection(this.pageletPreferencesContainer);
-                },
-                (p) => this.renderQuickCaptureSection(this.createSettingsDetail(p, "plugin.settings.quickCapture.title")),
-                (p) => this.renderTagAppearanceSection(p),
-                (p) => this.renderSaveSuggestionPreference(p),
-                (p) => this.renderGraphSection(p),
-                (p) => this.renderMembaseDetailEntry(p),
-                (p) => this.renderSettingsDetailEntry(
-                    p,
-                    "statistics",
-                    "plugin.settings.statistics.title",
-                    "plugin.settings.statistics.detail.desc",
-                ),
-                (p) => this.renderFeaturedImageDefaultsEntry(p),
-                (p) => this.renderFeaturedImageSection(p),
-                (p) => {
-                    if (!Platform.isDesktop) return;
-                    this.renderGhostDetailEntry(p);
-                },
-            ] },
-            { id: "data-privacy", labelKey: "plugin.settings.group.dataPrivacy", sections: [
-                (p) => this.renderMemorySection(p),
-                (p) => {
-                    this.renderSettingsDetailEntry(
-                        p,
-                        "source-scope",
-                        "plugin.settings.sourceScope.detailTitle",
-                        "plugin.settings.sourceScope.detail.desc",
-                    );
-                },
-                (p) => {
-                    const body = this.createSettingsDetail(p, "plugin.settings.simple.saveFormat", "pa-settings-save-format", "appearance");
-                    this.renderRecordDestination(body);
-                    this.pageletSaveLocationContainer = body.createDiv();
-                    this.renderFeaturedImagePathEntry(body);
-                    this.renderRecordFormattingDetails(body);
-                },
-                (p) => this.renderSettingsDetailEntry(
-                    p,
-                    "chat-images",
-                    "plugin.settings.chat.images.name",
-                    "plugin.settings.chat.images.description",
-                ),
-            ] },
-            { id: "system", labelKey: "plugin.settings.group.system", sections: [
-                (p) => {
-                    this.renderSettingsDetailEntry(
-                        p,
-                        "memory-maintenance",
-                        "plugin.settings.simple.memoryMaintenance",
-                        "plugin.settings.memory.maintenance.desc",
-                    );
-                },
-                (p) => this.renderAdvancedSection(this.createSettingsDetail(p, "plugin.settings.advanced.title")),
-                (p) => this.renderSettingsDetailEntry(
-                    p,
-                    "about-legal",
-                    "plugin.settings.legal.title",
-                    "plugin.settings.legal.detail.desc",
-                ),
-            ] },
-        ];
-
         const layout = shell.createDiv({ cls: "pa-settings-layout" });
         this.settingsLayout = layout;
+        layout.createEl("h1", {
+            text: "Personal Assistant",
+            cls: "pa-settings-home-title",
+            attr: { tabindex: "-1" },
+        });
         const detailPage = shell.createDiv({ cls: "pa-settings-detail-page" });
         detailPage.hidden = true;
         this.settingsDetailPage = detailPage;
-        const detailBack = detailPage.createEl("button", {
+        const header = detailPage.createDiv({ cls: "pa-settings-detail-page__header" });
+        const detailBack = header.createEl("button", {
             cls: "pa-settings-detail-page__back",
             attr: { type: "button" },
         });
-        detailBack.createSpan({ cls: "pa-settings-detail-page__back-label" });
+        this.detailHeading = header.createEl("h2", { attr: { tabindex: "-1" } });
         const detailBackIcon = detailBack.createSpan({
             cls: "pa-settings-detail-page__back-icon",
             attr: { "aria-hidden": "true" },
         });
-        setIcon(detailBackIcon, "arrow-left");
+        setIcon(detailBackIcon, "chevron-left");
         this.settingsDetailBack = detailBack;
         detailBack.onclick = () => this.requestSettingsDetailBack();
         detailPage.createDiv({ cls: "pa-settings-detail-page__body" });
@@ -1837,45 +2010,97 @@ export class SettingTab extends PluginSettingTab {
         this.attachSettingsDetailKeydown();
         const content = layout.createDiv({ cls: "pa-settings-content" });
 
-        for (const group of groups) {
-            const detailsId = `pa-settings-group-${group.id}`;
-            const summaryId = `pa-settings-nav-target-${group.id}`;
-            const details = content.createEl("details", {
-                cls: "pa-settings-group",
-                attr: { id: detailsId, "aria-labelledby": summaryId },
-            });
-            details.open = !this.isGroupCollapsed(group.id);
-            const summary = details.createEl("summary", {
-                cls: "pa-settings-group-summary",
-                attr: { id: summaryId },
-            });
-            this.decorateSettingsSummary(summary);
-            const summaryInfo = summary.createSpan({ cls: "pa-settings-group-summary__info" });
-            summaryInfo.createSpan({
-                cls: "pa-settings-group-summary__name",
-                text: this.t(group.labelKey),
-            });
-            summaryInfo.createSpan({
-                cls: "pa-settings-group-summary__desc",
-                text: this.settingsGroupSummary(group.id),
-            });
-            this.settingsGroupSummaries.set(group.id, summary);
-            details.addEventListener("toggle", () => {
-                this.persistGroupCollapseState(group.id, !details.open);
-            });
-            const body = details.createDiv({ cls: "pa-settings-group__body" });
-            for (const renderSection of group.sections) {
-                renderSection(body);
+        this.renderHomeGroup(content, "ai-memory", "plugin.settings.home.group.aiMemory", (body) => {
+            this.renderSettingsNav(
+                body,
+                "ai-connections",
+                this.t("plugin.settings.home.ai.title"),
+                this.aiConfigurationSummary(),
+            );
+            this.renderSettingsNav(
+                body,
+                "memory",
+                this.t("plugin.settings.home.memory.title"),
+                this.memoryStatusSummary(),
+            );
+            this.renderSettingsNav(
+                body,
+                "pagelet",
+                this.t("plugin.settings.home.pagelet.title"),
+                this.pageletSummary(),
+            );
+            this.renderSettingsNav(
+                body,
+                "source-scope",
+                this.t("plugin.settings.home.scope.title"),
+                this.t("plugin.settings.home.scope.desc"),
+            );
+        });
+
+        this.renderHomeGroup(content, "capture-content", "plugin.settings.home.group.captureContent", (body) => {
+            this.renderSettingsNav(
+                body,
+                "capture",
+                this.t("plugin.settings.home.capture.title"),
+                this.captureSummary(),
+            );
+            this.renderSettingsNav(
+                body,
+                "image-defaults",
+                this.t("plugin.settings.home.image.title"),
+                this.t("plugin.settings.home.image.desc"),
+            );
+            this.renderSaveSuggestionPreference(body);
+        });
+
+        this.renderHomeGroup(content, "appearance-tools", "plugin.settings.home.group.appearanceTools", (body) => {
+            this.renderTagAppearanceSection(body);
+            this.renderSettingsNav(
+                body,
+                "graph-options",
+                this.t("plugin.settings.graph.options.title"),
+                this.t("plugin.settings.home.graphDesc"),
+            );
+            this.renderSettingsNav(
+                body,
+                "statistics",
+                this.t("plugin.settings.statistics.title"),
+                this.t("plugin.settings.home.statisticsDesc"),
+            );
+        });
+
+        this.renderHomeGroup(content, "sync-publishing", "plugin.settings.home.group.syncPublishing", (body) => {
+            this.renderSettingsNav(
+                body,
+                "membase",
+                this.t("plugin.membase.settings.title"),
+                this.t("plugin.settings.home.membaseDesc"),
+            );
+            if (Platform.isDesktop) {
+                this.renderSettingsNav(
+                    body,
+                    "ghost",
+                    this.t("plugin.ghost.settings.title"),
+                    this.t("plugin.settings.home.ghostDesc"),
+                );
             }
-        }
-        if (this.pageletSaveLocationContainer) {
-            renderPageletSaveLocation(this.pageletSaveLocationContainer, this.plugin,
-                { create: (container) => new Setting(container) }, getPageletUiLanguage());
-        }
+        });
+
+        this.renderHomeGroup(content, "advanced", "plugin.settings.home.group.advanced", (body) => {
+            this.renderAdvancedSection(body);
+            this.renderSettingsNav(
+                body,
+                "about-legal",
+                this.t("plugin.settings.home.about.title"),
+                this.t("plugin.settings.home.about.desc", { version: this.plugin.manifest.version }),
+            );
+        });
+
         this.decorateExistingSettingDetails(containerEl);
         this.premountSettingsDetails();
         this.settingsScrollRoot = this.findSettingsScrollRoot();
         this.markFormControlSettings(containerEl);
+        this.subscribeSettingsStatus();
         const pendingAIDetail = this.pendingSettingsAIDetail;
         this.pendingSettingsAIDetail = null;
         if (pendingAIDetail) {
@@ -1885,15 +2110,75 @@ export class SettingTab extends PluginSettingTab {
             return;
         }
         if (this.pendingSettingsGroup) {
-            this.openGroup(this.pendingSettingsGroup.id, this.pendingSettingsGroup.targetId);
+            this.openGroup(
+                this.pendingSettingsGroup.id,
+                this.pendingSettingsGroup.targetId,
+                { external: this.pendingSettingsGroup.external },
+            );
         }
+    }
+
+    private renderHomeGroup(
+        content: HTMLElement,
+        id: string,
+        labelKey: PluginMessageKey,
+        renderRows: (body: HTMLElement) => void,
+    ): void {
+        const section = content.createEl("section", {
+            cls: "pa-settings-group",
+            attr: { id: `pa-settings-group-${id}`, tabindex: "-1" },
+        });
+        if (Platform.isMobile && id === "ai-memory") {
+            const header = section.createDiv({ cls: "pa-settings-mobile-heading" });
+            header.createEl("h2", { text: this.t(labelKey) });
+            const about = header.createEl("button", {
+                cls: "clickable-icon",
+                attr: { type: "button", "aria-label": this.settingsDetailTitle("about-legal") },
+            });
+            setIcon(about, "info");
+            about.onclick = () => this.openSettingsDetail("about-legal", about);
+        } else {
+            section.createEl("h2", { text: this.t(labelKey) });
+        }
+        const body = section.createDiv({ cls: "pa-settings-group__body" });
+        renderRows(body);
+    }
+
+    private clearSettingsStatusSubscriptions(): void {
+        this.settingsStatusUnsubscribe?.();
+        this.settingsStatusUnsubscribe = null;
+    }
+
+    private subscribeSettingsStatus(): void {
+        this.clearSettingsStatusSubscriptions();
+        const plugin = this.plugin;
+        const unsubscribers: Array<() => void> = [];
+        if (typeof plugin.onSettingsChanged === "function") {
+            unsubscribers.push(plugin.onSettingsChanged(() => {
+                if (!this.settingsVisible) return;
+                if (this.activeDetailId === "pagelet") this.pageletPreferencesRefresh?.();
+                this.refreshSettingsGroupSummaries();
+            }));
+        }
+        if (typeof plugin.onMemoryStatusChanged === "function") {
+            unsubscribers.push(plugin.onMemoryStatusChanged(() => {
+                if (!this.settingsVisible) return;
+                const row = this.settingsNavSummaries.get("memory");
+                if (row) row.textContent = this.memoryStatusSummary();
+                if (this.activeDetailId === "memory") this.updateMemoryDetailStatus();
+            }));
+        }
+        this.settingsStatusUnsubscribe = () => {
+            for (const unsubscribe of unsubscribers) unsubscribe();
+        };
     }
 
     hide(): void {
         this.detachSettingsDetailKeydown();
         if (this.activeDetailId) this.advanceMemoryNavigationLifetime();
-        this.aiMemoryReturnContext = null;
         this.pendingSettingsAIDetail = null;
+        this.pendingSettingsGroup = null;
+        this.settingsNavStack.length = 0;
         this.closeMembaseSettings();
         this.disposeGhostSettings?.();
         this.disposeGhostSettings = null;
@@ -1901,12 +2186,13 @@ export class SettingTab extends PluginSettingTab {
         this.disposeSettingsDetails.clear();
         this.settingsDetailContainers.clear();
         this.settingsDetailTriggers.clear();
-        this.settingsDetailHeadings.clear();
-        this.aiConfigurationEntrySetting = null;
         this.settingsDetailTitleOverride = null;
         this.activeDetailId = null;
-        this.activeDetailTrigger = null;
+        this.memoryDetailStatusContainer = null;
+        this.retrievalDescription = null;
+        this.imageDescription = null;
         this.settingsVisible = false;
+        this.clearSettingsStatusSubscriptions();
         // Obsidian invokes hide() when the user closes the settings tab.
         this.stopSettingsNavigation();
         const apiTokenSecretModal = this.apiTokenSecretModal;
@@ -2055,10 +2341,16 @@ export class SettingTab extends PluginSettingTab {
         control.onChange(async (value) => {
             if (syncing || state.saving || disabled?.() || value === read()) return;
             state.saving = true;
+            const syncDependent = () => {
+                if (key === "memoryExtractionEnabled") {
+                    this.permissionControls.get("memoryExtractionIncludeVaultInsights")?.sync?.();
+                }
+            };
             sync();
+            syncDependent();
             try {
                 if (confirm && !await confirm(value)) return;
-                if (generation !== this.memoryControlCenterGeneration) return;
+                if (generation !== this.memoryControlCenterGeneration || disabled?.()) return;
                 await save(value);
                 state.refresh?.();
             } catch (error) {
@@ -2067,6 +2359,7 @@ export class SettingTab extends PluginSettingTab {
             } finally {
                 state.saving = false;
                 state.sync?.();
+                syncDependent();
             }
         });
     }
@@ -2199,10 +2492,6 @@ export class SettingTab extends PluginSettingTab {
         });
     }
 
-    private refreshAIConfigurationEntry(): void {
-        this.aiConfigurationEntrySetting?.setDesc(this.aiConfigurationSummary());
-    }
-
     private refreshAIConnectionSummary(): void {
         this.aiConnectionSummarySetting?.setDesc(this.aiConnectionSummary());
     }
@@ -2218,117 +2507,127 @@ export class SettingTab extends PluginSettingTab {
             || !Array.isArray(saved.connections) || !isRecord(saved.bindings)) {
             return this.t("plugin.settings.connections.invalid");
         }
-        const connections = saved.connections;
-        const bindings = saved.bindings as Record<AIPurpose, unknown>;
-        for (const purpose of AI_PURPOSES) {
-            const binding = bindings[purpose];
-            if (!isRecord(binding) || !["inherit", "connection", "unconfigured"].includes(String(binding.mode))) {
-                return this.t("plugin.settings.connections.invalid");
-            }
+        const chat = resolveAIConnection(saved, "chat");
+        if (!chat.ok && chat.issue === "connection_unconfigured" && saved.defaultConnectionId === null) {
+            return this.t("plugin.settings.connections.summary.noDefault");
         }
-        const defaultConnection = typeof saved.defaultConnectionId === "string"
-            ? connections.find(connection => connection?.id === saved.defaultConnectionId)
-            : undefined;
-        if (saved.defaultConnectionId !== null && !defaultConnection) {
+        return this.connectionSummary("chat", chat);
+    }
+
+    private connectionSummary(purpose: AIPurpose, result = resolveAIConnection(this.plugin.settings.aiConnections, purpose)): string {
+        if (!result.ok) return this.t(`plugin.settings.connections.issue.${result.issue}`);
+        const { name, model, connectionId } = result.connection;
+        let state;
+        try {
+            state = this.plugin.getAIConnectionsController?.()?.getAIConnectionTokenState?.(connectionId);
+        } catch {
             return this.t("plugin.settings.connections.invalid");
         }
-        const exceptions = AI_PURPOSES
-            .map(purpose => ({ purpose, binding: bindings[purpose] as { mode: string; connectionId?: unknown } }))
-            .filter(({ binding }) => binding.mode !== "inherit")
-            .map(purpose => {
-                if (purpose.binding.mode === "unconfigured") {
-                    return `${this.t(`plugin.settings.connections.${purpose.purpose}`)} · ${
-                        this.t("plugin.settings.connections.unconfigured")}`;
-                }
-                const connection = typeof purpose.binding.connectionId === "string"
-                    ? connections.find(item => item?.id === purpose.binding.connectionId) : undefined;
-                return `${this.t(`plugin.settings.connections.${purpose.purpose}`)} · ${
-                    connection?.name ?? this.t("plugin.settings.connections.issue.connection_missing")}`;
-            });
-        let keyState: ReturnType<SettingsPluginHost["getAPITokenCacheState"]> | undefined;
-        if (defaultConnection) {
-            try {
-                keyState = this.plugin.getAIConnectionsController?.()
-                    .getAIConnectionTokenState(defaultConnection.id) ?? "unknown";
-            } catch {
-                keyState = "unknown";
-            }
-        }
-        const keySummary = keyState === undefined ? "" : ` · ${this.t(keyState === "present"
-            ? "plugin.settings.summary.token.present"
-            : keyState === "missing"
-                ? "plugin.settings.summary.token.missing"
-                : "plugin.settings.summary.token.unknown")}`;
-        if (!defaultConnection && !exceptions.length) return this.t("plugin.settings.connections.summary.noDefault");
-        if (!defaultConnection) {
-            return `${this.t("plugin.settings.connections.summary.noDefault")} · ${exceptions.join(" · ")}${keySummary}`;
-        }
-        return exceptions.length
-            ? `${defaultConnection.name} · ${exceptions.join(" · ")}${keySummary}`
-            : `${this.t("plugin.settings.connections.summary.allInherit", { name: defaultConnection.name })}${keySummary}`;
+        const key = state === "missing" ? this.t("plugin.settings.summary.token.missing")
+            : state === "unknown" ? this.t("plugin.settings.summary.token.unknown") : "";
+        return [name, model, key].filter(Boolean).join(" · ");
     }
 
-    private isGroupCollapsed(groupId: string): boolean {
-        const defaultCollapsed = groupId !== "ai-provider";
-        try {
-            const raw = getPlatformLocalStorage()?.getItem("pa-settings-collapsed");
-            if (!raw) return defaultCollapsed;
-            const state = JSON.parse(raw) as unknown;
-            if (!state || typeof state !== "object" || Array.isArray(state)) {
-                return defaultCollapsed;
-            }
-            const collapsed = (state as Record<string, unknown>)[groupId];
-            return typeof collapsed === "boolean" ? collapsed : defaultCollapsed;
-        } catch {
-            return defaultCollapsed;
-        }
-    }
-
-    private settingsGroupSummary(groupId: string): string {
+    private memoryStatusSnapshot(): MemoryStatusSnapshot {
         const plugin = this.plugin;
-        if (groupId === "ai-provider") {
-            return this.aiConfigurationSummary();
+        return plugin.memoryManager?.getStatusSnapshot() ?? {
+            enabled: plugin.settings.memoryEnabled,
+            status: plugin.settings.memoryEnabled ? "unknown" : "disabled",
+            dirtyCount: 0,
+            verificationPending: 0,
+        };
+    }
+
+    private memoryStatusSummary(snapshot = this.memoryStatusSnapshot(), includeLearning = true): string {
+        const plugin = this.plugin;
+        const learning = plugin.settings.memoryExtractionEnabled
+            ? this.t("plugin.settings.home.memory.learningOn")
+            : this.t("plugin.settings.home.memory.learningOff");
+        if (!plugin.settings.memoryEnabled) {
+            return includeLearning && plugin.settings.memoryExtractionEnabled
+                ? `${this.t("plugin.settings.home.memory.off")} · ${this.t("plugin.settings.home.memory.learningPaused")}`
+                : this.t("plugin.settings.home.memory.off");
         }
-        if (groupId === "features") {
-            const pagelet = plugin.settings.pagelet.enabled
-                ? this.t("plugin.settings.summary.enabled")
-                : this.t("plugin.settings.summary.disabled");
-            const hints = plugin.settings.pagelet.proactiveHints
-                ? this.t("plugin.settings.summary.enabled")
-                : this.t("plugin.settings.summary.disabled");
-            return `${this.t("plugin.settings.summary.pagelet")}: ${pagelet} · ${this.t("plugin.settings.summary.hints")}: ${hints}`;
+        let status: string;
+        switch (snapshot.status) {
+            case "preparing":
+                status = this.t(snapshot.preparation?.action === "refresh"
+                    ? "plugin.settings.home.memory.updating" : "plugin.settings.home.memory.preparing");
+                break;
+            case "unprepared":
+                status = this.t("plugin.settings.home.memory.unprepared");
+                break;
+            case "ready":
+                status = snapshot.dirtyCount > 0
+                    ? this.t("plugin.settings.home.memory.needsUpdate")
+                    : this.t("plugin.settings.home.memory.ready");
+                break;
+            case "stale":
+                status = this.t("plugin.settings.home.memory.needsUpdate");
+                break;
+            case "error":
+                status = this.t("plugin.settings.home.memory.unavailable");
+                break;
+            default:
+                status = this.t("plugin.settings.home.memory.unknown");
         }
-        if (groupId === "data-privacy") {
-            if (!plugin.settings.memoryEnabled) return this.t("plugin.settings.summary.memory.off");
-            return plugin.settings.memoryExtractionEnabled
-                ? this.t("plugin.settings.summary.memory.learning")
-                : this.t("plugin.settings.summary.memory.learningStopped");
+        if ((snapshot.status === "ready" || snapshot.status === "stale")
+            && typeof snapshot.indexedDocumentCount === "number") {
+            status += ` · ${this.t("plugin.settings.home.memory.count", {
+                count: snapshot.indexedDocumentCount,
+            })}`;
         }
-        return plugin.settings.debug
-            ? this.t("plugin.settings.summary.debug.on")
-            : this.t("plugin.settings.summary.debug.off");
+        return includeLearning ? `${status} · ${learning}` : status;
+    }
+
+    private pageletSummary(): string {
+        const plugin = this.plugin;
+        if (!plugin.settings.pagelet.enabled) {
+            return this.t("plugin.settings.home.pagelet.disabled");
+        }
+        const backgroundAllowed = typeof plugin.isBackgroundDiscoveryEnabled === "function"
+            ? plugin.isBackgroundDiscoveryEnabled()
+            : plugin.settings.pagelet.backgroundDiscoveryEnabled;
+        const background = backgroundAllowed
+            ? this.t("plugin.settings.home.pagelet.backgroundOn")
+            : this.t(plugin.settings.pagelet.backgroundDiscoveryEnabled
+                ? "plugin.settings.home.pagelet.backgroundPaused" : "plugin.settings.home.pagelet.backgroundOff");
+        const hints = !plugin.settings.pagelet.proactiveHints
+            ? this.t("plugin.settings.home.pagelet.hintsOff")
+            : plugin.settings.pagelet.petVisible
+                ? this.t("plugin.settings.home.pagelet.hintsOn")
+                : this.t("plugin.settings.home.pagelet.hintsPaused");
+        return `${background} · ${hints}`;
+    }
+
+    private captureSummary(): string {
+        const plugin = this.plugin;
+        const quickCapture = plugin.settings.quickCapture;
+        if (!quickCapture.enabled) return this.t("plugin.settings.home.capture.disabled");
+        if (quickCapture.destination === "inbox") {
+            return `${this.t("plugin.settings.quickCapture.destination.inbox")} · ${quickCapture.inboxPath}`;
+        }
+        if (quickCapture.destination === "current-file") {
+            return this.t("plugin.settings.quickCapture.destination.currentFile");
+        }
+        const path = typeof plugin.settings.targetPath === "string" ? plugin.settings.targetPath.trim() : "";
+        const target = path && path !== "." ? path : this.t("plugin.settings.home.capture.root");
+        return `${this.t("plugin.settings.quickCapture.destination.daily")} · ${target}`;
     }
 
     private refreshSettingsGroupSummaries(): void {
-        for (const [groupId, summary] of this.settingsGroupSummaries) {
-            const description = summary.findAll(".pa-settings-group-summary__desc")[0];
-            if (description) description.textContent = this.settingsGroupSummary(groupId);
-        }
-    }
-
-    private persistGroupCollapseState(groupId: string, collapsed: boolean): void {
-        try {
-            const storage = getPlatformLocalStorage();
-            const raw = storage?.getItem("pa-settings-collapsed");
-            const parsed = raw ? JSON.parse(raw) as unknown : null;
-            const state: Record<string, boolean> = parsed
-                && typeof parsed === "object"
-                && !Array.isArray(parsed)
-                ? parsed as Record<string, boolean>
-                : {};
-            state[groupId] = collapsed;
-            storage?.setItem("pa-settings-collapsed", JSON.stringify(state));
-        } catch { /* localStorage unavailable — graceful degradation */ }
+        const update = (id: SettingsDetailId, text: string) => {
+            const el = this.settingsNavSummaries.get(id);
+            if (el && el.textContent !== text) el.textContent = text;
+        };
+        update("ai-connections", this.aiConfigurationSummary());
+        update("memory", this.memoryStatusSummary());
+        update("pagelet", this.pageletSummary());
+        update("capture", this.captureSummary());
+        if (this.retrievalDescription) this.retrievalDescription.textContent = this.connectionSummary("embedding");
+        if (this.imageDescription) this.imageDescription.textContent = this.connectionSummary("image");
+        if (this.activeDetailId === "image-defaults") this.refreshImageOptions?.();
+        if (this.activeDetailId === "memory") this.updateMemoryDetailStatus();
     }
 
     private settingsScrollBehavior(): ScrollBehavior {
@@ -2338,31 +2637,6 @@ export class SettingTab extends PluginSettingTab {
         } catch {
             return "smooth";
         }
-    }
-
-    private scrollSettingsSummaryIntoView(
-        summary: HTMLElement,
-        behavior: ScrollBehavior,
-    ): void {
-        const root = this.settingsScrollRoot;
-        const isMobile = root?.ownerDocument?.body?.classList.contains("is-mobile") === true;
-        if (
-            !isMobile
-            || !root
-            || typeof root.scrollTo !== "function"
-            || typeof root.getBoundingClientRect !== "function"
-            || typeof summary.getBoundingClientRect !== "function"
-        ) {
-            summary.scrollIntoView?.({ behavior, block: "start" });
-            return;
-        }
-        const rootRect = root.getBoundingClientRect();
-        const summaryRect = summary.getBoundingClientRect();
-        const top = root.scrollTop
-            + summaryRect.top
-            - rootRect.top
-            - 16;
-        root.scrollTo({ top: Math.max(0, top), behavior });
     }
 
     private findSettingsScrollRoot(): HTMLElement {
@@ -2393,7 +2667,7 @@ export class SettingTab extends PluginSettingTab {
 
     private stopSettingsNavigation(): void {
         this.settingsScrollRoot = null;
-        this.settingsGroupSummaries.clear();
+        this.settingsNavSummaries.clear();
     }
 
     private markFormControlSettings(containerEl: HTMLElement): void {
@@ -2660,12 +2934,13 @@ export class SettingTab extends PluginSettingTab {
     }
 
     private renderHeader(parentEl: HTMLElement): void {
-        parentEl.createEl('h1', { text: this.t("plugin.settings.header.title") });
-        const link = getPlatformDocument().win.createEl("a");
-        link.setText(this.t("plugin.settings.header.repo"));
+        parentEl.createEl("h2", { text: `Personal Assistant · ${this.plugin.manifest.version}` });
+        const byline = parentEl.createEl("p", { text: this.t("plugin.settings.header.byline") });
+        const link = byline.createEl("a", {
+            cls: "pa-settings-header-link",
+            text: this.t("plugin.settings.header.repo"),
+        });
         link.href = "https://github.com/edonyzpc/personal-assistant";
-        link.setAttr("class", "pa-settings-header-link");
-        parentEl.createEl("p", { text: this.t("plugin.settings.header.byline") }).appendChild(link);
     }
 
     private renderRecordDestination(parentEl: HTMLElement): void {
@@ -2796,9 +3071,8 @@ export class SettingTab extends PluginSettingTab {
                 (value) => plugin.saveSettingsPermissions({ quickCapture: { postProcessingEnabled: value } })));
     }
 
-    private renderDataBoundarySection(parentEl: HTMLElement, includeGeneratedPolicy = true): void {
+    private renderDataBoundarySection(parentEl: HTMLElement): void {
         const plugin = this.plugin;
-        parentEl.createEl("h2", { text: this.t("plugin.settings.dataBoundary.title") });
         parentEl.createEl("p", {
             text: this.t("plugin.settings.dataBoundary.desc"),
             cls: "pa-settings-section-desc-sm",
@@ -2820,7 +3094,7 @@ export class SettingTab extends PluginSettingTab {
         (value) => normalizeTrimmedStringArray(value.split(","), [])
             .map((tag) => tag.replace(/^#/, "")).filter(Boolean));
 
-        if (includeGeneratedPolicy) this.renderGeneratedNotePolicy(parentEl);
+        this.renderGeneratedNotePolicy(parentEl);
 
         new Setting(parentEl)
             .setName(this.t("plugin.settings.dataBoundary.providerDisclosure.name"))
@@ -2830,12 +3104,6 @@ export class SettingTab extends PluginSettingTab {
 
     private renderRetrievalHabitSection(parentEl: HTMLElement): void {
         const plugin = this.plugin;
-        parentEl.createEl("h3", { text: this.t("plugin.settings.retrievalHabit.title") });
-        parentEl.createEl("p", {
-            text: this.t("plugin.settings.retrievalHabit.desc"),
-            cls: "pa-settings-section-desc-sm",
-        });
-
         new Setting(parentEl)
             .setName(this.t("plugin.settings.retrievalHabit.enabled.name"))
             .setDesc(this.t("plugin.settings.retrievalHabit.enabled.desc"))
@@ -2876,38 +3144,6 @@ export class SettingTab extends PluginSettingTab {
                     }
                 }));
 
-    }
-
-    private renderGraphSection(parentEl: HTMLElement): void {
-        new Setting(parentEl)
-            .setName(this.t("plugin.settings.graph.options.title"))
-            .setDesc(this.t("plugin.settings.graph.options.nextOpenDesc"))
-            .addButton((button) => {
-                const control = button
-                    .setButtonText(this.t("plugin.settings.legal.open"))
-                    .onClick(() => this.openSettingsDetail("graph-options", control.buttonEl));
-                this.decorateOpenButton(control.buttonEl);
-                return control;
-            });
-    }
-
-    private renderSettingsDetailEntry(
-        parentEl: HTMLElement,
-        id: SettingsDetailId,
-        nameKey: PluginMessageKey,
-        descKey: PluginMessageKey,
-    ): void {
-        new Setting(parentEl)
-            .setName(this.t(nameKey))
-            .setDesc(this.t(descKey))
-            .addButton((button) => {
-                const control = button
-                    .setButtonText(this.t("plugin.settings.detail.open"))
-                    .onClick(() => this.openSettingsDetail(id, control.buttonEl));
-                this.settingsDetailTriggers.set(id, control.buttonEl);
-                this.decorateOpenButton(control.buttonEl);
-                return control;
-            });
     }
 
     private renderStatisticsSection(parentEl: HTMLElement): void {
@@ -2954,21 +3190,6 @@ export class SettingTab extends PluginSettingTab {
 
     private renderAISection(parentEl: HTMLElement): void {
         const plugin = this.plugin;
-        const configuration = plugin.getAIConnectionsController?.();
-        if (configuration) {
-            const entry = new Setting(parentEl)
-                .setName(this.t("plugin.settings.connections.detailTitle"))
-                .setDesc(this.aiConfigurationSummary());
-            this.aiConfigurationEntrySetting = entry;
-            entry.addButton(button => {
-                button.setButtonText(this.t("plugin.settings.detail.open"))
-                    .onClick(() => this.openSettingsDetail("ai-connections", button.buttonEl));
-                this.decorateOpenButton(button.buttonEl);
-                this.settingsDetailTriggers.set("ai-connections", button.buttonEl);
-            });
-            return;
-        }
-
         parentEl.createEl('h2', { text: this.t("plugin.settings.ai.title") });
         parentEl.createEl("p", {
             text: this.t("plugin.settings.ai.desc"),
@@ -3234,11 +3455,6 @@ export class SettingTab extends PluginSettingTab {
 
     private renderAdvancedSection(parentEl: HTMLElement): void {
         const plugin = this.plugin;
-        parentEl.createEl("p", {
-            text: this.t("plugin.settings.advanced.desc"),
-            cls: "pa-settings-section-desc",
-        });
-
         new Setting(parentEl).setName(this.t("plugin.settings.advanced.debug.name"))
             .setDesc(this.t("plugin.settings.advanced.debug.desc"))
             .addToggle((cb) =>
@@ -3331,61 +3547,6 @@ export class SettingTab extends PluginSettingTab {
                         window.open(url, "_blank", "noopener,noreferrer");
                     });
             });
-    }
-
-    private renderPageletSection(parentEl: HTMLElement): void {
-        const plugin = this.plugin;
-        // Adapt Obsidian's `Setting` constructor into the bare-bones factory
-        // shape `renderPageletSection` expects. Keeping the factory thin lets
-        // the Pagelet module stay free of any Obsidian dependency, which in
-        // turn makes its unit tests trivial.
-        const factory: PageletSettingFactory = {
-            create: (containerEl) => new Setting(containerEl),
-        };
-        renderPageletPreferences(
-            parentEl,
-            plugin,
-            factory,
-            getPageletUiLanguage(),
-        );
-    }
-
-    private renderMemorySection(parentEl: HTMLElement): void {
-        const plugin = this.plugin;
-        parentEl.createEl('h2', { text: this.t("plugin.settings.memory.title") });
-        parentEl.createEl("p", {
-            text: this.t("plugin.settings.memory.desc"),
-            cls: "pa-settings-section-desc-md",
-        });
-        this.memoryPreferenceStatus = parentEl.createEl("p", {
-            cls: "pa-settings-memory-preference-status",
-            attr: { role: "status" },
-        });
-        this.updateMemoryPreferenceStatus();
-
-        new Setting(parentEl)
-            .setName(this.t("plugin.settings.memory.enabled.name"))
-            .setDesc(this.t("plugin.settings.memory.enabled.desc"))
-            .addToggle((toggle) => this.configurePermissionToggle("memoryEnabled", toggle,
-                () => plugin.settings.memoryEnabled,
-                async (value) => {
-                    if (!value) plugin.cancelActiveMemoryPreparation();
-                    await plugin.saveSettingsPermissions({ memoryEnabled: value });
-                }, undefined, () => {
-                    this.rebuildMemorySubSettings();
-                    this.aiConnectionsView?.refreshOverview();
-                }));
-
-        this.renderSettingsDetailEntry(
-            parentEl,
-            "memory-management",
-            "plugin.settings.memoryControlCenter.title",
-            "plugin.settings.memoryControlCenter.desc",
-        );
-
-        // Conversation learning is independent of using note Memory.
-        this.memorySubContainer = this.createSettingsDetail(parentEl, "plugin.settings.memory.learning.background.title");
-        this.rebuildMemorySubSettings();
     }
 
     private updateMemoryPreferenceStatus(): void {
@@ -4225,11 +4386,8 @@ export class SettingTab extends PluginSettingTab {
         if (!target) {
             if (consumeIfMissing) {
                 this.pendingMemoryControlCenterTargetId = null;
-                this.openSettingsDetail("memory-management");
-                const management = this.settingsDetailContainers.get("memory-management");
-                const heading = management?.findAll("h2")[0];
-                heading?.focus?.({ preventScroll: true });
-                heading?.scrollIntoView?.({ behavior: this.settingsScrollBehavior(), block: "center" });
+                if (this.activeDetailId !== "memory-management") this.openSettingsDetail("memory-management");
+                this.focusSettingsTarget(this.detailHeading);
             }
             return;
         }
@@ -4437,11 +4595,11 @@ export class SettingTab extends PluginSettingTab {
                             title: this.t("plugin.memoryExtraction.settings.includeVaultInsights.name"),
                             message: this.t("plugin.memoryExtraction.settings.includeVaultInsights.confirmMessage"),
                             confirmText: this.t("plugin.memoryExtraction.settings.includeVaultInsights.confirm"),
-                        })));
+                        }), undefined, () => !plugin.settings.memoryExtractionEnabled
+                            || Boolean(this.permissionControls.get("memoryExtractionEnabled")?.saving)));
         }
 
         this.renderRetrievalHabitSection(container);
-        this.renderMemoryUpdatePreference(container);
 
         this.markFormControlSettings(container);
     }
@@ -4734,64 +4892,6 @@ export class SettingTab extends PluginSettingTab {
                         plugin.settings.operationsProactiveSaveSuggestionsEnabled = value;
                         this.debouncedSave();
                     });
-            });
-    }
-
-    private renderGhostDetailEntry(parentEl: HTMLElement): void {
-        new Setting(parentEl)
-            .setName(this.t("plugin.ghost.settings.title"))
-            .setDesc(this.t("plugin.ghost.settings.description"))
-            .addButton((button) => {
-                const control = button
-                    .setButtonText(this.t("plugin.settings.legal.open"))
-                    .onClick(() => this.openSettingsDetail("ghost", control.buttonEl));
-                this.decorateOpenButton(control.buttonEl);
-                return control;
-            });
-    }
-
-    private renderMembaseDetailEntry(parentEl: HTMLElement): void {
-        new Setting(parentEl)
-            .setName(this.t("plugin.membase.settings.title"))
-            .setDesc(this.t("plugin.membase.settings.description"))
-            .addButton((button) => {
-                const control = button
-                    .setButtonText(this.t("plugin.settings.detail.open"))
-                    .onClick(() => this.openSettingsDetail("membase", control.buttonEl));
-                this.settingsDetailTriggers.set("membase", control.buttonEl);
-                this.decorateOpenButton(control.buttonEl);
-                return control;
-            });
-    }
-
-    private renderFeaturedImageDefaultsEntry(parentEl: HTMLElement): void {
-        this.featuredImageDefaultsSetting = new Setting(parentEl)
-            .setName(this.t("plugin.settings.featuredImage.options.title"))
-            .setDesc(this.featuredImageDefaultsDescription())
-            .addButton((button) => {
-                const control = button
-                    .setButtonText(this.t("plugin.settings.legal.open"))
-                    .onClick(() => this.openSettingsDetail("image-defaults", control.buttonEl));
-                this.decorateOpenButton(control.buttonEl);
-                return control;
-            });
-    }
-
-    private featuredImageDefaultsDescription(): string {
-        return this.t(this.plugin.getImageGenerationConnection()?.adapter === 'openai-image'
-            ? "plugin.settings.featuredImage.model.connectionDesc" : "plugin.settings.featuredImage.model.desc");
-    }
-
-    private renderFeaturedImagePathEntry(parentEl: HTMLElement): void {
-        new Setting(parentEl)
-            .setName(this.t("plugin.settings.featuredImage.path.name"))
-            .setDesc(this.t("plugin.settings.featuredImage.path.desc"))
-            .addButton((button) => {
-                const control = button
-                    .setButtonText(this.t("plugin.settings.legal.open"))
-                    .onClick(() => this.openSettingsDetail("image-path", control.buttonEl));
-                this.decorateOpenButton(control.buttonEl);
-                return control;
             });
     }
 

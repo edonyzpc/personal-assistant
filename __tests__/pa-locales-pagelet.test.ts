@@ -43,7 +43,7 @@ describe("pageletT lookup", () => {
             "unknown" as unknown as "en",
         );
         expect(result).toBe(
-            "Pagelet is in Beta. Suggestions may be imperfect — your feedback helps us improve.",
+            "Pagelet is in Beta. Suggestions may be inaccurate.",
         );
     });
 

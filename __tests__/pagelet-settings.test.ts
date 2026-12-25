@@ -92,6 +92,13 @@ function findDescendant(root: StubNode, predicate: (node: StubNode) => boolean):
     return undefined;
 }
 
+function findAllDescendants(root: StubNode, predicate: (node: StubNode) => boolean): StubNode[] {
+    const found: StubNode[] = [];
+    if (predicate(root)) found.push(root);
+    for (const child of root.children) found.push(...findAllDescendants(child, predicate));
+    return found;
+}
+
 interface StubSetting {
     parent?: StubNode;
     name?: string;
@@ -1136,7 +1143,7 @@ describe("Pagelet settings renderers", () => {
             .toContain("iPhone 上会跟随当前笔记工具栏");
     });
 
-    it("splits everyday preferences from note privacy without exposing internal tuning", () => {
+    it("groups everyday preferences with their save location and keeps tuning internal", () => {
         const preferences = makeStubNode("div");
         const saveLocation = makeStubNode("div");
         const sourceExclusions = makeStubNode("div");
@@ -1152,39 +1159,31 @@ describe("Pagelet settings renderers", () => {
         };
         renderPageletPreferences(preferences as unknown as HTMLElement, host, factory, "en");
         const names = rows.map((row) => row.name);
-        expect(names).toEqual(expect.arrayContaining([
-            "Enable Pagelet", "Output language", "Discover connections in the background",
-            "Show Pet", "Pet corner", "Proactive hints",
-            "Enable quiet hours", "Start time", "End time",
-        ]));
-        expect(names).not.toEqual(expect.arrayContaining(["Reviews folder"]));
-        expect(names.some((name) => /temperature|token|cap$|cooldown|preparation/i.test(name ?? ""))).toBe(false);
-        expect(new Set(names).size).toBe(names.length);
-        expect(host.settings.pagelet).toMatchObject(internalBefore);
-        expect(names.slice(0, 5)).toEqual([
-            "Enable Pagelet", "Discover connections in the background", "Show Pet",
-            "Proactive hints", "Enable quiet hours",
+        expect(names).toEqual([
+            "Enable Pagelet",
+            "Show Pet", "Pet corner", "Proactive hints", "Enable quiet hours", "Start time", "End time",
+            "Discover connections in the background", "Today's automatic discoveries",
+            "Output language", "Reviews folder",
         ]);
-        expect(preferences.children[0].text).toBe("Pagelet");
-        expect(preferences.children.find((node) => node.cls === "pa-pagelet-beta-callout")?.text).toContain("Beta");
-        const details = findDescendant(preferences, (node) => node.tagName === "details");
-        expect(details?.children[0]).toMatchObject({ tagName: "summary", text: "Appearance and reminders" });
-        const displayBody = details?.children[1];
-        const cornerContainer = rows.find((row) => row.name === "Pet corner")?.parent;
-        expect((cornerContainer as (StubNode & { parentElement?: StubNode }) | undefined)?.parentElement)
-            .toBe(displayBody);
-        expect(rows.find((row) => row.name === "Output language")?.parent).toBe(displayBody);
+        expect(names.some((name) => /temperature|token|cap$|cooldown|preparation/i.test(name ?? ""))).toBe(false);
+        expect(host.settings.pagelet).toMatchObject(internalBefore);
+        const headings = findAllDescendants(preferences, (node) => node.tagName === "h2").map((node) => node.text);
+        expect(headings).toEqual(["Role and reminders", "Background discovery", "Content and saving"]);
+        const beta = findDescendant(preferences, (node) => node.cls === "pa-pagelet-beta-callout");
+        expect(beta?.text).toContain("Beta");
 
         const preferencesCount = rows.length;
         renderPageletNotePrivacy({
             saveLocation: saveLocation as unknown as HTMLElement,
             sourceExclusions: sourceExclusions as unknown as HTMLElement,
         }, host, factory, "en");
-        expect(rows.slice(preferencesCount).map((row) => row.name)).toEqual([
+        const privacyRows = rows.slice(preferencesCount);
+        expect(privacyRows.map((row) => row.name)).toEqual([
             "Reviews folder", "Excluded folders", "Excluded tags", "Paths containing these text fragments",
         ]);
-        expect(rows.find((row) => row.name === "Reviews folder")?.parent).toBe(saveLocation);
-        expect(rows.filter((row) => row.name?.startsWith("Excluded")).every((row) => row.parent === sourceExclusions)).toBe(true);
+        expect(privacyRows[0].parent).toBe(saveLocation);
+        expect(privacyRows.filter((row) => row.name?.startsWith("Excluded"))
+            .every((row) => row.parent === sourceExclusions)).toBe(true);
         expect(saveLocation.children.find((node) => node.cls === "pa-pagelet-settings-error")).toBeDefined();
     });
 
@@ -1193,15 +1192,12 @@ describe("Pagelet settings renderers", () => {
         const { factory, rows } = makeStubFactory();
         const { host } = makeHost({ enabled: false, reviewsFolder: "custom/path", outputLanguage: "zh" });
         renderPageletPreferences(parent as unknown as HTMLElement, host, factory, "zh");
-        renderPageletNotePrivacy({
-            saveLocation: parent as unknown as HTMLElement,
-            sourceExclusions: makeStubNode("div") as unknown as HTMLElement,
-        }, host, factory, "zh");
 
         expect(rows.find((row) => row.name === "启用拾页")?.toggleValue).toBe(false);
         expect(rows.find((row) => row.name === "审阅笔记目录")?.textValue).toBe("custom/path");
         expect(rows.find((row) => row.dropdownOptions.some((option) => option.value === "auto"))?.dropdownValue).toBe("zh");
-        expect(parent.children[0].text).toBe("拾页");
+        const headings = findAllDescendants(parent, (node) => node.tagName === "h2").map((node) => node.text);
+        expect(headings).toEqual(["角色与提醒", "后台发现", "内容与保存"]);
     });
 
     it("populates output-language options without resetting the chosen language", () => {
@@ -1220,6 +1216,7 @@ describe("Pagelet settings renderers", () => {
         const { host } = makeHost({
             petVisible: false,
             petCorner: "top-left",
+            proactiveHints: true,
             proactiveHintsQuietHours: { enabled: false, start: "21:15", end: "07:30" },
         });
         renderPageletPreferences(parent as unknown as HTMLElement, host, factory, "en");
@@ -1228,6 +1225,7 @@ describe("Pagelet settings renderers", () => {
         const originalRows = [...rows];
         start.textValue = "22:45";
         expect(corner.parent?.hidden).toBe(true);
+        expect(rows.find((row) => row.name === "Enable quiet hours")!.parent?.hidden).toBe(false);
         expect(start.parent?.hidden).toBe(true);
         await rows.find((row) => row.name === "Show Pet")!.toggleOnChange!(true);
         await rows.find((row) => row.name === "Enable quiet hours")!.toggleOnChange!(true);
@@ -1253,6 +1251,189 @@ describe("Pagelet settings renderers", () => {
         expect(host.settings.pagelet.enabled).toBe(false);
         expect(host.settings.pagelet.outputLanguage).toBe("zh");
         expect(host.settings.pagelet.backgroundDiscoveryEnabled).toBe(true);
+    });
+
+    it("keeps hints adjustable while the Pet is hidden and explains the pause", async () => {
+        const parent = makeStubNode("div");
+        const { factory, rows } = makeStubFactory();
+        const { host } = makeHost({ petVisible: false, proactiveHints: true });
+        renderPageletPreferences(parent as unknown as HTMLElement, host, factory, "en");
+        const pet = rows.find((row) => row.name === "Show Pet")!;
+        const hints = rows.find((row) => row.name === "Proactive hints")!;
+        const corner = rows.find((row) => row.name === "Pet corner")!;
+        expect(pet.toggleValue).toBe(false);
+        expect(hints.toggleDisabled).toBeUndefined();
+        expect(hints.desc).toContain("Pet is hidden");
+        expect(corner.parent?.hidden).toBe(true);
+
+        await hints.toggleOnChange!(false);
+
+        expect(host.settings.pagelet.proactiveHints).toBe(false);
+        await pet.toggleOnChange!(true);
+        expect(hints.desc).not.toContain("Pet is hidden");
+        expect(corner.parent?.hidden).toBe(false);
+    });
+
+    it("hides quiet hours until proactive hints are on", async () => {
+        const parent = makeStubNode("div");
+        const { factory, rows } = makeStubFactory();
+        const { host } = makeHost({ petVisible: true, proactiveHints: false });
+        renderPageletPreferences(parent as unknown as HTMLElement, host, factory, "en");
+        const hints = rows.find((row) => row.name === "Proactive hints")!;
+        const quiet = rows.find((row) => row.name === "Enable quiet hours")!;
+        expect(quiet.parent?.hidden).toBe(true);
+
+        await hints.toggleOnChange!(true);
+
+        expect(quiet.parent?.hidden).toBe(false);
+    });
+
+    it("saves complete times across midnight without persisting partial edits", async () => {
+        const { factory, rows } = makeStubFactory();
+        const { host, save } = makeHost({
+            proactiveHints: true,
+            proactiveHintsQuietHours: { enabled: true, start: "22:00", end: "08:00" },
+        });
+        renderPageletPreferences(makeStubNode("div") as unknown as HTMLElement, host, factory, "en");
+        const start = rows.find(row => row.name === "Start time")!;
+        const end = rows.find(row => row.name === "End time")!;
+        await start.textOnChange!("21:");
+        await end.textOnChange!("");
+        expect(save).not.toHaveBeenCalled();
+        await start.textOnChange!("21:30");
+        await end.textOnChange!("07:15");
+        expect(host.settings.pagelet.proactiveHintsQuietHours).toEqual({ enabled: true, start: "21:30", end: "07:15" });
+    });
+
+    it("keeps background discovery independent from the Pet and hints", async () => {
+        const parent = makeStubNode("div");
+        const { factory, rows } = makeStubFactory();
+        const { host } = makeHost({
+            petVisible: false,
+            proactiveHints: false,
+            backgroundDiscoveryEnabled: true,
+        });
+        renderPageletPreferences(parent as unknown as HTMLElement, host, factory, "en");
+        const background = rows.find((row) => row.name === "Discover connections in the background")!;
+        expect(background.parent?.hidden).not.toBe(true);
+        expect(background.toggleValue).toBe(true);
+
+        await rows.find((row) => row.name === "Show Pet")!.toggleOnChange!(true);
+        await rows.find((row) => row.name === "Proactive hints")!.toggleOnChange!(true);
+
+        expect(background.toggleValue).toBe(true);
+        expect(host.settings.pagelet.backgroundDiscoveryEnabled).toBe(true);
+    });
+
+    it("keeps a background save failure visible across a scene refresh", async () => {
+        const parent = makeStubNode("div");
+        const { factory, rows } = makeStubFactory();
+        const { host } = makeHost({ backgroundDiscoveryEnabled: false });
+        host.setBackgroundDiscoveryEnabled = jest.fn(() => Promise.reject(new Error("disk unavailable")));
+        const refresh = renderPageletPreferences(parent as unknown as HTMLElement, host, factory, "en");
+        const row = rows.find((entry) => entry.name === "Discover connections in the background")!;
+
+        await row.toggleOnChange!(true);
+
+        expect(row.desc).toContain("could not be saved");
+        refresh();
+        expect(row.desc).toContain("could not be saved");
+    });
+
+    it("reports paused discovery when the saved preference is on but its write failed", async () => {
+        const { factory, rows } = makeStubFactory();
+        const { host } = makeHost({ backgroundDiscoveryEnabled: true });
+        let active = true;
+        host.isBackgroundDiscoveryEnabled = () => active;
+        host.setBackgroundDiscoveryEnabled = async () => {
+            active = false;
+            throw new Error("disk unavailable");
+        };
+        const onChanged = jest.fn();
+        const refresh = renderPageletPreferences(makeStubNode("div") as unknown as HTMLElement, host, factory, "en", { onChanged });
+        const row = rows.find(item => item.name === "Discover connections in the background")!;
+        await row.toggleOnChange!(false);
+        refresh();
+        expect(row.toggleValue).toBe(true);
+        expect(row.desc).toContain("Background discovery is paused");
+        expect(onChanged).toHaveBeenCalledTimes(1);
+    });
+
+    it("shows the four-corner position only for a floating Pet and refreshes toolbar changes", () => {
+        const parent = makeStubNode("div");
+        const { factory, rows } = makeStubFactory();
+        const { host } = makeHost({ petVisible: true, petCorner: "top-left" });
+        let toolbarPet = true;
+        const refresh = renderPageletPreferences(parent as unknown as HTMLElement, host, factory, "en", {
+            isToolbarPet: () => toolbarPet,
+        });
+        const pet = rows.find((row) => row.name === "Show Pet")!;
+        const corner = rows.find((row) => row.name === "Pet corner")!;
+        expect(pet.desc).toContain("active note toolbar");
+        expect(corner.parent?.hidden).toBe(true);
+        expect(host.settings.pagelet.petCorner).toBe("top-left");
+
+        toolbarPet = false;
+        refresh();
+
+        expect(pet.desc).toContain("floating");
+        expect(corner.parent?.hidden).toBe(false);
+        expect(corner.dropdownValue).toBe("top-left");
+    });
+
+    it("puts the scope navigation inside the background discovery group", () => {
+        const parent = makeStubNode("div");
+        const { factory, rows } = makeStubFactory();
+        const { host } = makeHost();
+        const renderScopeLink = jest.fn();
+        renderPageletPreferences(parent as unknown as HTMLElement, host, factory, "en", { renderScopeLink });
+        const background = rows.find((row) => row.name === "Discover connections in the background")!;
+        expect(renderScopeLink).toHaveBeenCalledTimes(1);
+        expect(renderScopeLink.mock.calls[0][0]).toBe(background.parent);
+    });
+
+    it("refreshes scene switches in place without rebuilding the reviews folder draft", () => {
+        const parent = makeStubNode("div");
+        const { factory, rows } = makeStubFactory({ notifyToggleChanges: true });
+        const { host, save } = makeHost({
+            reviewsFolder: "notes",
+            petVisible: true,
+            proactiveHints: true,
+        });
+        const refresh = renderPageletPreferences(parent as unknown as HTMLElement, host, factory, "en");
+        const folder = rows.find((row) => row.name === "Reviews folder")!;
+        const pet = rows.find((row) => row.name === "Show Pet")!;
+        const hints = rows.find((row) => row.name === "Proactive hints")!;
+        const corner = rows.find((row) => row.name === "Pet corner")!;
+        const start = rows.find((row) => row.name === "Start time")!;
+        folder.textValue = "draft/folder/";
+        start.textValue = "21:";
+        const saveCount = save.mock.calls.length;
+
+        host.settings.pagelet.petVisible = false;
+        host.settings.pagelet.proactiveHints = false;
+        refresh();
+
+        expect(pet.toggleValue).toBe(false);
+        expect(hints.toggleValue).toBe(false);
+        expect(corner.parent?.hidden).toBe(true);
+        expect(hints.desc).toContain("Pet is hidden");
+        expect(folder.textValue).toBe("draft/folder/");
+        expect(start.textValue).toBe("21:");
+        expect(save).toHaveBeenCalledTimes(saveCount);
+    });
+
+    it("notifies the host after a preference changes", async () => {
+        const parent = makeStubNode("div");
+        const { factory, rows } = makeStubFactory();
+        const { host } = makeHost();
+        const onChanged = jest.fn();
+        renderPageletPreferences(parent as unknown as HTMLElement, host, factory, "en", { onChanged });
+        expect(onChanged).not.toHaveBeenCalled();
+
+        await rows.find((row) => row.name === "Enable Pagelet")!.toggleOnChange!(false);
+
+        expect(onChanged).toHaveBeenCalledTimes(1);
     });
 
     it("keeps a failed folder edit visible and offers a surface-local save retry", async () => {
@@ -1281,19 +1462,18 @@ describe("Pagelet settings renderers", () => {
 
     it.each([false, true])("shows only ordinary usage counts and ignores a closed view, closed=%s", async (closed) => {
         const parent = Object.assign(makeStubNode("div"), { isConnected: true });
-        const { factory } = makeStubFactory();
+        const { factory, rows } = makeStubFactory();
         const { host } = makeHost();
         let complete!: (value: { runs: number; dailyCap: number; modelTurns: number; toolCalls: number }) => void;
         host.getDeepDiscoverUsage = () => new Promise((resolve) => { complete = resolve; });
         renderPageletPreferences(parent as unknown as HTMLElement, host, factory, "en");
-        const usage = findDescendant(
-            parent,
-            (node) => node.text === "Pagelet limits automatic background discovery only.",
-        )!;
+        const usage = rows.find(row => row.name === "Today's automatic discoveries")!;
+        expect(usage.desc).toBe("Today's usage is unavailable.");
         if (closed) parent.isConnected = false;
         complete({ runs: 3, dailyCap: 36, modelTurns: 12, toolCalls: 40 });
         await Promise.resolve();
-        expect(usage.textContent).toBe(closed ? undefined : "Automatic discoveries today: 3 of 36.");
+        expect(usage.desc).toBe(closed ? "Today's usage is unavailable."
+            : "3 of 36. Manual discovery does not count toward this limit.");
     });
 
     it("persists toggle changes through saveSettings", async () => {

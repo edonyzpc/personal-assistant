@@ -333,6 +333,7 @@ jest.mock('obsidian', () => ({
                     return dropdownComponent;
                 },
                 selectEl: {
+                    setAttribute: jest.fn(),
                     querySelector: (_selector: string) => ({ setAttribute: jest.fn() }),
                     dataset: {} as Record<string, string>,
                     disabled: false,
@@ -477,12 +478,14 @@ import {
     safeParseInt,
 } from '../src/settings';
 import { confirmUserAction } from '../src/confirm';
+import type { MemoryStatusSnapshot } from '../src/memory-manager';
 import { pluginT } from '../src/locales/plugin';
 import type { SettingsPermissionPatch } from '../src/plugin/settings-persistence';
 import { MOCK_LICENSE_TIER } from '../src/ai-services/capability-types';
 import { buildMemoryControlCenterSnapshot } from '../src/pa/memory-control-center';
 import { createConnectionDefaults } from '../src/ai-services/provider-definitions';
 import { resolveAIConnection } from '../src/ai-services/ai-connection-resolver';
+import { resolveImageGenerationConnection } from '../src/ai-services/image-generation-connection';
 import {
     manualChatContextWindowTokens,
     resolveChatContextWindow,
@@ -517,6 +520,7 @@ class MockDomNode {
     checked = false;
     disabled = false;
     open = false;
+    onclick?: () => void;
     href = '';
     innerText = '';
     textContent = '';
@@ -541,6 +545,10 @@ class MockDomNode {
         this.attrs[name] = value;
         if (name === 'type') this.type = value;
         if (name === 'value') this.value = value;
+        if (name.startsWith('data-')) {
+            const datasetKey = name.slice(5).replace(/-([a-z])/g, (_match, letter: string) => letter.toUpperCase());
+            this.dataset[datasetKey] = value;
+        }
         return this;
     }
 
@@ -613,7 +621,7 @@ class MockDomNode {
         child.parentElement = this;
         if (options?.text) child.setText(options.text);
         if (options?.cls) {
-            child.classes = Array.isArray(options.cls) ? [...options.cls] : [options.cls];
+            child.classes = Array.isArray(options.cls) ? [...options.cls] : options.cls.split(/\s+/);
         }
         if (options?.attr) {
             for (const [name, value] of Object.entries(options.attr)) {
@@ -653,6 +661,8 @@ class MockDomNode {
             if (part.startsWith('#')) {
                 return node.attrs.id === part.slice(1);
             }
+            const attr = part.match(/^\[([\w-]+)="([^"]+)"\]$/);
+            if (attr) return node.attrs[attr[1]] === attr[2];
             return node.tagName.toLowerCase() === part.toLowerCase();
         };
         const results: MockDomNode[] = [];
@@ -666,6 +676,10 @@ class MockDomNode {
         };
         walk(this);
         return results;
+    }
+
+    contains(node: MockDomNode): boolean {
+        return this === node || this.children.some(child => child.contains(node));
     }
 
     querySelector(selector: string): MockDomNode | null {
@@ -743,6 +757,24 @@ function sourceScopeButton(record: MockSettingRecord): MockDomNode {
 function settingsDetailPanel(container: MockDomNode, id: string): MockDomNode | undefined {
     return container.findAll('.pa-settings-detail-page__panel')
         .find((panel) => panel.attrs['data-settings-detail'] === id);
+}
+
+function settingsNav(container: MockDomNode, id: string, from?: string): MockDomNode {
+    const origin = from ? settingsDetailPanel(container, from) : container.querySelector('.pa-settings-content');
+    const nav = origin?.findAll('.pa-settings-nav').find(button => button.dataset.paDetail === id);
+    if (!nav) throw new Error(`Missing ${id} entry in ${from ?? 'Settings home'}`);
+    return nav;
+}
+
+function openSettingsPage(container: MockDomNode, id: string, from?: string) {
+    settingsNav(container, id, from).onclick!();
+    const panel = settingsDetailPanel(container, id)!;
+    expect(panel.hidden).toBe(false);
+    return panel;
+}
+
+function settingsBack(container: MockDomNode) {
+    container.findAll('.pa-settings-detail-page__back')[0].onclick!();
 }
 
 function mountedExcludedFoldersInput(container: MockDomNode): MockTextRecord {
@@ -879,11 +911,16 @@ function makePlugin(overrides: Partial<typeof DEFAULT_SETTINGS> = {}) {
         getImageGenerationConnection: jest.fn(() => null),
         saveGraphOptions: jest.fn(async () => undefined),
         applyGraphOptionsToOpenGraphs: jest.fn(async () => undefined),
-        saveFeaturedImageDefaults: jest.fn(async () => undefined),
+        saveFeaturedImageDefaults: jest.fn(async (_patch: { featuredImagePath?: string }) => undefined),
         setMemoryAutoAcceptPaused: jest.fn(async (_paused: boolean) => undefined),
         clearTokenCache: jest.fn(),
         log: jest.fn(),
         memoryManager: {
+            getStatusSnapshot: jest.fn<() => MemoryStatusSnapshot>(() => ({
+                enabled: true, status: 'unknown', dirtyCount: 0, verificationPending: 0,
+            })),
+            getMaintenancePlan: jest.fn(async () => ({ reason: 'ready', action: 'none' })),
+            getActivePreparationStatus: jest.fn(() => null),
             updateFromCommand: jest.fn(async () => undefined),
             prepareFromCommand: jest.fn(async () => undefined),
             scheduleReconcile: jest.fn(),
@@ -1096,7 +1133,7 @@ describe('PA settings refresh', () => {
 });
 
 describe('Chat image management settings', () => {
-    it.each([false, true])('opens embedded image management from Notes & privacy (mobile: %s)', async (mobile) => {
+    it.each([false, true])('opens embedded image management from Images (mobile: %s)', (mobile) => {
         const { Platform } = jest.requireMock('obsidian') as {
             Platform: { isDesktop: boolean; isMobile: boolean };
         };
@@ -1110,8 +1147,11 @@ describe('Chat image management settings', () => {
             tab.containerEl = container as never;
             tab.display();
 
-            const entry = getMockSettingRecords().find(row => row.name === pluginT('plugin.settings.chat.images.name'));
-            await entry?.buttons[0].onClick?.();
+            expect(container.findAll('.pa-settings-content')[0].findAll('.pa-settings-nav')
+                .some(nav => nav.dataset.paDetail === 'ghost')).toBe(!mobile);
+            openSettingsPage(container, 'image-defaults');
+            expect(images.listAssets).not.toHaveBeenCalled();
+            openSettingsPage(container, 'chat-images', 'image-defaults');
             const detail = container.findAll('.pa-settings-detail-page')[0];
             expect(detail?.hidden).toBe(false);
             expect(detail?.findAll('.pa-chat-image-management')).toHaveLength(1);
@@ -1124,7 +1164,7 @@ describe('Chat image management settings', () => {
         }
     });
 
-    it('reports unavailable image storage when it is missing at click time', async () => {
+    it('reports unavailable image storage when it is missing at click time', () => {
         const { Notice } = jest.requireMock('obsidian') as { Notice: jest.Mock };
         Notice.mockClear();
         const plugin = Object.assign(makePlugin(), {
@@ -1134,11 +1174,9 @@ describe('Chat image management settings', () => {
         const container = new MockContainerEl('div');
         tab.containerEl = container as never;
         tab.display();
-        const setting = getMockSettingRecords().find(row => row.name === pluginT('plugin.settings.chat.images.name'));
-        expect(setting).toBeDefined();
+        openSettingsPage(container, 'image-defaults');
         plugin.imageAssetService = undefined;
-
-        await setting?.buttons[0].onClick?.();
+        openSettingsPage(container, 'chat-images', 'image-defaults');
 
         expect(container.findAll('.pa-chat-image-management')).toHaveLength(0);
         expect(container.findAll('p').some(node => node.textContent === pluginT('plugin.chat.images.operationFailed')))
@@ -1331,11 +1369,7 @@ describe('simple settings canonicalization', () => {
 });
 
 describe('Phase 1 refactor invariants', () => {
-    type SettingTabInternals = {
-        featuredImageContainer: unknown;
-    };
-
-    it('opens graph defaults as an internal Settings detail without opening the command modal', async () => {
+    it('opens graph defaults as an internal Settings detail without opening the command modal', () => {
         const plugin = makePlugin({ enableGraphColors: true });
         const tab = new SettingTab(makeMockApp() as never, plugin as never);
         const container = new MockContainerEl('div');
@@ -1353,10 +1387,9 @@ describe('Phase 1 refactor invariants', () => {
         tab.display();
 
         expect(getMockSettingRecords().some((row) => row.colorPickers.length > 0)).toBe(false);
-        const graph = getMockSettingRecords().find((row) => row.name === pluginT('plugin.settings.graph.options.title'));
-        expect(graph?.buttons[0].onClick).toBeDefined();
+        const graph = settingsNav(container, 'graph-options');
         expect(plugin.openGraphOptions).not.toHaveBeenCalled();
-        await graph?.buttons[0].onClick?.();
+        graph.onclick!();
         const detail = container.findAll('.pa-settings-detail-page')[0];
         expect(detail?.hidden).toBe(false);
         expect(detail?.findAll('.pa-graph-options')).toHaveLength(1);
@@ -1378,35 +1411,28 @@ describe('Phase 1 refactor invariants', () => {
         expect(container.findAll('.pa-settings-layout')[0]?.hidden).toBe(false);
         expect(detail?.hidden).toBe(true);
         expect(depth.value).toBe('4');
-        await graph?.buttons[0].onClick?.();
+        graph.onclick!();
         expect(detail?.hidden).toBe(false);
         expect(detail?.findAll('input')[0]?.value).toBe('4');
     });
 
-    it('opening Memory maintenance details preserves the AI connection entry and image settings without persistence', () => {
+    it('preserves AI and image entries when opening Memory recovery without persistence', () => {
         const plugin = makePlugin();
         const tab = new SettingTab(makeMockApp() as never, plugin as never);
-        tab.containerEl = new MockContainerEl('div') as never;
-
+        const container = new MockContainerEl('div');
+        tab.containerEl = container as never;
         tab.display();
-
-        const internals = tab as unknown as SettingTabInternals;
-        const before = {
-            connection: getMockSettingRecords().find(row => row.name === pluginT('plugin.settings.connections.detailTitle'))!.controlEl,
-            featured: internals.featuredImageContainer,
-        };
-
-        const displaySpy = jest.spyOn(tab, 'display');
+        const connection = settingsNav(container, 'ai-connections');
+        const image = settingsNav(container, 'image-defaults');
+        const display = jest.spyOn(tab, 'display');
 
         tab.openGroup('memory-personalization', 'memory-data-recovery');
 
-        expect(displaySpy).not.toHaveBeenCalled();
+        expect(display).not.toHaveBeenCalled();
         expect(plugin.saveSettings).not.toHaveBeenCalled();
         expect(plugin.settings.showAdvancedMemoryControls).toBe(false);
-        // Sibling sub-container refs preserved across the rebuild.
-        expect(getMockSettingRecords().filter(row => row.name === pluginT('plugin.settings.connections.detailTitle'))
-            .map(row => row.controlEl)).toEqual([before.connection]);
-        expect(internals.featuredImageContainer).toBe(before.featured);
+        expect(settingsNav(container, 'ai-connections')).toBe(connection);
+        expect(settingsNav(container, 'image-defaults')).toBe(image);
     });
 });
 
@@ -1751,109 +1777,70 @@ describe('Phase 3 IA reorder + provider UX', () => {
         (confirmUserAction as jest.Mock).mockClear();
     });
 
-    it('falls back to first-visit group defaults when collapse storage is malformed', () => {
-        localStorage.setItem('pa-settings-collapsed', '{');
-        const plugin = makePlugin();
-        const tab = new SettingTab(makeMockApp() as never, plugin as never);
-        const containerEl = new MockContainerEl('div');
-        tab.containerEl = containerEl as never;
+    it.each([null, '{"ai-provider":true,"features":false,"appearance":true}', '{'])(
+        'renders the same five sections regardless of old collapse preferences (%p)', stored => {
+            if (stored !== null) localStorage.setItem('pa-settings-collapsed', stored);
+            const app = makeMockApp();
+            const plugin = makePlugin();
+            const tab = new SettingTab(app as never, plugin as never);
+            const container = new MockContainerEl('div');
+            tab.containerEl = container as never;
+            tab.display();
 
-        tab.display();
-
-        expect(containerEl.findAll('.pa-settings-group').map((group) => group.open)).toEqual([
-            true,
-            false,
-            false,
-            false,
-        ]);
-    });
-
-    it('keeps an explicitly expanded non-AI group open after reopening Settings', () => {
-        const plugin = makePlugin();
-        const firstTab = new SettingTab(makeMockApp() as never, plugin as never);
-        const firstContainer = new MockContainerEl('div');
-        firstTab.containerEl = firstContainer as never;
-        firstTab.display();
-
-        const memoryGroup = firstContainer.findAll('.pa-settings-group')[1];
-        expect(memoryGroup?.open).toBe(false);
-        memoryGroup.open = true;
-        memoryGroup.dispatchEvent('toggle');
-        expect(JSON.parse(localStorage.getItem('pa-settings-collapsed') ?? '{}'))
-            .toMatchObject({ features: false });
-
-        const reopenedTab = new SettingTab(makeMockApp() as never, plugin as never);
-        const reopenedContainer = new MockContainerEl('div');
-        reopenedTab.containerEl = reopenedContainer as never;
-        reopenedTab.display();
-
-        const reopenedGroups = reopenedContainer.findAll('.pa-settings-group');
-        expect(reopenedGroups[1]?.open).toBe(true);
-        expect(reopenedGroups[2]?.open).toBe(false);
-    });
-
-    it('keeps AI & Provider collapsed after reopening Settings', () => {
-        const plugin = makePlugin();
-        const firstTab = new SettingTab(makeMockApp() as never, plugin as never);
-        const firstContainer = new MockContainerEl('div');
-        firstTab.containerEl = firstContainer as never;
-        firstTab.display();
-
-        const aiProviderGroup = firstContainer.findAll('.pa-settings-group')[0];
-        expect(aiProviderGroup?.open).toBe(true);
-        aiProviderGroup.open = false;
-        aiProviderGroup.dispatchEvent('toggle');
-        expect(JSON.parse(localStorage.getItem('pa-settings-collapsed') ?? '{}'))
-            .toMatchObject({ 'ai-provider': true });
-
-        const reopenedTab = new SettingTab(makeMockApp() as never, plugin as never);
-        const reopenedContainer = new MockContainerEl('div');
-        reopenedTab.containerEl = reopenedContainer as never;
-        reopenedTab.display();
-
-        const reopenedGroups = reopenedContainer.findAll('.pa-settings-group');
-        expect(reopenedGroups[0]?.open).toBe(false);
-        expect(reopenedGroups[1]?.open).toBe(false);
-    });
-
-    it.each([true, false])('preserves the four legacy group booleans and only uses retired-group state for child details (%p)', (collapsed) => {
-        const saved = { 'ai-provider': collapsed, features: !collapsed, 'data-privacy': collapsed,
-            system: !collapsed, 'memory-personalization': false, appearance: true };
-        localStorage.setItem('pa-settings-collapsed', JSON.stringify(saved));
-        const plugin = makePlugin();
-        const tab = new SettingTab(makeMockApp() as never, plugin as never);
-        const container = new MockContainerEl('div');
-        tab.containerEl = container as never;
-        tab.display();
-        expect(container.findAll('.pa-settings-group').map((group) => group.open))
-            .toEqual([!collapsed, collapsed, !collapsed, collapsed]);
-        expect(container.findAll('.pa-settings-detail-page')[0]?.hidden).toBe(true);
-        expect(container.querySelector('#pa-settings-save-format')?.open).toBe(false);
-        expect(JSON.parse(localStorage.getItem('pa-settings-collapsed')!)).toEqual(saved);
-        expect(plugin.saveSettings).not.toHaveBeenCalled();
-    });
+            const home = container.querySelector('.pa-settings-content')!;
+            const groups = home.findAll('.pa-settings-group');
+            expect(groups.map(group => group.attrs.id)).toEqual([
+                'pa-settings-group-ai-memory', 'pa-settings-group-capture-content', 'pa-settings-group-appearance-tools',
+                'pa-settings-group-sync-publishing', 'pa-settings-group-advanced',
+            ]);
+            expect(groups.every(group => group.tagName === 'section' && group.findAll('h2').length === 1)).toBe(true);
+            expect(home.findAll('details, summary, .pa-settings-toc, .pa-settings-jump')).toHaveLength(0);
+            expect(groups.map(group => group.findAll('.pa-settings-nav').map(nav => nav.dataset.paDetail))).toEqual([
+                ['ai-connections', 'memory', 'pagelet', 'source-scope'],
+                ['capture', 'image-defaults'], ['graph-options', 'statistics'], ['membase', 'ghost'], ['about-legal'],
+            ]);
+            for (const nav of home.findAll('.pa-settings-nav')) {
+                expect(nav.tagName).toBe('button');
+                expect(nav.type).toBe('button');
+                expect(nav.findAll('.pa-settings-nav__name')).toHaveLength(1);
+                expect(nav.findAll('.pa-settings-nav__desc')).toHaveLength(1);
+                expect(nav.findAll('.pa-settings-open-icon')).toHaveLength(1);
+            }
+            const controls = new Set(home.findAll('div'));
+            expect(getMockSettingRecords().filter(row => row.controlEl && controls.has(row.controlEl))
+                .flatMap(row => row.toggles)).toHaveLength(3);
+            expect(container.findAll('.pa-settings-detail-page')[0].hidden).toBe(true);
+            expect(localStorage.getItem('pa-settings-collapsed')).toBe(stored);
+            expect(plugin.saveSettings).not.toHaveBeenCalled();
+            expect(plugin.saveSettingsPermissions).not.toHaveBeenCalled();
+            expect(app.secretStorage.getSecret).not.toHaveBeenCalled();
+            expect(plugin.memoryManager.getMaintenancePlan).not.toHaveBeenCalled();
+            expect(plugin.memoryManager.prepareFromCommand).not.toHaveBeenCalled();
+            expect(plugin.memoryManager.updateFromCommand).not.toHaveBeenCalled();
+        },
+    );
 
     it.each([
-        ['memory-personalization', 'pa-settings-memory-management'],
-        ['appearance', 'pa-settings-save-format'],
-    ])('routes legacy %s links to the exact privacy detail before display', (legacy, id) => {
+        ['memory-personalization', 'memory-management'],
+        ['appearance', 'capture'],
+        ['features', 'pagelet'],
+        ['data-privacy', 'source-scope'],
+    ])('routes legacy %s links to %s before display', (legacy, id) => {
         const tab = new SettingTab(makeMockApp() as never, makePlugin() as never);
         const container = new MockContainerEl('div');
         tab.containerEl = container as never;
         tab.openGroup(legacy);
         tab.display();
-        expect(container.querySelector('#pa-settings-group-data-privacy')?.open).toBe(true);
-        if (legacy === 'memory-personalization') {
-            expect(container.findAll('.pa-settings-detail-page')[0]?.hidden).toBe(false);
-            expect(settingsDetailPanel(container, 'memory-management')).toBeDefined();
-        } else {
-            expect(container.querySelector(`#${id}`)?.open).toBe(true);
-            expect(container.querySelector(`#${id}`)?.querySelector('summary')?.focus).toHaveBeenCalled();
+        expect(container.findAll('.pa-settings-detail-page')[0].hidden).toBe(false);
+        expect(settingsDetailPanel(container, id)?.hidden).toBe(false);
+        if (legacy === 'appearance') {
+            expect(container.querySelector('#pa-settings-save-format')?.focus).toHaveBeenCalled();
         }
-        expect(container.findAll('.pa-settings-jump, .pa-settings-toc')).toHaveLength(0);
+        settingsBack(container);
+        expect(container.findAll('.pa-settings-layout')[0].hidden).toBe(false);
     });
 
-    it.each(['before display', 'before snapshot', 'after snapshot'])('opens pending recovery in system %s and expands every ancestor', async (timing) => {
+    it.each(['before display', 'before snapshot', 'after snapshot'])('opens Memory recovery %s and expands every ancestor', async (timing) => {
         const plugin = makePlugin();
         const snapshot = await plugin.getMemoryControlCenterSnapshot();
         plugin.getMemoryControlCenterSnapshot.mockClear();
@@ -1880,7 +1867,7 @@ describe('Phase 3 IA reorder + provider UX', () => {
         expect(plugin.getMemoryControlCenterSnapshot).toHaveBeenCalledTimes(1);
     });
 
-    it('consumes a missing async target and returns to privacy management', async () => {
+    it('consumes a missing async target and focuses the Memory management heading', async () => {
         const tab = new SettingTab(makeMockApp() as never, makePlugin() as never);
         const container = new MockContainerEl('div');
         tab.containerEl = container as never;
@@ -1889,9 +1876,8 @@ describe('Phase 3 IA reorder + provider UX', () => {
         await Promise.resolve();
         await Promise.resolve();
         expect((tab as unknown as { pendingMemoryControlCenterTargetId: unknown }).pendingMemoryControlCenterTargetId).toBeNull();
-        expect(container.querySelector('#pa-settings-group-data-privacy')?.open).toBe(true);
         expect(settingsDetailPanel(container, 'memory-management')?.hidden).toBe(false);
-        expect(settingsDetailPanel(container, 'memory-management')?.findAll('h2')[0]?.focus)
+        expect(container.querySelector('.pa-settings-detail-page__header')?.querySelector('h2')?.focus)
             .toHaveBeenCalledWith({ preventScroll: true });
     });
 
@@ -1906,8 +1892,8 @@ describe('Phase 3 IA reorder + provider UX', () => {
         tab.containerEl = container as never;
         tab.display();
         const management = settingsDetailPanel(container, 'memory-management')!;
-        const managementSummary = management.findAll('h2')[0]!;
-        const privacySummary = container.querySelector('#pa-settings-group-data-privacy')!.querySelector('summary')!;
+        const managementSummary = container.querySelector('.pa-settings-detail-page__header')!.querySelector('h2')!;
+        const back = container.findAll('.pa-settings-detail-page__back')[0];
         const pendingTarget = () => (tab as unknown as { pendingMemoryControlCenterTargetId: unknown }).pendingMemoryControlCenterTargetId;
 
         jest.useFakeTimers();
@@ -1933,7 +1919,7 @@ describe('Phase 3 IA reorder + provider UX', () => {
             expect(managementSummary.focus).toHaveBeenLastCalledWith({ preventScroll: true });
             expect(managementSummary.scrollIntoView).toHaveBeenLastCalledWith({ behavior: 'smooth', block: 'center' });
             expect(managementSummary.scrollIntoView.mock.invocationCallOrder.at(-1))
-                .toBeGreaterThan(privacySummary.scrollIntoView.mock.invocationCallOrder.at(-1)!);
+                .toBeGreaterThan(back.focus.mock.invocationCallOrder.at(-1) ?? 0);
             expect(pendingTarget()).toBeNull();
             expect(plugin.getMemoryControlCenterSnapshot).toHaveBeenCalledTimes(1);
         } finally {
@@ -1962,8 +1948,8 @@ describe('Phase 3 IA reorder + provider UX', () => {
         } else {
             (tab as unknown as { refreshMemoryControlCenter: () => void }).refreshMemoryControlCenter();
         }
-        const managementSummary = settingsDetailPanel(container, 'memory-management')!.findAll('h2')[0]!;
-        const privacySummary = container.querySelector('#pa-settings-group-data-privacy')!.querySelector('summary')!;
+        const managementSummary = container.querySelector('.pa-settings-detail-page__header')!.querySelector('h2')!;
+        const back = container.findAll('.pa-settings-detail-page__back')[0];
         tab.openGroup('memory-personalization', 'new-claim');
         expect(managementSummary.focus).not.toHaveBeenCalled();
         expect((tab as unknown as { pendingMemoryControlCenterTargetId: unknown }).pendingMemoryControlCenterTargetId).toBe('new-claim');
@@ -1977,57 +1963,111 @@ describe('Phase 3 IA reorder + provider UX', () => {
         expect(target.focus).toHaveBeenLastCalledWith({ preventScroll: true });
         expect(target.scrollIntoView).toHaveBeenLastCalledWith({ behavior: 'smooth', block: 'center' });
         expect(target.scrollIntoView.mock.invocationCallOrder.at(-1))
-            .toBeGreaterThan(privacySummary.scrollIntoView.mock.invocationCallOrder.at(-1)!);
+            .toBeGreaterThan(back.focus.mock.invocationCallOrder.at(-1) ?? 0);
         expect((tab as unknown as { pendingMemoryControlCenterTargetId: unknown }).pendingMemoryControlCenterTargetId).toBeNull();
     });
 
-    it('renders four native groups on the first visit with only AI connection expanded', () => {
+    it.each(['memory', 'pagelet'])('returns from Note access to %s and restores the original trigger', from => {
+        const app = makeMockApp();
         const plugin = makePlugin();
-        const tab = new SettingTab(makeMockApp() as never, plugin as never);
-        const containerEl = new MockContainerEl('div');
-        tab.containerEl = containerEl as never;
-
+        const tab = new SettingTab(app as never, plugin as never);
+        const container = new MockContainerEl('div');
+        tab.containerEl = container as never;
         tab.display();
 
-        const groups = containerEl.findAll('.pa-settings-group');
-        expect(groups.map((group) => group.open)).toEqual([true, false, false, false]);
-        const groupIds = groups.map((node) => node.attrs.id);
-        expect(groupIds).toEqual([
-            'pa-settings-group-ai-provider',
-            'pa-settings-group-features',
-            'pa-settings-group-data-privacy',
-            'pa-settings-group-system',
-        ]);
-        const groupLabels = [
-            'AI connection',
-            'Preferences',
-            'Notes & privacy',
-            'Advanced & maintenance',
-        ];
-        expect(containerEl.findAll('.pa-settings-group-summary__name').map((node) => node.textContent))
-            .toEqual(groupLabels);
-        expect(groups.every((group) => (
-            group.children[0]?.tagName === 'summary'
-            && group.children[1]?.classes.includes('pa-settings-group__body')
-        ))).toBe(true);
-        const layout = containerEl.findAll('.pa-settings-layout')[0];
-        expect(containerEl.findAll('.pa-settings-shell')).toHaveLength(1);
-        expect(containerEl.findAll('.pa-settings-shell')[0]?.findAll('.pa-settings-layout')).toHaveLength(1);
-        expect(layout.children[0]?.classes).toContain('pa-settings-content');
-        expect(containerEl.findAll('.pa-settings-toc')).toHaveLength(0);
-        expect(containerEl.findAll('.pa-settings-jump')).toHaveLength(0);
-        expect(containerEl.findAll('.pa-settings-group-summary')
-            .every(summary => summary.children[0]?.classes.includes('pa-settings-disclosure-icon'))).toBe(true);
-        expect(containerEl.findAll('.pa-settings-group-summary__desc').map((node) => node.textContent)).toEqual([
-            'Finish migrating the saved AI configuration',
-            'Pagelet: on · Hints: off',
-            'Memory is on',
-            'Debug diagnostics off',
-        ]);
-        expect(containerEl.findAll('.pa-memory-control-center')).toHaveLength(1);
-        expect(getMockSettingRecords().find(row => row.name === pluginT('plugin.settings.connections.detailTitle'))?.desc)
-            .toBe(pluginT('plugin.settings.connections.summary.migration'));
-        expect(plugin.getMemoryControlCenterSnapshot).toHaveBeenCalledTimes(1);
+        const parent = openSettingsPage(container, from);
+        const scope = openSettingsPage(container, 'source-scope', from);
+        const section = scope.querySelector(`[data-pa-scope-section="${from}"]`)!;
+        expect(section.focus).toHaveBeenCalled();
+        expect(section.scrollIntoView).toHaveBeenCalledWith(expect.objectContaining({ block: 'start' }));
+        expect(parent.hidden).toBe(true);
+        const draft = mountedExcludedFoldersInput(container);
+        draft.onChange!('private/draft');
+
+        settingsBack(container);
+        expect(scope.hidden).toBe(true);
+        expect(parent.hidden).toBe(false);
+        expect(settingsNav(container, 'source-scope', from).focus).toHaveBeenCalled();
+        settingsBack(container);
+        expect(container.findAll('.pa-settings-layout')[0].hidden).toBe(false);
+        expect(container.findAll('.pa-settings-detail-page')[0].hidden).toBe(true);
+        expect(settingsNav(container, from).focus).toHaveBeenCalled();
+        openSettingsPage(container, 'source-scope');
+        expect(mountedExcludedFoldersInput(container).value).toBe('private/draft');
+        expect(plugin.saveSettingsPermissions).not.toHaveBeenCalled();
+        expect(plugin.cancelActiveMemoryPreparation).not.toHaveBeenCalled();
+        expect(app.secretStorage.getSecret).not.toHaveBeenCalled();
+        expect(plugin.memoryManager.prepareFromCommand).not.toHaveBeenCalled();
+    });
+
+    it('updates the Memory summary from local snapshots without preparing or losing an edit', () => {
+        const plugin = makePlugin();
+        let refresh!: () => void;
+        const unsubscribe = jest.fn();
+        Object.assign(plugin, {
+            onMemoryStatusChanged: (listener: () => void) => {
+                refresh = listener;
+                return unsubscribe;
+            },
+        });
+        const tab = new SettingTab(makeMockApp() as never, plugin as never);
+        const container = new MockContainerEl('div');
+        tab.containerEl = container as never;
+        tab.display();
+        const summary = () => mockDomTextContent(settingsNav(container, 'memory'));
+        expect(summary()).toContain(pluginT('plugin.settings.home.memory.unknown'));
+        const memory = openSettingsPage(container, 'memory');
+        const draft = mountedExcludedFoldersInput(container);
+        draft.onChange!('draft');
+        const snapshot = { enabled: true, dirtyCount: 0, verificationPending: 0 };
+        plugin.memoryManager.getStatusSnapshot.mockReturnValue({ ...snapshot, status: 'ready', indexedDocumentCount: 27 });
+        refresh();
+        expect(summary()).toContain(pluginT('plugin.settings.home.memory.ready'));
+        expect(summary()).toContain('27');
+        plugin.memoryManager.getStatusSnapshot.mockReturnValue({ ...snapshot, status: 'error' });
+        refresh();
+        expect(summary()).toContain(pluginT('plugin.settings.home.memory.unavailable'));
+        expect(summary()).not.toContain('27');
+        expect(memory.hidden).toBe(false);
+        expect(mountedExcludedFoldersInput(container).value).toBe('draft');
+        expect(plugin.memoryManager.getMaintenancePlan).not.toHaveBeenCalled();
+        expect(plugin.runManualMemoryAction).not.toHaveBeenCalled();
+        expect(plugin.saveSettingsPermissions).not.toHaveBeenCalled();
+        tab.hide();
+        expect(unsubscribe).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps Debug directly on the homepage with its retention explanation', async () => {
+        const plugin = makePlugin();
+        const tab = new SettingTab(makeMockApp() as never, plugin as never);
+        const container = new MockContainerEl('div');
+        tab.containerEl = container as never;
+        tab.display();
+
+        const debug = getMockSettingRecords().find(row => row.name === 'Debug')!;
+        const advanced = container.querySelector('#pa-settings-group-advanced')!;
+        expect(advanced.findAll('div')).toContain(debug.controlEl);
+        expect(advanced.findAll('details')).toHaveLength(0);
+        expect(debug.desc).toContain('30 days');
+        await debug.toggles[0].onChange!(true);
+        await settleSettingsCallbacks();
+        expect(plugin.settings.debug).toBe(true);
+        expect(plugin.saveSettings).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the provider editor reachable on hosts without a connections controller', () => {
+        const plugin = makePlugin({ aiProvider: 'qwen', aiProviderPreset: 'qwen', baseURL: PROVIDER_PRESETS.qwen.baseURL });
+        Object.assign(plugin, { getAIConnectionsController: undefined });
+        const tab = new SettingTab(makeMockApp() as never, plugin as never);
+        const container = new MockContainerEl('div');
+        tab.containerEl = container as never;
+        tab.display();
+        const provider = getMockSettingRecords().find(row => row.name === pluginT('plugin.settings.ai.provider.name'))!;
+        expect(provider.dropdowns[0].value).toBe('qwen');
+        const ai = openSettingsPage(container, 'ai-connections');
+        expect(ai.findAll('div')).toContain(provider.controlEl);
+        expect(plugin.getConfiguredAPITokenSecret).not.toHaveBeenCalled();
+        expect(plugin.saveSettings).not.toHaveBeenCalled();
     });
 
     it('shows first setup in the AI overview when no provider or connections have been saved', () => {
@@ -2038,12 +2078,11 @@ describe('Phase 3 IA reorder + provider UX', () => {
         tab.display();
 
         const firstSetup = pluginT('plugin.settings.connections.summary.firstSetup');
-        expect(container.findAll('.pa-settings-group-summary__desc')[0].textContent).toBe(firstSetup);
-        const connectionEntry = getMockSettingRecords().find(row => row.name === pluginT('plugin.settings.connections.detailTitle'));
-        expect(connectionEntry?.desc).toBe(firstSetup);
+        expect(settingsNav(container, 'ai-connections').querySelector('.pa-settings-nav__desc')?.textContent)
+            .toBe(firstSetup);
     });
 
-    it('opens the lazy AI detail from one saved-state entry and returns to the overview', async () => {
+    it('opens the lazy AI detail from one saved-state entry and returns to the overview', () => {
         const connections: AIConnectionsSettings = {
             schemaVersion: 1,
             connections: [
@@ -2069,12 +2108,10 @@ describe('Phase 3 IA reorder + provider UX', () => {
 
         tab.display();
 
-        const aiEntries = getMockSettingRecords()
-            .filter(record => record.name === pluginT('plugin.settings.connections.detailTitle'));
-        expect(aiEntries).toHaveLength(1);
-        expect(aiEntries[0]?.desc).toContain('OpenAI Work');
+        const aiEntry = settingsNav(container, 'ai-connections');
+        expect(mockDomTextContent(aiEntry)).toContain('OpenAI Work');
         expect(container.findAll('.pa-ai-connections')).toHaveLength(0);
-        await aiEntries[0]?.buttons[0]?.onClick?.();
+        aiEntry.onclick!();
         const detail = container.findAll('.pa-settings-detail-page')[0];
         const aiPanel = settingsDetailPanel(container, 'ai-connections');
         expect(detail?.hidden).toBe(false);
@@ -2123,15 +2160,11 @@ describe('Phase 3 IA reorder + provider UX', () => {
         const container = new MockContainerEl('div');
         tab.containerEl = container as never;
 
-        const openAI = async () => {
-            const entry = getMockSettingRecords()
-                .filter(record => record.name === pluginT('plugin.settings.connections.detailTitle')).at(-1);
-            await entry?.buttons[0]?.onClick?.();
-        };
+        const openAI = () => openSettingsPage(container, 'ai-connections');
         let currentRenderStart = 0;
         tab.display();
         currentRenderStart = getMockSettingRecords().length;
-        await openAI();
+        openAI();
         const firstView = (tab as unknown as { aiConnectionsView: unknown }).aiConnectionsView;
         const firstAIRoot = container.findAll('.pa-ai-connections')[0];
         const currentRecords = () => getMockSettingRecords().slice(currentRenderStart);
@@ -2154,7 +2187,7 @@ describe('Phase 3 IA reorder + provider UX', () => {
         expect(firstAIRoot.isConnected).toBe(false);
         tab.display();
         currentRenderStart = getMockSettingRecords().length;
-        await openAI();
+        openAI();
         const replacementView = (tab as unknown as { aiConnectionsView: unknown }).aiConnectionsView;
         expect(replacementView).not.toBe(firstView);
         expect(defaultControl()?.value).toBe('personal');
@@ -2184,9 +2217,7 @@ describe('Phase 3 IA reorder + provider UX', () => {
         refreshCurrentView(replacementView as { refreshOverview(): void });
         expect(defaultControl()?.value).toBe('work');
         expect(currentApply()).toBeUndefined();
-        const overviewEntry = getMockSettingRecords()
-            .filter(record => record.name === pluginT('plugin.settings.connections.detailTitle')).at(-1);
-        expect(overviewEntry?.desc).toContain('OpenAI Personal');
+        expect(mockDomTextContent(settingsNav(container, 'ai-connections'))).toContain('OpenAI Personal');
     });
 
     it('reactivates AI Memory checks and action feedback after returning and reopening', async () => {
@@ -2213,6 +2244,7 @@ describe('Phase 3 IA reorder + provider UX', () => {
             Promise.resolve(needsPrepare),
         ];
         (plugin as unknown as { memoryManager: unknown }).memoryManager = {
+            getStatusSnapshot: plugin.memoryManager.getStatusSnapshot,
             getMaintenancePlan: jest.fn(() => plans.shift()),
             getActivePreparationStatus: () => null,
         };
@@ -2228,11 +2260,7 @@ describe('Phase 3 IA reorder + provider UX', () => {
         const tab = new SettingTab(makeMockApp() as never, plugin as never);
         const container = new MockContainerEl('div');
         tab.containerEl = container as never;
-        const openAI = async () => {
-            const entry = getMockSettingRecords()
-                .filter(record => record.name === pluginT('plugin.settings.connections.detailTitle')).at(-1);
-            await entry?.buttons[0]?.onClick?.();
-        };
+        const openAI = () => openSettingsPage(container, 'ai-connections');
         const backToOverview = () => {
             (container.findAll('.pa-settings-detail-page__back')[0] as unknown as { onclick?: () => void }).onclick?.();
         };
@@ -2242,11 +2270,11 @@ describe('Phase 3 IA reorder + provider UX', () => {
         };
 
         tab.display();
-        await openAI();
+        openAI();
         expect(container.findAll('.pa-ai-connections-memory')).toHaveLength(1);
         expect(memoryText()).toContain(pluginT('plugin.settings.connections.checking'));
         backToOverview();
-        await openAI();
+        openAI();
 
         expect((plugin.memoryManager as unknown as { getMaintenancePlan: jest.Mock }).getMaintenancePlan)
             .toHaveBeenCalledTimes(2);
@@ -2259,7 +2287,7 @@ describe('Phase 3 IA reorder + provider UX', () => {
         expect(prepareButton()?.disabled).toBe(true);
 
         backToOverview();
-        await openAI();
+        openAI();
         expect((plugin.memoryManager as unknown as { getMaintenancePlan: jest.Mock }).getMaintenancePlan)
             .toHaveBeenCalledTimes(3);
         await Promise.resolve();
@@ -2299,7 +2327,7 @@ describe('Phase 3 IA reorder + provider UX', () => {
 
             expect(container.findAll('.pa-settings-detail-page')[0]?.hidden).toBe(false);
             expect(settingsDetailPanel(container, 'ai-connections')?.hidden).toBe(false);
-            expect(container.querySelector('#pa-settings-group-system')?.open).toBe(false);
+            expect(container.querySelector('#pa-settings-group-advanced')?.focus).not.toHaveBeenCalled();
             expect(focusTarget).toHaveBeenLastCalledWith('embedding');
 
             (container.findAll('.pa-settings-detail-page__back')[0] as unknown as { onclick?: () => void }).onclick?.();
@@ -2322,12 +2350,15 @@ describe('Phase 3 IA reorder + provider UX', () => {
         tab.openGroup('system');
         tab.display();
 
-        expect(container.querySelector('#pa-settings-group-features')?.open).toBe(false);
-        expect(container.querySelector('#pa-settings-group-system')?.open).toBe(true);
-        expect(container.findAll('.pa-settings-detail-page')[0]?.hidden).toBe(true);
+        expect(settingsDetailPanel(container, 'pagelet')?.hidden).toBe(true);
+        expect(container.querySelector('#pa-settings-group-advanced')?.focus).toHaveBeenCalled();
+        expect(container.findAll('.pa-settings-detail-page')[0].hidden).toBe(true);
+        tab.openGroup('ai-provider');
+        expect(settingsNav(container, 'ai-connections').focus).toHaveBeenCalled();
+        expect(container.findAll('.pa-settings-detail-page')[0].hidden).toBe(true);
     });
 
-    it('returns from Memory management to AI and clears that source on an external deep link', () => {
+    it('returns from Memory to AI and clears that source on an external deep link', () => {
         const connections: AIConnectionsSettings = {
             schemaVersion: 1,
             connections: [
@@ -2338,37 +2369,34 @@ describe('Phase 3 IA reorder + provider UX', () => {
             memorySelection: { revision: 'saved', cause: 'configuration-change' }, migrationVersion: 1,
         };
         const plugin = makePlugin({ aiConnections: connections });
-        (plugin as unknown as { memoryManager: null }).memoryManager = null;
-        (plugin as unknown as { getAIConnectionsController: () => unknown }).getAIConnectionsController = () => ({
-            getAIConnections: () => connections,
-            resolveAIConnection: (purpose: 'chat' | 'embedding' | 'image') => resolveAIConnection(connections, purpose),
-            getAIConnectionTokenState: () => 'unknown',
-        }) as never;
         const tab = new SettingTab(makeMockApp() as never, plugin as never);
         const container = new MockContainerEl('div');
         tab.containerEl = container as never;
         tab.display();
-        const internals = tab as unknown as {
-            settingsScrollRoot: { scrollTop: number };
-            openMemoryFromAI(): void;
-            aiMemoryReturnContext: unknown;
-        };
-        internals.settingsScrollRoot = { scrollTop: 123 };
-        tab.openAIDetail('embedding');
-        internals.openMemoryFromAI();
+        const ai = openSettingsPage(container, 'ai-connections');
+        const openMemory = () => ai.findAll('button')
+            .find(button => button.textContent === pluginT('plugin.settings.connections.memory.details'))!
+            .dispatchEvent('click');
+        openMemory();
+        const memory = settingsDetailPanel(container, 'memory')!;
+        expect(memory.hidden).toBe(false);
+        expect(ai.hidden).toBe(true);
+        settingsBack(container);
+        expect(ai.hidden).toBe(false);
+        expect(memory.hidden).toBe(true);
+
+        openMemory();
+        tab.openGroup('memory-personalization', undefined, { external: true });
         expect(settingsDetailPanel(container, 'memory-management')?.hidden).toBe(false);
-        expect(settingsDetailPanel(container, 'ai-connections')?.hidden).toBe(true);
+        settingsBack(container);
+        expect(container.findAll('.pa-settings-layout')[0].hidden).toBe(false);
 
-        (container.findAll('.pa-settings-detail-page__back')[0] as unknown as { onclick?: () => void }).onclick?.();
-        expect(settingsDetailPanel(container, 'ai-connections')?.hidden).toBe(false);
-        expect(settingsDetailPanel(container, 'memory-management')?.hidden).toBe(true);
-        expect(internals.aiMemoryReturnContext).toBeNull();
-
-        internals.settingsScrollRoot = { scrollTop: 200 };
-        internals.openMemoryFromAI();
-        tab.openGroup('features');
-        expect(internals.aiMemoryReturnContext).toBeNull();
-        expect(container.findAll('.pa-settings-detail-page')[0]?.hidden).toBe(true);
+        openSettingsPage(container, 'memory');
+        openSettingsPage(container, 'ai-connections', 'memory');
+        openMemory();
+        expect(memory.hidden).toBe(false);
+        settingsBack(container);
+        expect(container.findAll('.pa-settings-layout')[0].hidden).toBe(false);
     });
 
     it('uses the shared AI back level for Escape from an open connection editor', () => {
@@ -3159,7 +3187,7 @@ describe('Phase 3 IA reorder + provider UX', () => {
         expect(plugin.getMemoryFinalizationStatusMessage).toHaveBeenCalledWith(blockedReason);
     });
 
-    it('projects one Memory snapshot into privacy management and system recovery, expanding only active recovery work', async () => {
+    it('shares one Memory snapshot between management and recovery, expanding only active recovery work', async () => {
         const plugin = makePlugin({ debug: false });
         const tab = new SettingTab(makeMockApp() as never, plugin as never);
         const containerEl = new MockContainerEl('div');
@@ -3303,12 +3331,10 @@ describe('Phase 3 IA reorder + provider UX', () => {
         tab.display();
         await settleSettingsCallbacks();
 
-        const managementEntry = getMockSettingRecords()
-            .find((record) => record.name === pluginT('plugin.settings.memoryControlCenter.title'))!;
-        await managementEntry.buttons[0].onClick?.();
+        const memory = openSettingsPage(container, 'memory');
+        openSettingsPage(container, 'memory-management', 'memory');
         const management = settingsDetailPanel(container, 'memory-management')!;
         const detailPage = container.findAll('.pa-settings-detail-page')[0]!;
-        const overview = container.findAll('.pa-settings-layout')[0]!;
         expect(management.hidden).toBe(false);
         management.findAll('button')
             .find((button) => button.textContent === 'Pause use')
@@ -3316,11 +3342,10 @@ describe('Phase 3 IA reorder + provider UX', () => {
         await Promise.resolve();
         expect(plugin.runMemoryControlCenterAction).toHaveBeenCalledTimes(1);
 
-        (container.findAll('.pa-settings-detail-page__back')[0] as unknown as { onclick?: () => void })
-            .onclick?.();
-        expect(detailPage.hidden).toBe(true);
-        expect(overview.hidden).toBe(false);
-        await managementEntry.buttons[0].onClick?.();
+        settingsBack(container);
+        expect(memory.hidden).toBe(false);
+        expect(management.hidden).toBe(true);
+        openSettingsPage(container, 'memory-management', 'memory');
         expect(detailPage.hidden).toBe(false);
 
         resolveAction({ ok: true, message: 'Paused' });
@@ -3383,9 +3408,8 @@ describe('Phase 3 IA reorder + provider UX', () => {
         tab.display();
         await settleSettingsCallbacks();
 
-        const managementEntry = getMockSettingRecords()
-            .find((record) => record.name === pluginT('plugin.settings.memoryControlCenter.title'))!;
-        await managementEntry.buttons[0].onClick?.();
+        const memory = openSettingsPage(container, 'memory');
+        openSettingsPage(container, 'memory-management', 'memory');
         const management = settingsDetailPanel(container, 'memory-management')!;
         const detailPage = container.findAll('.pa-settings-detail-page')[0]!;
         const button = management.findAll('button')
@@ -3395,9 +3419,9 @@ describe('Phase 3 IA reorder + provider UX', () => {
         expect(plugin.runMemoryControlCenterAction).toHaveBeenCalledTimes(1);
         expect(button.disabled).toBe(true);
 
-        (container.findAll('.pa-settings-detail-page__back')[0] as unknown as { onclick?: () => void })
-            .onclick?.();
-        await managementEntry.buttons[0].onClick?.();
+        settingsBack(container);
+        expect(memory.hidden).toBe(false);
+        openSettingsPage(container, 'memory-management', 'memory');
         expect(detailPage.hidden).toBe(false);
 
         if (rejects) rejectAction(new Error('first storage attempt failed'));
@@ -3431,19 +3455,16 @@ describe('Phase 3 IA reorder + provider UX', () => {
         tab.containerEl = container as never;
         tab.display();
 
-        const graphEntry = getMockSettingRecords()
-            .find((record) => record.name === pluginT('plugin.settings.graph.options.title'))!;
-        await graphEntry.buttons[0].onClick?.();
-        tab.openGroup('memory-personalization', 'missing-claim-navigation-id');
+        openSettingsPage(container, 'graph-options');
+        tab.openGroup('memory-personalization', 'missing-claim-navigation-id', { external: true });
         const management = settingsDetailPanel(container, 'memory-management')!;
-        const managementHeading = management.findAll('h2')[0]!;
+        const managementHeading = container.querySelector('.pa-settings-detail-page__header')!.querySelector('h2')!;
         expect(management.hidden).toBe(false);
         expect((tab as unknown as { pendingMemoryControlCenterTargetId: unknown })
             .pendingMemoryControlCenterTargetId).toBe('missing-claim-navigation-id');
 
-        (container.findAll('.pa-settings-detail-page__back')[0] as unknown as { onclick?: () => void })
-            .onclick?.();
-        await graphEntry.buttons[0].onClick?.();
+        settingsBack(container);
+        openSettingsPage(container, 'graph-options');
         const graph = settingsDetailPanel(container, 'graph-options')!;
         expect(graph.hidden).toBe(false);
         expect(management.hidden).toBe(true);
@@ -3599,21 +3620,20 @@ describe('Phase 3 IA reorder + provider UX', () => {
         expect(containerEl.findAll('.pa-memory-control-center__loading')).toHaveLength(0);
     });
 
-    it('places note controls in privacy and maintenance controls in system, with graph and image options at their own entry points', () => {
-        const plugin = makePlugin();
-        const tab = new SettingTab(makeMockApp() as never, plugin as never);
+    it('keeps Memory management and maintenance separate from the primary preferences', () => {
+        const tab = new SettingTab(makeMockApp() as never, makePlugin() as never);
         const container = new MockContainerEl('div');
         tab.containerEl = container as never;
         tab.display();
-        const privacy = container.querySelector('#pa-settings-group-data-privacy')!;
-        const system = container.querySelector('#pa-settings-group-system')!;
-        expect(privacy.findAll('h2').map((node) => node.textContent)).toContain('Memory');
-        expect(privacy.findAll('h2').map((node) => node.textContent)).not.toContain('Metadata Management');
-        expect(system.findAll('h2').map((node) => node.textContent)).not.toContain('Metadata Management');
+        const memory = openSettingsPage(container, 'memory');
+        expect(memory.findAll('.pa-settings-nav').map(nav => nav.dataset.paDetail).sort())
+            .toEqual(['ai-connections', 'memory-maintenance', 'memory-management', 'source-scope']);
+        expect(container.findAll('h2').map(node => node.textContent)).not.toContain('Metadata Management');
         const records = getMockSettingRecords();
-        expect(records.filter((row) => row.name === pluginT('plugin.settings.graph.options.title'))).toHaveLength(1);
-        expect(records.filter((row) => row.name === pluginT('plugin.settings.featuredImage.options.title'))).toHaveLength(1);
-        expect(records.some((row) => row.name === 'Featured image model' || row.name === 'Images per run')).toBe(false);
+        const reset = records.find(row => row.name === pluginT('plugin.settings.memory.reset.name'));
+        expect(settingsDetailPanel(container, 'memory-maintenance')?.findAll('div')).toContain(reset?.controlEl);
+        expect(memory.findAll('div')).not.toContain(reset?.controlEl);
+        expect(records.some(row => row.name === 'Featured image model' || row.name === 'Images per run')).toBe(false);
     });
 
     it('renders Quick Capture destination settings with safe defaults', async () => {
@@ -3934,11 +3954,10 @@ describe('Phase 3 IA reorder + provider UX', () => {
         await Promise.resolve();
         await Promise.resolve();
 
-        const route = getMockSettingRecords()
-            .find((record) => record.name === pluginT('plugin.settings.simple.memoryMaintenance'))?.buttons[0];
+        openSettingsPage(containerEl, 'memory');
         const detail = settingsDetailPanel(containerEl, 'memory-maintenance')!;
         expect(detail.hidden).toBe(true);
-        await route!.onClick!();
+        openSettingsPage(containerEl, 'memory-maintenance', 'memory');
         expect(detail.hidden).toBe(false);
         expect(detail.findAll('.pa-memory-control-center__recovery').map(item => item.dataset.paMemoryTargetId))
             .toEqual(['memory-data-recovery']);
@@ -4267,15 +4286,17 @@ describe('Phase 3 IA reorder + provider UX', () => {
         tab.containerEl = container as never;
         tab.display();
 
-        const settingNames = getMockSettingRecords().map((r) => r.name);
-        expect(settingNames).toContain('Featured image options');
-        expect(settingNames).toContain('Featured image folder');
+        const images = openSettingsPage(container, 'image-defaults');
+        const editor = images.querySelector('.pa-featured-image-options')!;
+        expect(editor.findAll('select').map(control => control.value))
+            .toEqual([plugin.settings.featuredImageModel, String(plugin.settings.numFeaturedImages)]);
+        expect(editor.querySelector('input')?.attrs['aria-label']).toBe(pluginT('plugin.settings.featuredImage.path.name'));
         expect(container.findAll('p').some((node) => node.textContent
             === pluginT('plugin.settings.imageGeneration.connection.unavailable'))).toBe(true);
         expect(plugin.openFeaturedImageOptions).not.toHaveBeenCalled();
     });
 
-    it('keeps Debug in Advanced and statistics sync inside the Statistics detail', async () => {
+    it('keeps Debug in Advanced and statistics sync inside the Statistics detail', () => {
         const plugin = makePlugin();
         const tab = new SettingTab(makeMockApp() as never, plugin as never);
         const container = new MockContainerEl('div');
@@ -4285,9 +4306,7 @@ describe('Phase 3 IA reorder + provider UX', () => {
         const records = getMockSettingRecords();
         const debugRecord = records.find((record) => record.name === 'Debug');
         expect(debugRecord).toBeDefined();
-        const statisticsEntry = records.find((record) => record.name === pluginT('plugin.settings.statistics.title'));
-        expect(statisticsEntry?.buttons[0]?.onClick).toBeDefined();
-        await statisticsEntry?.buttons[0]?.onClick?.();
+        openSettingsPage(container, 'statistics');
         expect(container.findAll('.pa-settings-detail-page')[0]?.hidden).toBe(false);
         const panel = settingsDetailPanel(container, 'statistics')!;
         expect(panel.hidden).toBe(false);
@@ -4311,16 +4330,25 @@ describe('Phase 3 IA reorder + provider UX', () => {
         };
         const plugin = makePlugin({ aiProvider: 'qwen', aiProviderPreset: 'qwen', aiConnections: connections });
         const getAIConnectionTokenState = jest.fn((id: string) => id === 'work' ? 'present' : 'unknown');
-        Object.assign(plugin, { getAIConnectionsController: () => ({ getAIConnectionTokenState }) });
+        const controller = plugin.getAIConnectionsController();
+        Object.assign(controller, { getAIConnectionTokenState });
         const app = makeMockApp();
         const tab = new SettingTab(app as never, plugin as never);
-        const summary = () => (tab as unknown as { settingsGroupSummary(id: string): string }).settingsGroupSummary('ai-provider');
-        expect(summary()).toBe(`OpenAI Personal · Chat · OpenAI Work · ${
-            pluginT('plugin.settings.summary.token.unknown')}`);
-        connections.defaultConnectionId = 'work';
-        expect(summary()).toBe(`OpenAI Work · Chat · OpenAI Work · ${
-            pluginT('plugin.settings.summary.token.present')}`);
-        expect(getAIConnectionTokenState.mock.calls.map(([id]) => id)).toEqual(['personal', 'work']);
+        const container = new MockContainerEl('div');
+        tab.containerEl = container as never;
+        tab.display();
+        const summary = () => settingsNav(container, 'ai-connections').querySelector('.pa-settings-nav__desc')!.textContent;
+        expect(summary()).toContain('OpenAI Work');
+        expect(summary()).toContain(connections.connections[0].models.chat!);
+        expect(summary()).not.toContain(pluginT('plugin.settings.summary.token.unknown'));
+        expect(summary()).not.toContain('OpenAI Personal');
+        connections.bindings.chat = { mode: 'inherit' };
+        tab.display();
+        expect(summary()).toContain('OpenAI Personal');
+        expect(summary()).toContain(pluginT('plugin.settings.summary.token.unknown'));
+        expect(summary()).not.toContain('OpenAI Work');
+        expect(getAIConnectionTokenState).toHaveBeenCalledWith('work');
+        expect(getAIConnectionTokenState).toHaveBeenCalledWith('personal');
         expect(plugin.getAPITokenCacheState).not.toHaveBeenCalled();
         expect(app.secretStorage.getSecret).not.toHaveBeenCalled();
     });
@@ -4338,16 +4366,19 @@ describe('Phase 3 IA reorder + provider UX', () => {
         const plugin = makePlugin({ aiConnections: connections });
         const app = makeMockApp();
         const tab = new SettingTab(app as never, plugin as never);
-        const summary = () => (tab as unknown as { aiConfigurationSummary(): string }).aiConfigurationSummary();
-        expect(summary()).toContain(`${pluginT('plugin.settings.connections.image')} · ${
-            pluginT('plugin.settings.connections.unconfigured')}`);
-        expect(summary()).not.toContain(pluginT(
-            'plugin.settings.connections.summary.allInherit',
-            'en',
-            { name: 'OpenAI Work' },
-        ));
+        const container = new MockContainerEl('div');
+        tab.containerEl = container as never;
+        tab.display();
+        const summary = () => settingsNav(container, 'ai-connections').querySelector('.pa-settings-nav__desc')!.textContent;
+        expect(summary()).toContain('OpenAI Work');
+        expect(summary()).not.toContain(pluginT('plugin.settings.connections.unconfigured'));
+        connections.bindings.chat = { mode: 'unconfigured' };
+        tab.display();
+        expect(summary()).toContain(pluginT('plugin.settings.connections.issue.connection_unconfigured'));
+        expect(summary()).not.toContain('OpenAI Work');
 
         (plugin.settings as { aiConnections?: unknown }).aiConnections = { schemaVersion: 2 };
+        tab.display();
         expect(summary()).toBe(pluginT('plugin.settings.connections.invalid'));
         expect(app.secretStorage.getSecret).not.toHaveBeenCalled();
     });
@@ -4355,8 +4386,10 @@ describe('Phase 3 IA reorder + provider UX', () => {
     it('opens one guarded API token modal without programmatic focus', async () => {
         const plugin = makePlugin({ imageGenerationConnectionMode: 'dedicated-wan' });
         const tab = new SettingTab(makeMockApp() as never, plugin as never);
-        tab.containerEl = new MockContainerEl('div') as never;
+        const containerEl = new MockContainerEl('div');
+        tab.containerEl = containerEl as never;
         tab.display();
+        openSettingsPage(containerEl, 'image-defaults');
 
         const apiTokenButton = getMockSettingRecords()
             .find((record) => record.name === pluginT('plugin.settings.imageGeneration.token.name'))
@@ -4394,8 +4427,10 @@ describe('Phase 3 IA reorder + provider UX', () => {
             throw new Error('keychain unavailable');
         });
         const tab = new SettingTab(makeMockApp() as never, plugin as never);
-        tab.containerEl = new MockContainerEl('div') as never;
+        const containerEl = new MockContainerEl('div');
+        tab.containerEl = containerEl as never;
         tab.display();
+        openSettingsPage(containerEl, 'image-defaults');
         const apiTokenButton = getMockSettingRecords()
             .find((record) => record.name === pluginT('plugin.settings.imageGeneration.token.name'))
             ?.buttons[0];
@@ -4413,8 +4448,10 @@ describe('Phase 3 IA reorder + provider UX', () => {
         const plugin = makePlugin({ imageGenerationConnectionMode: 'dedicated-wan' });
         plugin.getConfiguredImageAPITokenSecret.mockReturnValue('sk-existing-token');
         const tab = new SettingTab(makeMockApp() as never, plugin as never);
-        tab.containerEl = new MockContainerEl('div') as never;
+        const containerEl = new MockContainerEl('div');
+        tab.containerEl = containerEl as never;
         tab.display();
+        openSettingsPage(containerEl, 'image-defaults');
 
         const apiTokenButton = getMockSettingRecords()
             .find((record) => record.name === pluginT('plugin.settings.imageGeneration.token.name'))
@@ -4444,8 +4481,10 @@ describe('Phase 3 IA reorder + provider UX', () => {
         const plugin = makePlugin({ imageGenerationConnectionMode: 'dedicated-wan' });
         plugin.getConfiguredImageAPITokenSecret.mockReturnValue('sk-existing-token');
         const tab = new SettingTab(makeMockApp() as never, plugin as never);
-        tab.containerEl = new MockContainerEl('div') as never;
+        const containerEl = new MockContainerEl('div');
+        tab.containerEl = containerEl as never;
         tab.display();
+        openSettingsPage(containerEl, 'image-defaults');
 
         const apiTokenButton = getMockSettingRecords()
             .find((record) => record.name === pluginT('plugin.settings.imageGeneration.token.name'))
@@ -4480,8 +4519,10 @@ describe('Phase 3 IA reorder + provider UX', () => {
             storedToken = token === '' ? null : token;
         });
         const tab = new SettingTab(app as never, plugin as never);
-        tab.containerEl = new MockContainerEl('div') as never;
+        const containerEl = new MockContainerEl('div');
+        tab.containerEl = containerEl as never;
         tab.display();
+        openSettingsPage(containerEl, 'image-defaults');
 
         const apiTokenButton = getMockSettingRecords()
             .find((record) => record.name === pluginT('plugin.settings.imageGeneration.token.name'))
@@ -4534,6 +4575,7 @@ describe('Phase 3 IA reorder + provider UX', () => {
         });
         tab.containerEl = containerEl as never;
         tab.display();
+        openSettingsPage(containerEl, 'image-defaults');
 
         const apiTokenButton = getMockSettingRecords()
             .find((record) => record.name === pluginT('plugin.settings.imageGeneration.token.name'))
@@ -4544,6 +4586,7 @@ describe('Phase 3 IA reorder + provider UX', () => {
         tab.hide();
         expect(getMockModalInstances()[0].closed).toBe(true);
         tab.display();
+        openSettingsPage(containerEl, 'image-defaults');
         const reopened = getMockSettingRecords().filter(row => row.name === pluginT('plugin.settings.imageGeneration.token.name')).at(-1)!;
         await reopened.buttons[0].onClick!();
 
@@ -4572,6 +4615,7 @@ describe('Phase 3 IA reorder + provider UX', () => {
         });
         tab.containerEl = containerEl as never;
         tab.display();
+        openSettingsPage(containerEl, 'image-defaults');
 
         const apiTokenButton = getMockSettingRecords()
             .find((record) => record.name === pluginT('plugin.settings.imageGeneration.token.name'))
@@ -4607,8 +4651,10 @@ describe('Phase 3 IA reorder + provider UX', () => {
         const plugin = makePlugin({ imageGenerationConnectionMode: 'dedicated-wan' });
         plugin.setImageAPITokenSecret.mockRejectedValueOnce(new Error('write failed'));
         const tab = new SettingTab(makeMockApp() as never, plugin as never);
-        tab.containerEl = new MockContainerEl('div') as never;
+        const containerEl = new MockContainerEl('div');
+        tab.containerEl = containerEl as never;
         tab.display();
+        openSettingsPage(containerEl, 'image-defaults');
 
         const apiTokenButton = getMockSettingRecords()
             .find((record) => record.name === pluginT('plugin.settings.imageGeneration.token.name'))
@@ -4649,8 +4695,10 @@ describe('Phase 3 IA reorder + provider UX', () => {
         Notice.mockClear();
         const plugin = makePlugin({ imageGenerationConnectionMode: 'dedicated-wan' });
         const tab = new SettingTab(makeMockApp() as never, plugin as never);
-        tab.containerEl = new MockContainerEl('div') as never;
+        const containerEl = new MockContainerEl('div');
+        tab.containerEl = containerEl as never;
         tab.display();
+        openSettingsPage(containerEl, 'image-defaults');
 
         const apiTokenButton = getMockSettingRecords()
             .find((record) => record.name === pluginT('plugin.settings.imageGeneration.token.name'))
@@ -4684,8 +4732,10 @@ describe('Phase 3 IA reorder + provider UX', () => {
     it('cleans up a partially opened token modal and allows retry', async () => {
         const plugin = makePlugin({ imageGenerationConnectionMode: 'dedicated-wan' });
         const tab = new SettingTab(makeMockApp() as never, plugin as never);
-        tab.containerEl = new MockContainerEl('div') as never;
+        const containerEl = new MockContainerEl('div');
+        tab.containerEl = containerEl as never;
         tab.display();
+        openSettingsPage(containerEl, 'image-defaults');
         const apiTokenButton = getMockSettingRecords()
             .find((record) => record.name === pluginT('plugin.settings.imageGeneration.token.name'))
             ?.buttons[0];
@@ -4823,7 +4873,8 @@ describe('Phase 4 P1 UX', () => {
         tab.display();
         const extraction = getMockSettingRecords().find((row) => row.name === pluginT('plugin.memoryExtraction.settings.enabled.name'))!.toggles[0];
         const recall = getMockSettingRecords().find((row) => row.name === pluginT('plugin.settings.retrievalHabit.enabled.name'))!.toggles[0];
-        const memoryStatus = () => container.findAll('.pa-settings-memory-preference-status')[0]?.textContent;
+        const memory = openSettingsPage(container, 'memory');
+        const memoryStatus = () => memory.querySelector('.pa-settings-memory-preference-status')?.textContent;
         expect(extraction.disabled).toBe(false);
         expect(recall.disabled).toBe(false);
         expect(memoryStatus()).toBe(pluginT('plugin.settings.memory.status.off'));
@@ -4853,6 +4904,7 @@ describe('Phase 4 P1 UX', () => {
         expect(plugin.settings.memoryEnabled).toBe(false);
         expect(plugin.saveSettingsPermissions).toHaveBeenCalledTimes(3);
         expect(memoryStatus()).toBe(pluginT('plugin.settings.memory.status.pausedLearning'));
+        expect(mockDomTextContent(settingsNav(container, 'memory'))).toContain(pluginT('plugin.settings.home.memory.learningPaused'));
     });
 
     it('keeps generated-note edits local until an explicit save and allows retry after failure', async () => {
@@ -5026,9 +5078,9 @@ describe('Phase 4 P1 UX', () => {
             tab.display();
 
             const records = getMockSettingRecords();
-            expect(records.find((r) => r.name === 'AI Memory Extraction')?.toggles[0])
+            expect(records.find((r) => r.name === pluginT('plugin.memoryExtraction.settings.enabled.name'))?.toggles[0])
                 .toMatchObject({ value: true });
-            expect(records.find((r) => r.name === 'Include Vault Insights in AI Context')?.toggles[0])
+            expect(records.find((r) => r.name === pluginT('plugin.memoryExtraction.settings.includeVaultInsights.name'))?.toggles[0])
                 .toMatchObject({ value: false });
         });
 
@@ -5037,7 +5089,7 @@ describe('Phase 4 P1 UX', () => {
             const tab = new SettingTab(makeMockApp() as never, plugin as never);
             tab.containerEl = new MockContainerEl('div') as never;
             tab.display();
-            const toggle = getMockSettingRecords().find((r) => r.name === 'Include Vault Insights in AI Context')!.toggles[0];
+            const toggle = getMockSettingRecords().find((r) => r.name === pluginT('plugin.memoryExtraction.settings.includeVaultInsights.name'))!.toggles[0];
             setMockConfirmDecision(false);
             await toggle.onChange!(true);
             expect(plugin.settings.memoryExtractionIncludeVaultInsights).toBe(false);
@@ -5110,7 +5162,7 @@ describe('Phase 4 P1 UX', () => {
             tab.display();
 
             const toggle = getMockSettingRecords()
-                .find((r) => r.name === 'AI Memory Extraction')?.toggles[0];
+                .find((r) => r.name === pluginT('plugin.memoryExtraction.settings.enabled.name'))?.toggles[0];
             expect(toggle?.onChange).toBeDefined();
 
             setMockConfirmDecision(false);
@@ -5137,7 +5189,40 @@ describe('Phase 4 P1 UX', () => {
             expect(options?.message).toContain('AI credits or API calls');
             expect(options?.message).toContain('stored locally');
             expect(options?.message).toContain('future AI context');
-            expect(getMockSettingRecords().map((r) => r.name)).toContain('Include Vault Insights in AI Context');
+            expect(getMockSettingRecords().map((r) => r.name)).toContain(pluginT('plugin.memoryExtraction.settings.includeVaultInsights.name'));
+        });
+
+        it.each(['save', 'confirmation'])('does not re-enable Vault Insights when learning is disabled during a pending %s', async pending => {
+            const plugin = makePlugin({ memoryExtractionEnabled: true, memoryExtractionIncludeVaultInsights: false });
+            const tab = new SettingTab(makeMockApp() as never, plugin as never);
+            tab.containerEl = new MockContainerEl('div') as never;
+            tab.display();
+            const toggle = (name: string) => getMockSettingRecords().find(row => row.name === name)!.toggles[0];
+            const learning = toggle(pluginT('plugin.memoryExtraction.settings.enabled.name'));
+            const sharing = toggle(pluginT('plugin.memoryExtraction.settings.includeVaultInsights.name'));
+            if (pending === 'save') {
+                setMockConfirmDecision(true);
+                let release!: () => void;
+                plugin.saveSettings.mockImplementationOnce(() => new Promise<void>(resolve => { release = resolve; }));
+                const disabling = learning.onChange!(false);
+                await settleSettingsCallbacks();
+                expect(plugin.saveSettingsPermissions).toHaveBeenCalledTimes(1);
+                const enabling = sharing.onChange!(true);
+                await settleSettingsCallbacks();
+                release();
+                await Promise.all([disabling, enabling]);
+            } else {
+                let confirm!: (value: boolean) => void;
+                (confirmUserAction as jest.Mock).mockImplementationOnce(() => new Promise<boolean>(resolve => { confirm = resolve; }));
+                const enabling = sharing.onChange!(true);
+                await learning.onChange!(false);
+                confirm(true);
+                await enabling;
+            }
+            expect(plugin.saveSettingsPermissions).toHaveBeenCalledTimes(1);
+            expect(plugin.settings.memoryExtractionEnabled).toBe(false);
+            expect(plugin.settings.memoryExtractionIncludeVaultInsights).toBe(false);
+            expect(plugin.settings.memoryExtractionConsent.state).toBe('paused');
         });
 
         it('does not ask for confirmation when disabling AI Memory Extraction', async () => {
@@ -5156,7 +5241,7 @@ describe('Phase 4 P1 UX', () => {
             tab.display();
 
             const toggle = getMockSettingRecords()
-                .find((r) => r.name === 'AI Memory Extraction')?.toggles[0];
+                .find((r) => r.name === pluginT('plugin.memoryExtraction.settings.enabled.name'))?.toggles[0];
             await toggle!.onChange!(false);
 
             expect(confirmUserAction).not.toHaveBeenCalled();
@@ -5180,7 +5265,7 @@ describe('Phase 4 P1 UX', () => {
             expect(namesBefore).not.toContain(pluginT('plugin.settings.memory.askCredits.name'));
             expect(namesBefore).not.toContain(pluginT('plugin.settings.memory.advancedControls.name'));
             const masterToggle = getMockSettingRecords()
-                .find((r) => r.name === 'Use memory from my notes')?.toggles[0];
+                .find((r) => r.name === pluginT('plugin.settings.memory.enabled.name'))?.toggles[0];
             expect(masterToggle?.onChange).toBeDefined();
 
             const displaySpy = jest.spyOn(tab, 'display');
@@ -5205,7 +5290,7 @@ describe('Phase 4 P1 UX', () => {
             tab.containerEl = new MockContainerEl('div') as never;
             tab.display();
             const masterToggle = getMockSettingRecords()
-                .find((r) => r.name === 'Use memory from my notes')?.toggles[0];
+                .find((r) => r.name === pluginT('plugin.settings.memory.enabled.name'))?.toggles[0];
 
             await masterToggle!.onChange!(false);
 
@@ -5321,7 +5406,7 @@ describe('Phase 4 P1 UX', () => {
             const record = getMockSettingRecords()
                 .find((r) => r.name === 'Check before preparing Memory again');
             const enabled = getMockSettingRecords()
-                .find((r) => r.name === 'Use memory from my notes');
+                .find((r) => r.name === pluginT('plugin.settings.memory.enabled.name'));
             expect(record).toBeUndefined();
             expect(getMockSettingRecords().map(row => row.name))
                 .not.toContain(pluginT('plugin.settings.memory.advancedControls.name'));
@@ -5390,12 +5475,14 @@ describe('Phase 4 P1 UX', () => {
                 memorySelection: { revision: 'saved', cause: 'configuration-change' }, migrationVersion: 1 },
                 imageGenerationConnectionMode: 'dedicated-wan' });
             const tab = new SettingTab(makeMockApp() as never, plugin as never);
-            tab.containerEl = new MockContainerEl('div') as never;
+            const container = new MockContainerEl('div');
+            tab.containerEl = container as never;
             tab.display();
+            openSettingsPage(container, 'image-defaults');
             const names = getMockSettingRecords().map(row => row.name);
             expect(names).not.toContain(pluginT('plugin.settings.imageGeneration.connection.name'));
             expect(names).not.toContain(pluginT('plugin.settings.imageGeneration.token.name'));
-            expect(names).toContain(pluginT('plugin.settings.featuredImage.options.title'));
+            expect(container.findAll('.pa-featured-image-options')).toHaveLength(1);
         });
 
         it('uses Wan 2.7 Image and one image as new defaults', () => {
@@ -5449,16 +5536,58 @@ describe('Phase 4 P1 UX', () => {
             expect(settings.numFeaturedImages).toBe(expected);
         });
 
-        it('opens image defaults as a Settings detail without generating or saving', async () => {
+        it('retains the folder draft but reloads and saves the featured image model for the new connection', async () => {
+            const wan = { ...createConnectionDefaults('dashscope-cn'), id: 'a', name: 'A', secretRef: 'key-a', revision: 1 };
+            const openai = { ...createConnectionDefaults('openai'), id: 'b', name: 'B', secretRef: 'key-b', revision: 1 };
+            openai.models.sourceImage = 'gpt-image-1';
+            const connections: AIConnectionsSettings = {
+                schemaVersion: 1, connections: [wan, openai], defaultConnectionId: wan.id,
+                bindings: { chat: { mode: 'inherit' }, embedding: { mode: 'inherit' }, image: { mode: 'inherit' } },
+                memorySelection: { revision: 'saved', cause: 'configuration-change' }, migrationVersion: 1,
+            };
+            const plugin = makePlugin({ aiConnections: connections });
+            Object.assign(plugin, { getImageGenerationConnection: () =>
+                resolveImageGenerationConnection(plugin.settings, { chat: 'chat', dedicated: 'image' }) });
+            const updateAIConnection = jest.fn(async (_id: string, _patch: { models: { sourceImage?: string } }) => undefined);
+            Object.assign(plugin.getAIConnectionsController(), { updateAIConnection });
+            const tab = new SettingTab(makeMockApp() as never, plugin as never);
+            const container = new MockContainerEl('div');
+            tab.containerEl = container as never;
+            tab.display();
+            const editor = () => container.querySelector('.pa-featured-image-options')!;
+            const model = () => editor().findAll('select')[0];
+            const save = () => editor().querySelector('.mod-cta')!.onclick!();
+            openSettingsPage(container, 'image-defaults');
+            expect(model().value).toBe(wan.models.image);
+            model().value = 'wan2.7-image-pro';
+            editor().querySelector('input')!.value = 'covers/draft';
+
+            openSettingsPage(container, 'ai-connections', 'image-defaults');
+            connections.bindings.image = { mode: 'connection', connectionId: openai.id };
+            settingsBack(container);
+
+            expect(settingsDetailPanel(container, 'image-defaults')?.hidden).toBe(false);
+            expect(model().value).toBe(openai.models.sourceImage);
+            expect(editor().querySelector('input')!.value).toBe('covers/draft');
+            await save();
+            expect(plugin.saveFeaturedImageDefaults).toHaveBeenCalledWith({ featuredImagePath: 'covers/draft' });
+            expect(updateAIConnection).not.toHaveBeenCalled();
+
+            openSettingsPage(container, 'image-defaults');
+            model().value = openai.models.image!;
+            await save();
+            expect(updateAIConnection).toHaveBeenCalledTimes(1);
+            expect(updateAIConnection).toHaveBeenCalledWith(openai.id, { models: { sourceImage: openai.models.image } });
+        });
+
+        it('opens image defaults as a Settings detail without generating or saving', () => {
             const plugin = makePlugin({ aiProvider: 'qwen', baseURL: PROVIDER_PRESETS.qwen.baseURL });
             const tab = new SettingTab(makeMockApp() as never, plugin as never);
             const container = new MockContainerEl('div');
             tab.containerEl = container as never;
             tab.display();
-            const option = getMockSettingRecords().find((row) => row.name === pluginT('plugin.settings.featuredImage.options.title'));
-            expect(option?.buttons[0].onClick).toBeDefined();
             expect(plugin.openFeaturedImageOptions).not.toHaveBeenCalled();
-            await option?.buttons[0].onClick?.();
+            openSettingsPage(container, 'image-defaults');
             const detail = container.findAll('.pa-settings-detail-page')[0];
             expect(detail?.hidden).toBe(false);
             expect(detail?.findAll('.pa-featured-image-options')).toHaveLength(1);

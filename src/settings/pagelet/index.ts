@@ -908,6 +908,7 @@ export interface PageletSettingsHost {
         pagelet: Partial<Pick<PageletSettings, "excludedFolders" | "excludedTags" | "excludedPatterns">>;
     }): Promise<void>;
     setBackgroundDiscoveryEnabled(enabled: boolean): Promise<void>;
+    isBackgroundDiscoveryEnabled?(): boolean;
     /** Content-free per-vault Deep Discover usage for the current local day. */
     getDeepDiscoverUsage?(): Promise<{
         runs: number;
@@ -952,7 +953,7 @@ export interface PageletToggleHandle {
 }
 
 export interface PageletTextHandle {
-    inputEl?: { addEventListener(type: "blur", listener: () => void): void };
+    inputEl?: { type?: string; addEventListener(type: "blur", listener: () => void): void };
     setPlaceholder(value: string): PageletTextHandle;
     setValue(value: string): PageletTextHandle;
     onChange(cb: (value: string) => void | Promise<void>): PageletTextHandle;
@@ -964,157 +965,172 @@ export interface PageletDropdownHandle {
     onChange(cb: (value: string) => void | Promise<void>): PageletDropdownHandle;
 }
 
-/** Everyday choices. Conditional children update locally without replacing other Settings drafts. */
+export interface PageletPreferencesOptions {
+    renderScopeLink?: (parent: HTMLElement) => void;
+    isToolbarPet?: () => boolean;
+    onChanged?: () => void;
+}
+
+/** External preference changes must not replace partially edited times or folder paths. */
 export function renderPageletPreferences(
     parentEl: HTMLElement,
     host: PageletSettingsHost,
     factory: PageletSettingFactory,
     locale: PageletLocale = "en",
-): void {
+    options: PageletPreferencesOptions = {},
+): () => void {
     const t = makePageletTranslator(locale);
     const settings = host.settings.pagelet;
-    parentEl.createEl("h2", { text: t("pagelet.settings.section.title") });
-    parentEl.createEl("p", {
-        text: t("pagelet.settings.section.subtitle"),
-        cls: "pa-settings-section-desc",
+    const toolbarPet = () => options.isToolbarPet?.() ?? false;
+    const masterGroup = parentEl.createDiv();
+    const masterRows = masterGroup.createDiv({ cls: "pa-settings-rows" });
+    const saveOnChange = createPageletSaveFeedback(masterGroup, host, locale);
+    const savePreference = (mutate: () => void) => saveOnChange(() => {
+        mutate();
+        updateVisibility();
+        options.onChanged?.();
     });
-    parentEl.createDiv({
-        text: t("pagelet.settings.beta.callout"),
-        cls: "pa-pagelet-beta-callout",
+    let enabledToggle: PageletToggleHandle | undefined;
+    const masterRow = factory.create(masterRows).setName(t("pagelet.settings.enabled.name"));
+    masterRow.addToggle((toggle) => {
+        enabledToggle = toggle;
+        toggle.setValue(settings.enabled).onChange(value => {
+            if (settings.enabled === value) return;
+            return savePreference(() => { settings.enabled = value; });
+        });
     });
-    const saveOnChange = createPageletSaveFeedback(parentEl, host, locale);
 
-    factory.create(parentEl)
-        .setName(t("pagelet.settings.enabled.name"))
-        .setDesc(t("pagelet.settings.enabled.desc"))
-        .addToggle((toggle) => toggle
-            .setValue(settings.enabled)
-            .onChange((value) => saveOnChange(() => {
-                settings.enabled = value;
-                children.hidden = !value;
-            })));
+    const enabledChildren = parentEl.createDiv({ cls: "pa-pagelet-conditional" });
 
-    const children = parentEl.createDiv({ cls: "pa-pagelet-conditional" });
-    children.hidden = !settings.enabled;
+    enabledChildren.createEl("h2", { text: t("pagelet.settings.group.role") });
+    const roleRows = enabledChildren.createDiv({ cls: "pa-settings-rows" });
+    let petToggle: PageletToggleHandle | undefined;
+    const petRow = factory.create(roleRows).setName(t("pagelet.settings.petVisible.name"));
+    petRow.addToggle((toggle) => {
+        petToggle = toggle;
+        toggle.setValue(settings.petVisible).onChange(value => {
+            if (settings.petVisible === value) return;
+            return savePreference(() => { settings.petVisible = value; });
+        });
+    });
 
+    const petCornerEl = roleRows.createDiv({ cls: "pa-pagelet-conditional" });
+    let petCornerDropdown: PageletDropdownHandle | undefined;
+    factory.create(petCornerEl)
+        .setName(t("pagelet.settings.petCorner.name"))
+        .setDesc(t("pagelet.settings.petCorner.desc"))
+        .addDropdown((dropdown) => {
+            petCornerDropdown = dropdown;
+            dropdown
+                .addOption("bottom-right", t("pagelet.settings.petCorner.option.bottom-right"))
+                .addOption("bottom-left", t("pagelet.settings.petCorner.option.bottom-left"))
+                .addOption("top-right", t("pagelet.settings.petCorner.option.top-right"))
+                .addOption("top-left", t("pagelet.settings.petCorner.option.top-left"))
+                .setValue(settings.petCorner)
+                .onChange(value => {
+                    if (settings.petCorner === value) return;
+                    return saveOnChange(() => { settings.petCorner = normalizePetCorner(value); });
+                });
+        });
+
+    let hintsToggle: PageletToggleHandle | undefined;
+    const hintsRow = factory.create(roleRows).setName(t("pagelet.settings.proactiveHints.name"));
+    hintsRow.addToggle((toggle) => {
+        hintsToggle = toggle;
+        toggle.setValue(settings.proactiveHints).onChange(value => {
+            if (settings.proactiveHints === value) return;
+            return savePreference(() => { settings.proactiveHints = value; });
+        });
+    });
+
+    const hintChildren = roleRows.createDiv({ cls: "pa-pagelet-conditional" });
+    let quietHoursToggle: PageletToggleHandle | undefined;
+    factory.create(hintChildren)
+        .setName(t("pagelet.settings.quietHoursEnabled.name"))
+        .setDesc(t("pagelet.settings.quietHoursEnabled.desc"))
+        .addToggle((toggle) => {
+            quietHoursToggle = toggle;
+            toggle
+                .setValue(settings.proactiveHintsQuietHours.enabled)
+                .onChange(value => {
+                    if (settings.proactiveHintsQuietHours.enabled === value) return;
+                    return savePreference(() => {
+                        settings.proactiveHintsQuietHours = { ...settings.proactiveHintsQuietHours, enabled: value };
+                    });
+                });
+        });
+    const quietTimesEl = hintChildren.createDiv({ cls: "pa-pagelet-conditional" });
+    for (const key of ["start", "end"] as const) {
+        factory.create(quietTimesEl)
+            .setName(t(key === "start" ? "pagelet.settings.quietHoursStart.name" : "pagelet.settings.quietHoursEnd.name"))
+            .addText(text => {
+                if (text.inputEl) text.inputEl.type = "time";
+                text.setValue(settings.proactiveHintsQuietHours[key]).onChange(value => {
+                    if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value)) return;
+                    return saveOnChange(() => {
+                        settings.proactiveHintsQuietHours = { ...settings.proactiveHintsQuietHours, [key]: value };
+                    });
+                });
+                text.inputEl?.addEventListener("blur", () => text.setValue(settings.proactiveHintsQuietHours[key]));
+            });
+    }
+
+    enabledChildren.createEl("h2", { text: t("pagelet.settings.group.discovery") });
+    const discoveryRows = enabledChildren.createDiv({ cls: "pa-settings-rows" });
     const backgroundDescription = t("pagelet.settings.backgroundDiscovery.desc");
-    const backgroundRow = factory.create(children)
+    let backgroundToggle: PageletToggleHandle | undefined;
+    let backgroundSaving = false;
+    let backgroundSaveFailed = false;
+    const backgroundRow = factory.create(discoveryRows)
         .setName(t("pagelet.settings.backgroundDiscovery.name"))
         .setDesc(backgroundDescription);
     backgroundRow.addToggle((toggle) => {
-        let saving = false;
+        backgroundToggle = toggle;
         toggle.setValue(settings.backgroundDiscoveryEnabled).onChange(async (value) => {
-            if (saving) return;
-            saving = true;
+            if (backgroundSaving || value === settings.backgroundDiscoveryEnabled) return;
+            backgroundSaving = true;
+            backgroundSaveFailed = false;
             toggle.setValue(host.settings.pagelet.backgroundDiscoveryEnabled);
             toggle.setDisabled?.(true);
             backgroundRow.setDesc(t("pagelet.settings.backgroundDiscovery.saving"));
             try {
                 await host.setBackgroundDiscoveryEnabled(value);
-                if (parentEl.isConnected !== false) backgroundRow.setDesc(backgroundDescription);
             } catch (error) {
                 host.log?.("Background discovery preference was not saved", error);
-                if (parentEl.isConnected !== false) {
-                    backgroundRow.setDesc(t("pagelet.settings.backgroundDiscovery.saveError"));
-                }
+                backgroundSaveFailed = true;
             } finally {
+                backgroundSaving = false;
                 if (parentEl.isConnected !== false) {
-                    toggle.setValue(host.settings.pagelet.backgroundDiscoveryEnabled);
+                    updateBackground();
                     toggle.setDisabled?.(false);
+                    options.onChanged?.();
                 }
-                saving = false;
             }
         });
     });
 
-    const usageEl = children.createEl("p", {
-        text: t("pagelet.settings.deepDiscover.usage.fixed"),
-        cls: "pa-settings-section-desc",
-    });
-    if (host.getDeepDiscoverUsage) {
-        void host.getDeepDiscoverUsage()
-            .then((usage) => {
-                if (parentEl.isConnected !== false) {
-                    usageEl.textContent = t("pagelet.settings.deepDiscover.usage.value", usage);
-                }
-            })
-            .catch((error) => host.log?.("Pagelet Deep Discover usage unavailable", error));
+    const usageRow = factory.create(discoveryRows)
+        .setName(t("pagelet.settings.deepDiscover.usage.name"))
+        .setDesc(t("pagelet.settings.deepDiscover.usage.fixed"));
+    let readingUsage = false;
+    async function refreshUsage(): Promise<void> {
+        if (!host.getDeepDiscoverUsage || readingUsage || !settings.enabled) return;
+        readingUsage = true;
+        try {
+            const usage = await host.getDeepDiscoverUsage();
+            if (parentEl.isConnected !== false) usageRow.setDesc(t("pagelet.settings.deepDiscover.usage.value", usage));
+        } catch (error) {
+            host.log?.("Pagelet Deep Discover usage unavailable", error);
+            if (parentEl.isConnected !== false) usageRow.setDesc(t("pagelet.settings.deepDiscover.usage.fixed"));
+        } finally {
+            readingUsage = false;
+        }
     }
+    options.renderScopeLink?.(discoveryRows);
 
-    factory.create(children)
-        .setName(t("pagelet.settings.petVisible.name"))
-        .setDesc(t("pagelet.settings.petVisible.desc"))
-        .addToggle((toggle) => toggle
-            .setValue(settings.petVisible)
-            .onChange((value) => saveOnChange(() => {
-                settings.petVisible = value;
-                petCornerEl.hidden = !value;
-            })));
-
-    factory.create(children)
-        .setName(t("pagelet.settings.proactiveHints.name"))
-        .setDesc(t("pagelet.settings.proactiveHints.desc"))
-        .addToggle((toggle) => toggle
-            .setValue(settings.proactiveHints)
-            .onChange((value) => saveOnChange(() => {
-                settings.proactiveHints = value;
-                hintChildren.hidden = !value;
-            })));
-
-    const hintChildren = children.createDiv({ cls: "pa-pagelet-conditional" });
-    hintChildren.hidden = !settings.proactiveHints;
-    factory.create(hintChildren)
-        .setName(t("pagelet.settings.quietHoursEnabled.name"))
-        .setDesc(t("pagelet.settings.quietHoursEnabled.desc"))
-        .addToggle((toggle) => toggle
-            .setValue(settings.proactiveHintsQuietHours.enabled)
-            .onChange((value) => saveOnChange(() => {
-                settings.proactiveHintsQuietHours = { ...settings.proactiveHintsQuietHours, enabled: value };
-                quietTimesEl.hidden = !value;
-            })));
-    const quietTimesEl = hintChildren.createDiv({ cls: "pa-pagelet-conditional" });
-    quietTimesEl.hidden = !settings.proactiveHintsQuietHours.enabled;
-    factory.create(quietTimesEl)
-        .setName(t("pagelet.settings.quietHoursStart.name"))
-        .setDesc(t("pagelet.settings.quietHoursStart.desc"))
-        .addText((text) => text
-            .setPlaceholder("22:00")
-            .setValue(settings.proactiveHintsQuietHours.start)
-            .onChange((value) => saveOnChange(() => {
-                if (/^\d{2}:\d{2}$/.test(value)) {
-                    settings.proactiveHintsQuietHours = { ...settings.proactiveHintsQuietHours, start: value };
-                }
-            })));
-    factory.create(quietTimesEl)
-        .setName(t("pagelet.settings.quietHoursEnd.name"))
-        .setDesc(t("pagelet.settings.quietHoursEnd.desc"))
-        .addText((text) => text
-            .setPlaceholder("08:00")
-            .setValue(settings.proactiveHintsQuietHours.end)
-            .onChange((value) => saveOnChange(() => {
-                if (/^\d{2}:\d{2}$/.test(value)) {
-                    settings.proactiveHintsQuietHours = { ...settings.proactiveHintsQuietHours, end: value };
-                }
-            })));
-
-    const displayDetails = children.createEl("details", { cls: "pa-settings-detail" });
-    displayDetails.createEl("summary", { text: t("pagelet.settings.preferences.details") });
-    const displayBody = displayDetails.createDiv({ cls: "pa-settings-detail__body" });
-    const petCornerEl = displayBody.createDiv({ cls: "pa-pagelet-conditional" });
-    petCornerEl.hidden = !settings.petVisible;
-    factory.create(petCornerEl)
-        .setName(t("pagelet.settings.petCorner.name"))
-        .setDesc(t("pagelet.settings.petCorner.desc"))
-        .addDropdown((dropdown) => dropdown
-            .addOption("bottom-right", t("pagelet.settings.petCorner.option.bottom-right"))
-            .addOption("bottom-left", t("pagelet.settings.petCorner.option.bottom-left"))
-            .addOption("top-right", t("pagelet.settings.petCorner.option.top-right"))
-            .addOption("top-left", t("pagelet.settings.petCorner.option.top-left"))
-            .setValue(settings.petCorner)
-            .onChange((value) => saveOnChange(() => {
-                settings.petCorner = normalizePetCorner(value);
-            })));
-    factory.create(displayBody)
+    enabledChildren.createEl("h2", { text: t("pagelet.settings.group.content") });
+    const contentRows = enabledChildren.createDiv({ cls: "pa-settings-rows" });
+    factory.create(contentRows)
         .setName(t("pagelet.settings.outputLanguage.name"))
         .setDesc(t("pagelet.settings.outputLanguage.desc"))
         .addDropdown((dropdown) => dropdown
@@ -1122,9 +1138,53 @@ export function renderPageletPreferences(
             .addOption("zh", t("pagelet.settings.outputLanguage.option.zh"))
             .addOption("en", t("pagelet.settings.outputLanguage.option.en"))
             .setValue(settings.outputLanguage)
-            .onChange((value) => saveOnChange(() => {
+            .onChange(value => saveOnChange(() => {
                 settings.outputLanguage = normalizeOutputLanguage(value);
             })));
+    renderPageletSaveLocation(contentRows, host, factory, locale);
+
+    parentEl.createDiv({
+        text: t("pagelet.settings.beta.callout"),
+        cls: "pa-pagelet-beta-callout",
+    });
+
+    function updateBackground(): void {
+        if (backgroundSaving) return;
+        const enabled = settings.backgroundDiscoveryEnabled;
+        backgroundToggle?.setValue(enabled);
+        const paused = enabled && host.isBackgroundDiscoveryEnabled?.() === false;
+        backgroundRow.setDesc(paused ? t("pagelet.settings.backgroundDiscovery.paused")
+            : backgroundSaveFailed ? t("pagelet.settings.backgroundDiscovery.saveError") : backgroundDescription);
+    }
+
+    function updateVisibility(): void {
+        const floating = !toolbarPet();
+        if (enabledChildren.hidden && settings.enabled) void refreshUsage();
+        enabledChildren.hidden = !settings.enabled;
+        masterRow.setDesc(t(settings.enabled ? "pagelet.settings.enabled.desc" : "pagelet.settings.enabled.paused"));
+        petRow.setDesc(t(floating
+            ? "pagelet.settings.petVisible.desc"
+            : "pagelet.settings.petVisible.toolbarDesc"));
+        petCornerEl.hidden = !settings.petVisible || !floating;
+        hintsRow.setDesc(t(settings.petVisible
+            ? "pagelet.settings.proactiveHints.desc"
+            : "pagelet.settings.proactiveHints.pausedDesc"));
+        hintChildren.hidden = !settings.proactiveHints;
+        quietTimesEl.hidden = !settings.proactiveHintsQuietHours.enabled;
+    }
+    updateVisibility();
+    updateBackground();
+    void refreshUsage();
+    return () => {
+        enabledToggle?.setValue(settings.enabled);
+        petToggle?.setValue(settings.petVisible);
+        petCornerDropdown?.setValue(settings.petCorner);
+        hintsToggle?.setValue(settings.proactiveHints);
+        quietHoursToggle?.setValue(settings.proactiveHintsQuietHours.enabled);
+        updateVisibility();
+        updateBackground();
+        void refreshUsage();
+    };
 }
 
 export interface PageletNotePrivacyContainers {
@@ -1159,19 +1219,8 @@ export function renderPageletSaveLocation(
     const settings = host.settings.pagelet;
     const configDir = getVaultConfigDir((host.app as { vault?: { configDir?: string } } | undefined)?.vault);
     const saveOnChange = createPageletSaveFeedback(parentEl, host, locale);
-    // Track the last-known valid folder so a rejected edit can revert both
-    // the persisted value AND the visible text input. Seeded with whatever
-    // mergePageletSettings already accepted at load time.
     let lastValidReviewsFolder = settings.reviewsFolder;
     let reviewsFolderTextHandle: PageletTextHandle | undefined;
-    // Inline error message lives next to the reviews-folder input so a
-    // rejection surfaces right where the user just typed. Declared BEFORE
-    // the addText closure that references it so the binding is never in
-    // the temporal dead zone when the closure body runs — brittle if a
-    // future refactor ever fires onChange synchronously during init.
-    // Kept empty until a validator rejection fires; an empty `textContent`
-    // collapses the row visually so non-error state does not look like a
-    // layout shift.
     const reviewsFolderErrorEl = parentEl.createDiv({
         cls: "pa-pagelet-settings-error",
     });
@@ -1200,11 +1249,7 @@ export function renderPageletSaveLocation(
                     if (updatingReviewsFolderText) return;
                     const result = normalizeReviewsFolder(value, { configDir });
                     if (result.error) {
-                        // Fail-closed: keep the previously valid folder so the
-                        // capability's `allowedRoots` (derived from this value)
-                        // never widens to a forbidden root. Surface the reason
-                        // inline + revert the visible input so the user sees
-                        // their edit was not accepted.
+                        // The folder also bounds the review writer's allowed roots.
                         reviewsFolderErrorEl.textContent = t(REVIEWS_FOLDER_ERROR_I18N_KEY[result.error]);
                         settings.reviewsFolder = lastValidReviewsFolder;
                         setVisibleReviewsFolder(lastValidReviewsFolder);

@@ -4019,163 +4019,287 @@ body.is-mobile .llm-view.is-compact .llm-input textarea {
 }
 
 .pa-settings-tab {
-	--pa-settings-content-gutter: clamp(12px, 2vw, 20px);
-	--pa-settings-row-gap: clamp(20px, 3vw, 48px);
-	box-sizing: border-box;
-	container-name: pa-settings-tab;
-	container-type: inline-size;
+	--pa-settings-paper: var(--background-primary);
+	--pa-settings-surface: color-mix(in srgb, var(--background-primary) 50%, var(--background-secondary));
+	--pa-settings-row-gap: 16px;
+	--pa-settings-row-y: 15px;
+	--pa-settings-row-x: 20px;
+	--pa-settings-page-size: calc(var(--font-ui-medium) + 4px);
+	--pa-settings-section-size: var(--font-ui-medium);
+	--pa-settings-row-size: var(--font-ui-small);
+	--pa-settings-desc-size: var(--font-ui-smaller);
+	container: pa-settings-tab / inline-size;
+	scroll-padding-block-start: max(80px, 4.5em);
 }
 
 .modal.mod-settings .vertical-tab-content.pa-settings-tab {
-	padding-inline: clamp(16px, 2vw, 24px);
+	background-color: var(--pa-settings-paper);
+	padding: 0;
 }
 
 .pa-settings-shell {
 	box-sizing: border-box;
 	margin-inline: auto;
-	max-width: 1180px;
+	max-width: 780px;
+	padding: 0 40px max(40px, env(safe-area-inset-bottom));
 	width: 100%;
-}
-
-.pa-settings-layout {
-	display: block;
-	min-width: 0;
-}
-
-.pa-settings-content,
-.pa-settings-layout > * {
-	min-width: 0;
-}
-
-.pa-settings-content {
-	grid-area: content;
-}
-
-.pa-settings-group {
-	margin-bottom: 8px;
-	border: 1px solid var(--background-modifier-border);
-	border-radius: var(--radius-m);
-	overflow: hidden;
-}
-.pa-settings-group-summary {
-	padding: 12px 16px;
-	font-weight: var(--font-semibold);
-	font-size: var(--font-ui-medium);
-	min-height: 44px;
-	scroll-margin-block-start: 12px;
-	box-sizing: border-box;
-	cursor: pointer;
-	user-select: none;
-	list-style: none;
-	display: flex;
-	align-items: center;
-	gap: 8px;
-	background: var(--background-secondary-alt);
-}
-.pa-settings-group-summary::-webkit-details-marker { display: none; }
-.pa-settings-group-summary:focus-visible {
-	outline: 2px solid var(--interactive-accent);
-	outline-offset: -2px;
-}
-
-.pa-settings-group-summary__info {
-	display: grid;
-	gap: 2px;
-	min-width: 0;
-	flex: 1;
-}
-
-.pa-settings-group-summary__name {
-	color: var(--text-normal);
-}
-
-.pa-settings-group-summary__desc {
-	color: var(--text-muted);
-	font-size: var(--font-ui-smaller);
-	font-weight: var(--font-normal);
-	line-height: 1.4;
 	overflow-wrap: anywhere;
 }
 
-.pa-settings-detail-page {
+.pa-settings-save-feedback:empty {
+	display: none;
+}
+
+.pa-settings-shell .pa-settings-home-title,
+.pa-settings-detail-page__header > h2 {
+	color: var(--text-normal);
+	font-size: var(--pa-settings-page-size);
+	font-weight: var(--font-semibold);
+	letter-spacing: -0.01em;
+	line-height: 1.3;
+	margin: 0;
+	padding: 0;
 	min-width: 0;
 }
 
-.pa-settings-detail-page__back {
-	appearance: none;
-	align-items: center;
-	background: transparent;
-	border: 1px solid var(--background-modifier-border);
-	border-radius: var(--radius-s);
-	box-sizing: border-box;
-	color: var(--text-normal);
-	cursor: pointer;
-	display: inline-flex;
-	gap: 6px;
-	justify-content: center;
-	margin-bottom: 14px;
-	min-height: 44px;
-	padding: 6px 12px;
-	max-width: 100%;
-	text-align: start;
+.pa-settings-shell .pa-settings-home-title {
+	padding-block-start: 30px;
 }
 
+body:not(.is-mobile) .pa-settings-shell .pa-settings-home-title {
+	display: block;
+}
+
+.pa-settings-mobile-heading {
+	align-items: center;
+	display: flex;
+	justify-content: space-between;
+	padding-inline: 16px 4px;
+	margin-bottom: 6px;
+}
+
+.pa-settings-mobile-heading button.clickable-icon {
+	width: 44px;
+	height: 44px;
+	color: var(--text-muted);
+}
+
+.pa-settings-detail-page__header {
+	align-items: center;
+	background: var(--pa-settings-paper);
+	display: flex;
+	gap: 4px;
+	margin-bottom: 8px;
+	padding-block: 13px 5px;
+	position: sticky;
+	top: 0;
+	z-index: 3;
+}
+
+.pa-settings-tab button:is(.pa-settings-detail-page__back, .pa-settings-nav):where(:not([hidden])) {
+	appearance: none;
+	background: transparent;
+	border: 0;
+	box-shadow: none;
+	box-sizing: border-box;
+	cursor: pointer;
+	display: flex;
+	align-items: center;
+	height: auto;
+	white-space: normal;
+}
+
+.pa-settings-tab button.pa-settings-detail-page__back {
+	border-radius: var(--radius-s);
+	color: var(--text-muted);
+	flex: none;
+	justify-content: center;
+	margin-inline-start: -12px;
+	min-height: 44px;
+	padding: 0;
+	width: 44px;
+}
+
+.pa-settings-tab button.pa-settings-nav {
+	border-radius: 0;
+	color: var(--text-normal);
+	font-family: inherit;
+	gap: 13px;
+	justify-content: flex-start;
+	text-align: start;
+	width: 100%;
+}
+
+@media (hover: hover) {
+	.pa-settings-tab button:is(.pa-settings-detail-page__back, .pa-settings-nav):hover {
+		background: var(--background-modifier-hover);
+		box-shadow: none;
+	}
+}
+
+.pa-settings-tab button:is(.pa-settings-detail-page__back, .pa-settings-nav):focus-visible {
+	outline: 2px solid var(--interactive-accent);
+	outline-offset: -3px;
+}
+
+.pa-settings-open-icon,
+.pa-settings-detail-page__back-icon,
 .pa-settings-disclosure-icon {
 	align-items: center;
 	color: var(--text-muted);
 	display: inline-flex;
-	flex: 0 0 auto;
+	flex: none;
 	justify-content: center;
+}
+
+.pa-settings-nav .pa-settings-open-icon .svg-icon {
+	height: 16px;
+	width: 16px;
+	stroke-width: 1.6;
+}
+
+.pa-settings-disclosure-icon {
 	min-inline-size: 16px;
 	transition: transform 140ms ease-out;
 }
 
-.pa-settings-group[open] > .pa-settings-group-summary .pa-settings-disclosure-icon,
 details.pa-settings-detail[open] > summary .pa-settings-disclosure-icon {
 	transform: rotate(90deg);
 }
 
-.pa-settings-open-icon,
-.pa-settings-detail-page__back-icon {
-	align-items: center;
-	color: var(--text-muted);
-	display: inline-flex;
-	flex: 0 0 auto;
-	justify-content: center;
-	margin-inline-start: 4px;
+.pa-settings-mobile-heading > h2,
+.pa-settings-group > h2,
+.pa-settings-detail-page__panel h2,
+.pa-settings-rows-section > h2 {
+	color: var(--text-normal);
+	font-size: var(--pa-settings-section-size);
+	font-weight: var(--font-semibold);
+	line-height: 1.45;
+	margin: 26px 0 10px;
+	padding: 0 16px;
 }
 
-.pa-settings-detail-page__back-icon {
-	margin-inline: 0 4px;
-	line-height: 1;
+.pa-settings-mobile-heading > h2 {
+	padding: 0;
+	margin: 0;
 }
 
-.pa-settings-detail-page__back:focus-visible {
-	outline: 2px solid var(--interactive-accent);
-	outline-offset: 2px;
+.pa-settings-group:first-child > h2 {
+	margin-top: 22px;
 }
 
-.pa-settings-detail-page__panel {
+.pa-settings-detail-page__panel > div > h2:first-child,
+.pa-settings-rows-section:first-child > h2,
+.pa-ai-connections > h2:first-child {
+	margin-top: 0;
+}
+
+.pa-settings-group__body,
+.pa-settings-rows {
+	background: var(--pa-settings-surface);
+	border-radius: 12px;
 	min-width: 0;
+	overflow: clip;
 }
 
-.pa-settings-group__body {
+.pa-settings-rows:empty,
+.pa-settings-nav__desc:empty {
+	display: none;
+}
+
+.pa-settings-tab button.pa-settings-nav,
+:is(.pa-settings-group__body, .pa-settings-rows) .setting-item,
+.pa-settings-rows > p.pa-settings-section-desc {
 	box-sizing: border-box;
+	border: 0;
+	margin: 0;
+	max-width: none;
+	min-height: 53px;
+	overflow: visible;
+	padding: var(--pa-settings-row-y) var(--pa-settings-row-x);
+	position: relative;
+}
+
+:is(.pa-settings-group__body, .pa-settings-rows) .setting-item {
+	background: transparent;
+}
+
+/* The section clips the first visible row's rule, even inside conditional wrappers. */
+:is(.pa-settings-group__body, .pa-settings-rows) :is(.setting-item, .pa-settings-nav)::before,
+.pa-settings-rows > p.pa-settings-section-desc::before {
+	background: var(--background-modifier-border);
+	content: "";
+	height: 1px;
+	inset: -1px var(--pa-settings-row-x) auto;
+	pointer-events: none;
+	position: absolute;
+}
+
+.pa-settings-nav__info,
+.pa-settings-tab .setting-item-info {
+	flex: 1 1 auto;
 	min-width: 0;
-	padding: 4px var(--pa-settings-content-gutter) 16px;
+	padding-inline-end: 0;
+	overflow-wrap: anywhere;
 }
 
-body.is-mobile .pa-settings-group-summary {
-	min-height: 44px;
-	padding: 12px 16px;
+.pa-settings-nav__name,
+:is(.pa-settings-group__body, .pa-settings-rows) .setting-item-name {
+	color: var(--text-normal);
+	display: block;
+	font-size: var(--pa-settings-row-size);
+	font-weight: var(--font-medium);
+	line-height: 1.4;
+	white-space: normal;
 }
 
-.pa-settings-tab h2,
-.pa-settings-tab h3 {
-	margin-left: 0;
-	margin-inline-start: 0;
-	padding-left: 0;
-	padding-inline-start: 0;
+.pa-settings-nav__desc,
+:is(.pa-settings-group__body, .pa-settings-rows) .setting-item-description:not(:empty) {
+	color: var(--text-muted);
+	display: block;
+	font-size: var(--pa-settings-desc-size);
+	font-weight: var(--font-normal);
+	line-height: 1.45;
+	margin: 4px 0 0;
+	white-space: pre-line;
+}
+
+.pa-settings-rows .pa-settings-source-scope-actions {
+	margin: 0;
+	padding: 0 var(--pa-settings-row-x) var(--pa-settings-row-y);
+}
+
+.pa-settings-tab .setting-item-control > :is(button, select, input, textarea) {
+	max-width: 100%;
+}
+
+.pa-settings-tab .setting-item-control button,
+.pa-ai-connections-memory button {
+	height: auto;
+	min-height: var(--input-height);
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
+@container pa-settings-tab (max-width: 515px) {
+	.pa-settings-shell {
+		--pa-settings-page-size: calc(var(--font-ui-medium) + 3px);
+		--pa-settings-section-size: calc(var(--font-ui-small) + 1px);
+		--pa-settings-row-size: var(--font-ui-medium);
+		--pa-settings-desc-size: var(--font-ui-small);
+		--pa-settings-row-gap: 12px;
+		--pa-settings-row-x: 16px;
+		--pa-settings-row-y: 14px;
+		padding-inline: 16px;
+	}
+
+	.pa-settings-shell .pa-settings-home-title {
+		padding-block-start: 18px;
+	}
+
+	.pa-settings-detail-page__header {
+		padding-block: 8px 4px;
+	}
 }
 
 .pa-settings-header-link {
@@ -4198,7 +4322,6 @@ body.is-mobile .pa-settings-group-summary {
 
 .pa-ai-connections { scroll-margin-block-start: 12px; }
 .pa-ai-connections .setting-item { flex-wrap: wrap; gap: 8px; }
-.pa-ai-connections .setting-item-info { min-width: 0; overflow-wrap: anywhere; }
 .pa-ai-connections .setting-item-control { min-width: 0; max-width: 100%; flex-wrap: wrap; }
 .pa-ai-connections input, .pa-ai-connections select { max-width: 100%; }
 .pa-ai-connections-action { display: inline-flex; border: 0; padding: 6px 0; margin-inline-end: 12px; }
@@ -4209,12 +4332,19 @@ body.is-mobile .pa-settings-group-summary {
 .pa-ai-connections-memory p { margin: 0 0 6px; }
 .pa-ai-connections-memory button { margin-inline-end: 8px; min-height: 36px; }
 .pa-ai-connections h3 { margin-top: 20px; }
-@media (max-width: 600px) {
-    .pa-ai-connections .setting-item { align-items: stretch; }
-    .pa-ai-connections .setting-item-info, .pa-ai-connections .setting-item-control { width: 100%; }
-    .pa-ai-connections .setting-item-control { justify-content: flex-start; }
-    .pa-ai-connections input, .pa-ai-connections select { font-size: 16px; min-height: 44px; }
-    .pa-ai-connections button { min-height: 44px; }
+@container pa-settings-tab (max-width: 455px) {
+	.pa-ai-connections .setting-item:not(.pa-setting-layout) {
+		flex-direction: column;
+		align-items: stretch;
+	}
+
+	.pa-ai-connections .setting-item:not(.pa-setting-layout) .setting-item-control {
+		justify-content: flex-start;
+	}
+
+	.pa-ai-connections :is(select, input:not([type="checkbox"])) {
+		width: 100%;
+	}
 }
 
 .pa-settings-memory-preference-status {
@@ -4444,27 +4574,22 @@ body.is-mobile .pa-memory-control-center__card > button {
 }
 
 .pa-settings-tab .setting-item.pa-setting-layout {
-	align-items: start;
+	align-items: center;
 	display: grid;
 	gap: 8px var(--pa-settings-row-gap);
-	grid-template-columns: minmax(0, 1fr) auto;
+	grid-template-columns: minmax(0, 1fr) fit-content(48%);
 	min-width: 0;
 }
 
-.pa-settings-tab .setting-item.pa-setting-layout .setting-item-info {
-	align-self: start;
-	min-width: 0;
-}
-
-.pa-settings-tab .setting-item.pa-setting-layout .setting-item-description {
+.pa-settings-tab .pa-setting-layout .setting-item-description {
 	line-height: 1.45;
 	overflow-wrap: anywhere;
 }
 
-.pa-settings-tab .setting-item.pa-setting-layout .setting-item-control {
-	align-items: flex-start;
-	align-self: start;
+.pa-settings-tab .pa-setting-layout .setting-item-control {
+	align-items: center;
 	display: flex;
+	flex-wrap: wrap;
 	gap: 8px;
 	justify-content: flex-end;
 	max-width: 100%;
@@ -4472,60 +4597,31 @@ body.is-mobile .pa-memory-control-center__card > button {
 }
 
 .pa-settings-tab .setting-item.pa-setting-layout--field {
-	grid-template-columns: minmax(0, 1fr) minmax(240px, min(44%, 520px));
-}
-
-.pa-settings-tab .setting-item.pa-setting-layout--field .setting-item-control {
-	width: 100%;
-}
-
-.pa-settings-tab .setting-item.pa-setting-layout--field .pa-setting-form-input,
-.pa-settings-tab .setting-item.pa-setting-layout--stacked .pa-setting-form-input {
-	box-sizing: border-box;
-	max-width: 100%;
-	min-width: 0;
-	width: 100%;
-}
-
-.pa-settings-tab .setting-item.pa-setting-layout--compact {
-	grid-template-columns: minmax(0, 1fr) auto;
-}
-
-.pa-settings-tab .setting-item.pa-setting-layout--compact .setting-item-control {
-	align-items: center;
-	flex-wrap: wrap;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 44%);
 }
 
 .pa-settings-tab .setting-item.pa-setting-layout--cluster {
-	grid-template-columns: minmax(0, 1fr) minmax(320px, min(52%, 640px));
-}
-
-.pa-settings-tab .setting-item.pa-setting-layout--cluster .setting-item-control {
-	flex-wrap: wrap;
-	width: 100%;
-}
-
-.pa-settings-tab .setting-item.pa-setting-layout--cluster .pa-setting-form-input {
-	box-sizing: border-box;
-	flex: 1 1 140px;
-	max-width: 100%;
-	min-width: 120px;
-	width: auto;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 52%);
 }
 
 .pa-settings-tab .setting-item.pa-setting-layout--stacked {
 	grid-template-columns: minmax(0, 1fr);
 }
 
-.pa-settings-tab .setting-item.pa-setting-layout--stacked .setting-item-info,
-.pa-settings-tab .setting-item.pa-setting-layout--stacked .setting-item-control {
-	grid-column: 1;
-	justify-content: stretch;
+.pa-settings-tab .pa-setting-form-input,
+.pa-settings-tab .pa-settings-skill-picker {
+	box-sizing: border-box;
+	max-width: 100%;
+	min-width: 0;
 	width: 100%;
 }
 
-.pa-settings-tab .setting-item.pa-setting-layout--stacked .pa-settings-skill-picker {
-	width: 100%;
+.pa-settings-tab .pa-setting-layout--field select.pa-setting-form-input {
+	width: auto;
+}
+
+.pa-settings-tab .pa-setting-layout--cluster .pa-setting-form-input {
+	flex: 1 1 140px;
 }
 
 .pa-settings-tab .pa-policy-model-setting .setting-item-description {
@@ -4677,83 +4773,28 @@ body.is-mobile .pa-memory-control-center__card > button {
 	line-height: 1.35;
 }
 
-@container pa-settings-tab (max-width: 720px) {
-	.pa-settings-tab .setting-item.pa-setting-layout--compact {
-		gap: 8px 12px;
-		grid-template-columns: minmax(0, 1fr) minmax(44px, min(48%, 240px));
-	}
-
-	.pa-settings-tab .setting-item.pa-setting-layout--compact .setting-item-control {
-		max-width: 100%;
-		width: 100%;
-	}
-
-		.pa-settings-tab .setting-item.pa-setting-layout--compact .setting-item-control button.pa-setting-text-button {
-		box-sizing: border-box;
-		min-height: 44px;
-		height: auto;
-		max-width: 100%;
-		padding: 4px 8px;
-		line-height: 1.25;
-		white-space: normal;
-		overflow-wrap: anywhere;
-	}
-
-	.pa-settings-tab .setting-item.pa-setting-layout--field,
-	.pa-settings-tab .setting-item.pa-setting-layout--cluster,
-	.pa-settings-tab .setting-item.pa-setting-layout--stacked {
+@container pa-settings-tab (max-width: 455px) {
+	.pa-settings-tab .setting-item:is(.pa-setting-layout--field, .pa-setting-layout--cluster) {
 		grid-template-columns: minmax(0, 1fr);
 	}
 
-	.pa-settings-tab .setting-item.pa-setting-layout--field .setting-item-info,
-	.pa-settings-tab .setting-item.pa-setting-layout--field .setting-item-control,
-	.pa-settings-tab .setting-item.pa-setting-layout--cluster .setting-item-info,
-	.pa-settings-tab .setting-item.pa-setting-layout--cluster .setting-item-control,
-	.pa-settings-tab .setting-item.pa-setting-layout--stacked .setting-item-info,
-	.pa-settings-tab .setting-item.pa-setting-layout--stacked .setting-item-control {
-		grid-column: 1;
+	.pa-settings-tab :is(.pa-setting-layout--field, .pa-setting-layout--cluster) .setting-item-control {
+		justify-content: flex-start;
+	}
+
+	.pa-settings-tab .pa-setting-layout--field select.pa-setting-form-input,
+	.pa-settings-tab .pa-setting-layout--cluster .pa-setting-form-input {
+		flex-basis: 100%;
 		width: 100%;
 	}
+}
 
-	.pa-settings-tab .setting-item.pa-setting-layout--field .setting-item-control,
-	.pa-settings-tab .setting-item.pa-setting-layout--cluster .setting-item-control,
-	.pa-settings-tab .setting-item.pa-setting-layout--stacked .setting-item-control {
-		justify-content: stretch;
-	}
-
-	.pa-settings-group-summary,
+@container pa-settings-tab (max-width: 515px) {
 	.pa-settings-skill-picker__summary,
 	.pa-settings-skill-picker__option,
-	.pa-settings-tab .setting-item.pa-setting-layout .setting-item-control button,
-	.pa-settings-tab .setting-item.pa-setting-layout .setting-item-control select,
-	.pa-settings-tab .setting-item.pa-setting-layout .setting-item-control input:not([type="checkbox"]) {
+	.pa-settings-tab .setting-item-control :is(button, select, input:not([type="checkbox"])) {
 		min-height: 44px;
 	}
-
-	.pa-settings-tab .setting-item.pa-setting-layout--compact .setting-item-control {
-		min-height: 44px;
-	}
-
-	.pa-settings-skill-picker {
-		min-width: 0;
-		width: 100%;
-	}
-
-	.pa-settings-nested,
-	.pa-settings-nested--level-2 {
-		margin-inline-start: 0;
-		padding-inline-start: 8px;
-	}
-}
-.pa-settings-nested {
-	border-inline-start: 2px solid var(--background-modifier-border);
-	margin-inline-start: 12px;
-	padding-inline-start: 12px;
-}
-.pa-settings-nested--level-2 {
-	border-inline-start-style: dashed;
-	margin-inline-start: 8px;
-	padding-inline-start: 8px;
 }
 
 body.is-mobile .pa-settings-skill-picker__summary,
@@ -4761,53 +4802,32 @@ body.is-mobile .pa-settings-skill-picker__option {
 	min-height: 44px;
 }
 
-body.is-mobile .pa-settings-nested,
-body.is-mobile .pa-settings-nested--level-2 {
-	margin-inline-start: 0;
-	padding-inline-start: 8px;
+body.is-mobile .pa-settings-tab {
+	--pa-settings-paper: var(--background-secondary);
+	--pa-settings-surface: var(--background-primary);
 }
 
-body.is-mobile .modal.mod-settings .vertical-tab-content.pa-settings-tab {
+body.is-phone .pa-settings-tab {
+	scroll-padding-block-start: calc(var(--modal-header-height, 60px) + var(--size-4-4, 16px) + max(80px, 4.5em));
+}
+
+body.is-mobile .pa-settings-shell {
 	padding-inline-start: max(16px, env(safe-area-inset-left));
 	padding-inline-end: max(16px, env(safe-area-inset-right));
 }
 
-body.is-mobile .pa-settings-group-summary,
-body.is-mobile .pa-ai-connections {
-	scroll-margin-block-start: 12px;
-}
-
-body.is-mobile .pa-settings-tab .setting-item.pa-setting-layout--field,
-body.is-mobile .pa-settings-tab .setting-item.pa-setting-layout--cluster,
-body.is-mobile .pa-settings-tab .setting-item.pa-setting-layout--stacked {
-	grid-template-columns: minmax(0, 1fr);
-}
-
-body.is-mobile .pa-settings-tab .setting-item.pa-setting-layout--field .setting-item-info,
-body.is-mobile .pa-settings-tab .setting-item.pa-setting-layout--field .setting-item-control,
-body.is-mobile .pa-settings-tab .setting-item.pa-setting-layout--cluster .setting-item-info,
-body.is-mobile .pa-settings-tab .setting-item.pa-setting-layout--cluster .setting-item-control,
-body.is-mobile .pa-settings-tab .setting-item.pa-setting-layout--stacked .setting-item-info,
-body.is-mobile .pa-settings-tab .setting-item.pa-setting-layout--stacked .setting-item-control {
-	grid-column: 1;
-	width: 100%;
-}
-
-body.is-mobile .pa-settings-tab .setting-item.pa-setting-layout--field .setting-item-control,
-body.is-mobile .pa-settings-tab .setting-item.pa-setting-layout--cluster .setting-item-control,
-body.is-mobile .pa-settings-tab .setting-item.pa-setting-layout--stacked .setting-item-control {
-	justify-content: stretch;
-}
-
-body.is-mobile .pa-settings-tab .setting-item.pa-setting-layout .setting-item-control button,
-body.is-mobile .pa-settings-tab .setting-item.pa-setting-layout .setting-item-control select,
-body.is-mobile .pa-settings-tab .setting-item.pa-setting-layout .setting-item-control input:not([type="checkbox"]) {
+body.is-mobile .pa-settings-tab .setting-item-control :is(button, select, input:not([type="checkbox"])),
+body.is-mobile .pa-settings-tab .pa-setting-layout--compact .setting-item-control {
 	min-height: 44px;
 }
 
-body.is-mobile .pa-settings-tab .setting-item.pa-setting-layout .setting-item-control input:not([type="checkbox"]):not([type="range"]):not([type="color"]),
-body.is-mobile .pa-settings-tab .setting-item.pa-setting-layout .setting-item-control textarea,
-body.is-mobile .pa-settings-tab .setting-item.pa-setting-layout .setting-item-control select,
+body.is-mobile .pa-settings-tab .pa-setting-layout--compact .setting-item-control {
+	margin-block: -6px;
+}
+
+body.is-mobile .pa-settings-tab .setting-item-control input:not([type="checkbox"]):not([type="range"]):not([type="color"]),
+body.is-mobile .pa-settings-tab .setting-item-control textarea,
+body.is-mobile .pa-settings-tab .setting-item-control select,
 body.is-mobile .pa-graph-options__field input:not([type="checkbox"]):not([type="range"]):not([type="color"]),
 body.is-mobile .pa-graph-options__field textarea,
 body.is-mobile .pa-graph-options__field select,
@@ -4815,10 +4835,6 @@ body.is-mobile .pa-featured-image-options__field input:not([type="checkbox"]):no
 body.is-mobile .pa-featured-image-options__field textarea,
 body.is-mobile .pa-featured-image-options__field select {
 	font-size: max(16px, var(--font-ui-medium));
-}
-
-body.is-mobile .pa-settings-tab .setting-item.pa-setting-layout--compact .setting-item-control {
-	min-height: 44px;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -4856,14 +4872,10 @@ body.is-mobile .pa-settings-tab .setting-item.pa-setting-layout--compact .settin
  * Pagelet (Review Assistant) — beta settings and suggestion card baseline.
  * ────────────────────────────────────────────────────────────────────── */
 .pa-pagelet-beta-callout {
-	margin: 8px 0 16px;
-	padding: 10px 12px;
-	border: 1px solid var(--background-modifier-border);
-	border-radius: 8px;
-	background: var(--background-secondary);
+	margin: 11px 16px 0;
 	color: var(--text-muted);
-	font-size: var(--font-ui-small);
-	line-height: 1.4;
+	font-size: var(--pa-settings-desc-size);
+	line-height: 1.45;
 }
 
 .pa-pagelet-settings-error {

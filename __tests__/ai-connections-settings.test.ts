@@ -29,7 +29,7 @@ import type { MemoryMaintenancePlan } from '../src/memory-manager';
 
 type NativeTestWindow = Window & { HTMLElement: typeof HTMLElement; Event: typeof Event; close(): void };
 type NativeTestDOM = { window: NativeTestWindow };
-const { JSDOM } = require('jsdom') as { JSDOM: new (html: string) => NativeTestDOM };
+const { JSDOM } = jest.requireActual<{ JSDOM: new (html: string) => NativeTestDOM }>('jsdom');
 
 const mockButtonActions = new WeakMap<HTMLButtonElement, Promise<unknown>>();
 
@@ -366,28 +366,37 @@ describe('AI connections Settings interactions', () => {
             .some(item => item.textContent === label('applySelection'))).toBe(false);
     });
 
-    it('summarizes explicit independent and unconfigured purposes while collapsed', () => {
+    it('shows models and independent bindings on the visible purpose rows', () => {
         const { view, settings } = setup();
         settings.bindings.chat = { mode: 'connection', connectionId: 'work' };
         settings.bindings.image = { mode: 'unconfigured' };
         view.render();
 
-        const summary = root.querySelector('details.pa-ai-connections-purposes summary');
-        expect(summary?.textContent).toContain(`Chat · Work · ${label('separate')}`);
-        expect(summary?.textContent).toContain(`Images · ${label('unconfigured')}`);
-        expect(summary?.textContent).not.toContain('Note retrieval');
+        const purpose = (name: AIPurpose) => field<HTMLSelectElement>(root, label(name), 'select');
+        for (const name of ['chat', 'embedding', 'image'] as const) {
+            expect(purpose(name).closest('details:not([open]), [hidden]')).toBeNull();
+        }
+        expect(purpose('chat').value).toBe('work');
+        expect(purpose('chat').parentElement?.dataset.description).toContain(label('separate'));
+        expect(purpose('embedding').value).toBe('inherit');
+        expect(purpose('embedding').parentElement?.dataset.description).toContain('Work');
+        expect(purpose('image').value).toBe('');
+        expect(purpose('image').parentElement?.dataset.description).toContain(label('issue.connection_unconfigured'));
 
-        settings.bindings = {
-            chat: { mode: 'inherit' },
-            embedding: { mode: 'inherit' },
-            image: { mode: 'inherit' },
-        };
+        const select = purpose('chat');
+        select.value = 'inherit';
+        select.dispatchEvent(new dom.window.Event('change'));
+        expect(purpose('chat').parentElement?.dataset.description).toContain('Work');
+        expect(purpose('chat').parentElement?.dataset.description).not.toContain(label('separate'));
+        expect(settings.bindings.chat.mode).toBe('connection');
+    });
+
+    it('keeps a broken saved binding out of the editor and preserves the data', () => {
+        const { view, settings, configuration } = setup();
+        Reflect.deleteProperty(settings.bindings, 'chat');
         view.render();
-        const inheritedSummary = root.querySelector('details.pa-ai-connections-purposes summary');
-        expect(inheritedSummary?.textContent).toContain(
-            pluginT('plugin.settings.connections.summary.allInherit', 'en', { name: 'Work' }),
-        );
-        expect(inheritedSummary?.textContent).not.toContain(label('separate'));
+        expect(root.querySelector('[role="alert"]')?.textContent).toBe(label('invalid'));
+        expect(configuration.setAIConnectionSelection).not.toHaveBeenCalled();
     });
 
     it('keeps remaining selection intents when a touched target disappears', () => {
@@ -1230,6 +1239,44 @@ describe('AI connections Settings interactions', () => {
         );
     });
 
+    it('shows setup links once and focuses the default action for a directed first visit', () => {
+        const { options, configuration } = setup();
+        const renderSetupLinks = jest.fn((parent: HTMLElement) => {
+            parent.createEl('button', { text: 'Scope link', attr: { type: 'button' } });
+        });
+        const view = new AIConnectionsSettingsView(root, {
+            ...options,
+            configuration: { ...configuration, getAIConnections: () => undefined } as unknown as PluginAIConfiguration,
+            isInitialSetup: true,
+            renderSetupLinks,
+        });
+        view.activate();
+        const addDefault = button(root, label('addDefault'));
+        view.focusSelectionTarget('embedding');
+
+        expect(renderSetupLinks).toHaveBeenCalledTimes(1);
+        expect(Array.from(root.querySelectorAll('button')).map(node => node.textContent))
+            .toEqual([label('addDefault'), 'Scope link']);
+        expect(dom.window.document.activeElement).toBe(addDefault);
+    });
+
+    it('focuses and scrolls a selection target without rerendering the overview', () => {
+        const { view, options } = setup();
+        const getMemoryPlan = jest.fn(options.getMemoryPlan!);
+        options.getMemoryPlan = getMemoryPlan;
+        view.render();
+        expect(getMemoryPlan).toHaveBeenCalledTimes(1);
+        const image = field<HTMLSelectElement>(root, label('image'), 'select');
+        const scrollIntoView = jest.fn();
+        image.scrollIntoView = scrollIntoView;
+
+        view.focusSelectionTarget('image');
+
+        expect(getMemoryPlan).toHaveBeenCalledTimes(1);
+        expect(dom.window.document.activeElement).toBe(image);
+        expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    });
+
     it('keeps focus on the purpose selector after its value changes', async () => {
         const { view } = setup();
         view.render();
@@ -1253,6 +1300,23 @@ describe('AI connections Settings interactions', () => {
         view.back();
 
         expect(root.ownerDocument.activeElement).toBe(button(root, label('edit')));
+    });
+
+    it('returns focus to the function edit trigger after directed focus and editor return', async () => {
+        const { view } = setup();
+        view.render();
+        view.focusSelectionTarget('chat');
+        const chatEdit = Array.from(root.querySelectorAll<HTMLButtonElement>('button'))
+            .find(item => item.dataset.paPurpose === 'chat' && item.dataset.paAction === 'edit')!;
+        chatEdit.focus();
+        chatEdit.click();
+        await mockButtonActions.get(chatEdit);
+
+        view.back();
+
+        const restored = Array.from(root.querySelectorAll<HTMLButtonElement>('button'))
+            .find(item => item.dataset.paPurpose === 'chat' && item.dataset.paAction === 'edit');
+        expect(root.ownerDocument.activeElement).toBe(restored);
     });
 
     it('captures the open editor draft before directed purpose re-entry', async () => {

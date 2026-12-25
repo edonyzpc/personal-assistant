@@ -2839,6 +2839,7 @@ export class PluginManager extends Plugin {
             openPageletSettings: () => {
                 openSettings(this.app);
                 openSettingsTab(this.app, 'personal-assistant');
+                this.settingTab.openGroup("pagelet-scope", undefined, { external: true });
             },
             refreshPageletSettings: () => {
                 this.settingTab.refreshPageletSettingsIfVisible();
@@ -4719,14 +4720,12 @@ export class PluginManager extends Plugin {
         openSettings(this.app);
         openSettingsTab(this.app, "personal-assistant");
         this.settingTab.openGroup("memory-personalization", targetId, { external: true });
-        setPlatformTimeout(() => this.settingTab.openGroup("memory-personalization", targetId, { external: true }), 0);
     }
 
     private openAISettings(target: AIPurpose = "chat"): void {
         openSettings(this.app);
         openSettingsTab(this.app, "personal-assistant");
         this.settingTab.openAIDetail(target);
-        setPlatformTimeout(() => this.settingTab.openAIDetail(target), 0);
     }
 
     private getCurrentConfirmedMemoryCount(): number {
@@ -9109,7 +9108,7 @@ export class PluginManager extends Plugin {
         if (!this.unloading) this.tagAppearanceIntegration?.setEnabled(this.settings.tagStyleEnabled === true);
     }
 
-    private isBackgroundDiscoveryEnabled(): boolean {
+    isBackgroundDiscoveryEnabled(): boolean {
         return this.settingsPersistence.isBackgroundDiscoveryEnabled();
     }
 

@@ -29,7 +29,7 @@ export function mountFeaturedImageOptionsEditor(
     host: FeaturedImageOptionsModalHost,
     callbacks: FeaturedImageOptionsEditorCallbacks,
     fields: readonly FeaturedImageDefaultsField[] = ['featuredImageModel', 'numFeaturedImages', 'featuredImagePath'],
-): () => void {
+) {
     const t = makePluginTranslator(getPluginUiLanguage());
     let closed = false;
     let busy = false;
@@ -47,24 +47,38 @@ export function mountFeaturedImageOptionsEditor(
     let model: HTMLSelectElement | null = null;
     let count: HTMLSelectElement | null = null;
     let path: HTMLInputElement | null = null;
-    if (show('featuredImageModel')) {
-        const modelLabel = fieldset.createEl('label', { cls: 'pa-featured-image-options__field' });
-        modelLabel.createSpan({ text: t('plugin.settings.featuredImage.model.name') });
-        model = modelLabel.createEl('select', {
-            attr: { 'aria-label': t('plugin.settings.featuredImage.model.name') },
-        });
+    let modelHint: HTMLElement | null = null;
+    function fillModel() {
+        if (!model || !modelHint) return;
+        model.empty();
         const choices = [...new Set([...imageModelChoices(host.connection), host.defaults.featuredImageModel])];
         for (const value of choices) {
             const text = value === 'wan2.7-image' ? t('plugin.settings.featuredImage.model.balanced')
                 : value === 'wan2.7-image-pro' ? t('plugin.settings.featuredImage.model.quality') : value;
             model.createEl('option', { text, attr: { value } });
         }
-        model.value = host.defaults.featuredImageModel;
-        fieldset.createEl('p', {
-            cls: 'pa-featured-image-options__hint',
-            text: t(host.connection?.adapter === 'openai-image'
-                ? 'plugin.settings.featuredImage.model.connectionDesc' : 'plugin.settings.featuredImage.model.desc'),
+        model.value = baseline.featuredImageModel;
+        modelHint.setText(t(host.connection?.adapter === 'openai-image'
+            ? 'plugin.settings.featuredImage.model.connectionDesc' : 'plugin.settings.featuredImage.model.desc'));
+    }
+    function fillCount(draft?: number) {
+        if (!count) return;
+        count.empty();
+        const counts = [...new Set([...Array.from({ length: imageCountLimit(host.connection) }, (_, index) => index + 1),
+            host.defaults.numFeaturedImages])];
+        for (const value of counts) {
+            count.createEl('option', { text: String(value), attr: { value: String(value) } });
+        }
+        count.value = String(draft && counts.includes(draft) ? draft : baseline.numFeaturedImages);
+    }
+    if (show('featuredImageModel')) {
+        const modelLabel = fieldset.createEl('label', { cls: 'pa-featured-image-options__field' });
+        modelLabel.createSpan({ text: t('plugin.settings.featuredImage.model.name') });
+        model = modelLabel.createEl('select', {
+            attr: { 'aria-label': t('plugin.settings.featuredImage.model.name') },
         });
+        modelHint = fieldset.createEl('p', { cls: 'pa-featured-image-options__hint' });
+        fillModel();
     }
     if (show('numFeaturedImages')) {
         const countLabel = fieldset.createEl('label', { cls: 'pa-featured-image-options__field' });
@@ -72,12 +86,7 @@ export function mountFeaturedImageOptionsEditor(
         count = countLabel.createEl('select', {
             attr: { 'aria-label': t('plugin.settings.featuredImage.count.name') },
         });
-        const counts = [...new Set([...Array.from({ length: imageCountLimit(host.connection) }, (_, index) => index + 1),
-            host.defaults.numFeaturedImages])];
-        for (const value of counts) {
-            count.createEl('option', { text: String(value), attr: { value: String(value) } });
-        }
-        count.value = String(host.defaults.numFeaturedImages);
+        fillCount();
         fieldset.createEl('p', {
             cls: 'pa-featured-image-options__hint',
             text: t('plugin.settings.featuredImage.count.desc'),
@@ -115,6 +124,29 @@ export function mountFeaturedImageOptionsEditor(
         attr: { type: 'button' },
         text: t('plugin.settings.featuredImage.options.save'),
     });
+    let pendingRefresh: FeaturedImageOptionsModalHost | undefined;
+    function refresh(next: FeaturedImageOptionsModalHost) {
+        if (busy) {
+            pendingRefresh = next;
+            return;
+        }
+        const previous = host.connection;
+        host = next;
+        const changedService = previous?.connectionId !== next.connection?.connectionId
+            || previous?.adapter !== next.connection?.adapter;
+        if (changedService || previous?.model !== next.connection?.model
+            || baseline.featuredImageModel !== next.defaults.featuredImageModel) {
+            baseline.featuredImageModel = next.defaults.featuredImageModel;
+            fillModel();
+        }
+        if (changedService || baseline.numFeaturedImages !== next.defaults.numFeaturedImages) {
+            const draft = count && Number(count.value) !== baseline.numFeaturedImages ? Number(count.value) : undefined;
+            baseline.numFeaturedImages = next.defaults.numFeaturedImages;
+            fillCount(draft);
+        }
+        if (path && path.value === baseline.featuredImagePath) path.value = next.defaults.featuredImagePath;
+        baseline.featuredImagePath = next.defaults.featuredImagePath;
+    }
     save.onclick = async () => {
         if (!canEdit()) return;
         const patch: FeaturedImageDefaultsPatch = {};
@@ -170,13 +202,20 @@ export function mountFeaturedImageOptionsEditor(
                 fieldset.disabled = false;
                 save.disabled = false;
                 container.setAttribute('aria-busy', 'false');
+                if (pendingRefresh) {
+                    refresh(pendingRefresh);
+                    pendingRefresh = undefined;
+                }
             }
         }
     };
 
-    return () => {
-        closed = true;
-        container.empty();
+    return {
+        refresh,
+        dispose: () => {
+            closed = true;
+            container.empty();
+        },
     };
 }
 
@@ -195,7 +234,7 @@ export class FeaturedImageOptionsModal extends Modal {
         this.disposeEditor = mountFeaturedImageOptionsEditor(this.contentEl, this.host, {
             close: () => this.close(),
             cancel: () => this.close(),
-        });
+        }).dispose;
     }
 
     onClose(): void {

@@ -21,6 +21,7 @@ import {
 } from '../ai-services/chat-model-context-window';
 import { createConnectionDefaults, getProviderDefinition, getProviderDefinitions } from '../ai-services/provider-definitions';
 import { isHttpEndpoint, resolveAIConnection } from '../ai-services/ai-connection-resolver';
+import { applyNormalizedSelectionPatch } from '../ai-services/ai-connection-selection';
 import { confirmUserAction } from '../confirm';
 import type { PluginTranslator } from '../locales/plugin';
 import type { MemoryMaintenancePlan } from '../memory-manager';
@@ -78,10 +79,11 @@ export interface AIConnectionsSettingsOptions {
     isMemoryEnabled?(): boolean;
     isMemoryActive?(): boolean;
     memoryAction?(action: 'prepare' | 'update' | 'details'): Promise<void> | void;
-    openMemoryDetails?(): void;
+    openMemoryDetails?(trigger: HTMLButtonElement): void;
     onCommitted?(): void;
     onSubpageChange?(open: boolean, title?: string): void;
     getScrollRoot?(): HTMLElement | null;
+    renderSetupLinks?(parent: HTMLElement): void;
     getPendingAISelection?(): PendingAISelection | null;
     beginAISelection?(options: {
         kind: 'selection' | 'creation';
@@ -100,13 +102,12 @@ export interface AIConnectionsSettingsOptions {
 export class AIConnectionsSettingsView {
     private mode: 'overview' | 'editor' | 'deletion' | 'migration' = 'overview';
     private clearSecretDraft: (() => void) | undefined;
-    private refreshOverviewMemory: (() => void) | undefined;
     private readonly editorDrafts = new Map<string, ConnectionEditorDraft>();
     private selectionDraft: SelectionDraft | null = null;
-    private purposesOpen = false;
     private returnFocusTarget: string | null = null;
     private returnScrollTop = 0;
     private captureEditorDraft: (() => void) | null = null;
+    private active = false;
 
     constructor(private readonly root: HTMLElement, private readonly options: AIConnectionsSettingsOptions) {}
 
@@ -141,7 +142,6 @@ export class AIConnectionsSettingsView {
     private clearRoot(): void {
         this.clearSecretDraft?.();
         this.clearSecretDraft = undefined;
-        this.refreshOverviewMemory = undefined;
         this.root.empty();
     }
 
@@ -193,6 +193,7 @@ export class AIConnectionsSettingsView {
     }
 
     deactivate(): void {
+        this.active = false;
         if (this.mode === 'editor') this.captureEditorDraft?.();
         this.clearSecretDraft?.();
         this.root.dataset.paVersion = String(this.versionToken() + 1);
@@ -200,27 +201,24 @@ export class AIConnectionsSettingsView {
 
     focusSelectionTarget(target: AIPurpose | 'default'): void {
         if (this.mode !== 'overview') this.deactivate();
-        this.renderOverview();
-        if (target !== 'default') {
-            this.root.querySelectorAll('details.pa-ai-connections-purposes')
-                .forEach(details => { (details as HTMLDetailsElement).open = true; });
-        }
-        const selector = target === 'default'
-            ? '[data-pa-selection-target="default"]'
-            : `[data-pa-selection-target="${target}"]`;
-        this.root.querySelector<HTMLSelectElement>(selector)?.focus({ preventScroll: true });
+        this.activate();
+        const control = this.root.querySelector<HTMLElement>(`[data-pa-selection-target="${target}"]`)
+            ?? this.root.querySelector<HTMLElement>('[data-pa-action="add-default"], [data-pa-action="migrate"]');
+        if (!control) return;
+        control.focus({ preventScroll: true });
+        control.scrollIntoView?.({ block: 'center', behavior: 'auto' });
     }
 
     refreshOverview(): void {
-        if (this.mode === 'overview' && this.root.isConnected) this.renderOverview();
+        if (this.active && this.mode === 'overview' && this.root.isConnected) this.renderOverview();
     }
 
     activate(): void {
-        this.renderOverview();
+        if (!this.active) this.render();
     }
 
     syncPendingSelection(): void {
-        if (this.mode === 'overview' && this.root.isConnected) this.renderOverview();
+        this.refreshOverview();
     }
 
     private pendingSelection(): PendingAISelection | null {
@@ -256,8 +254,7 @@ export class AIConnectionsSettingsView {
         return value ? { mode: 'connection', connectionId: value } : { mode: 'unconfigured' };
     }
 
-    private ensureSelectionDraft(): SelectionDraft {
-        const saved = this.configuration.getAIConnections();
+    private ensureSelectionDraft(saved = this.configuration.getAIConnections()): SelectionDraft {
         if (!saved) {
             this.selectionDraft = {
                 defaultId: '',
@@ -327,10 +324,7 @@ export class AIConnectionsSettingsView {
         return this.selectionDraft;
     }
 
-    private selectionPatch() {
-        const saved = this.configuration.getAIConnections();
-        const draft = this.ensureSelectionDraft();
-        if (!saved) return { patch: undefined, preview: undefined, error: undefined };
+    private selectionPatch(saved: AIConnectionsSettings, draft: SelectionDraft) {
         const invalidTarget = (draft.defaultTouched && draft.defaultId !== ''
             && !saved.connections.some(connection => connection.id === draft.defaultId))
             || AI_PURPOSES.some(purpose => draft.purposeTouched[purpose]
@@ -464,7 +458,7 @@ export class AIConnectionsSettingsView {
         }
         const status = this.root.createEl('p', {
             cls: 'pa-ai-connections-result',
-            attr: { role: 'status', 'aria-live': 'polite' },
+            attr: pending.status === 'failed' ? { role: 'alert' } : { role: 'status', 'aria-live': 'polite' },
         });
         status.textContent = pending.status === 'saving' ? this.text('saving') : this.text(pending.status === 'applied'
             ? pending.kind === 'creation' ? 'creationApplied' : 'applied'
@@ -473,6 +467,7 @@ export class AIConnectionsSettingsView {
     }
 
     render(): void {
+        this.active = true;
         this.renderOverview();
     }
 
@@ -490,26 +485,41 @@ export class AIConnectionsSettingsView {
         const settings = this.configuration.getAIConnections();
         if (settings === undefined) {
             this.root.createEl('p', { text: this.text('intro') });
-            if (this.options.isInitialSetup) this.button(this.text('addDefault'), () => this.editor(undefined, 'default'), { primary: true });
-            else this.button(this.text('migrate'), () => this.migration(), { primary: true });
+            if (this.options.isInitialSetup) {
+                this.button(this.text('addDefault'), () => this.editor(undefined, 'default'), {
+                    primary: true,
+                    action: 'add-default',
+                });
+                if (this.options.renderSetupLinks) {
+                    const links = this.root.createDiv({ cls: 'pa-settings-rows' });
+                    this.options.renderSetupLinks(links);
+                }
+            } else {
+                this.button(this.text('migrate'), () => this.migration(), { primary: true, action: 'migrate' });
+            }
             this.renderPendingStatus();
             return;
         }
-        if (!settings || settings.schemaVersion !== 1 || !Array.isArray(settings.connections) || !settings.bindings) {
+        if (!settings || settings.schemaVersion !== 1 || !Array.isArray(settings.connections) || !settings.memorySelection
+            || AI_PURPOSES.some(purpose => !['inherit', 'connection', 'unconfigured'].includes(settings.bindings?.[purpose]?.mode))
+            || settings.connections.some(item => !item?.id || !item.models || !item.endpoints || !item.options)) {
             this.root.createEl('p', { text: this.text('invalid'), attr: { role: 'alert' } });
             return;
         }
 
         const pending = this.pendingSelection();
         const locked = pending?.status === 'saving';
-        const draft = this.ensureSelectionDraft();
-        const { preview, error } = this.selectionPatch();
+        const draft = this.ensureSelectionDraft(settings);
+        const { preview, error } = this.selectionPatch(settings, draft);
+        const selected = preview ? applyNormalizedSelectionPatch(settings, preview.patch) : settings;
         const defaultConnection = settings.connections.find(item => item.id === draft.defaultId);
-        const defaultRow = new Setting(this.root)
+        const inherited = AI_PURPOSES.filter(purpose => draft.values[purpose] === 'inherit');
+        const defaultRows = this.root.createDiv({ cls: 'pa-settings-rows' });
+        const defaultRow = new Setting(defaultRows)
             .setName(this.text('default'))
-            .setDesc(defaultConnection
-                ? `${defaultConnection.name} · ${defaultConnection.models.chat ?? ''}`
-                : this.text('unconfigured'));
+            .setDesc(inherited.length
+                ? `${this.text('inherit')} · ${inherited.map(purpose => this.text(purpose)).join(' / ')}`
+                : this.text('unused'));
         defaultRow.addDropdown(dropdown => {
             dropdown.addOption('', this.text('unconfigured'));
             for (const connection of settings.connections) dropdown.addOption(connection.id, connection.name);
@@ -519,38 +529,33 @@ export class AIConnectionsSettingsView {
                 this.renderOverview();
             });
             dropdown.selectEl.dataset.paSelectionTarget = 'default';
+            dropdown.selectEl.setAttribute('aria-label', this.text('default'));
             dropdown.selectEl.disabled = locked;
         });
         defaultRow.addButton(button => {
             button.buttonEl.dataset.paPurpose = 'default';
             button.buttonEl.dataset.paAction = 'edit';
+            button.buttonEl.setAttribute('aria-label', `${this.text('edit')} · ${this.text('default')}`);
             button.setButtonText(this.text('edit'))
                 .setDisabled(locked || !defaultConnection)
                 .onClick(() => defaultConnection && this.editor(defaultConnection));
         });
-            defaultRow.addButton(button => {
-                button.setButtonText(this.text('add'))
-                    .setDisabled(locked)
-                    .onClick(() => this.editor(undefined, 'default'));
-                button.buttonEl.dataset.paPurpose = 'default';
-                button.buttonEl.dataset.paSelectionAction = 'add';
-                button.buttonEl.setAttribute('aria-label', this.text('addDefault'));
-            });
+        defaultRow.addButton(button => {
+            button.setButtonText(this.text('add'))
+                .setDisabled(locked)
+                .onClick(() => this.editor(undefined, 'default'));
+            button.buttonEl.dataset.paPurpose = 'default';
+            button.buttonEl.dataset.paSelectionAction = 'add';
+            button.buttonEl.setAttribute('aria-label', this.text('addDefault'));
+        });
 
-        const purposes = this.root.createEl('details', { cls: 'pa-settings-detail pa-ai-connections-purposes' });
-        purposes.open = this.purposesOpen;
-        const summary = purposes.createEl('summary');
-        this.decorateSummary(summary, this.text('purposes'), this.purposeDisclosureSummary(settings));
-        purposes.addEventListener('toggle', () => { this.purposesOpen = purposes.open; });
-        const purposeBody = purposes.createDiv({ cls: 'pa-settings-detail__body' });
+        this.root.createEl('h2', { text: this.text('purposes') });
+        const purposeBody = this.root.createDiv({ cls: 'pa-settings-rows' });
         for (const purpose of AI_PURPOSES) {
-            const binding = settings.bindings[purpose];
             const selectedConnection = settings.connections.find(item => item.id === draft.values[purpose]);
             const row = new Setting(purposeBody)
                 .setName(this.text(purpose))
-                .setDesc(`${this.describePurpose(setting => resolveAIConnection(setting, purpose))} · ${
-                    this.text(binding.mode === 'inherit' ? 'inherit' : binding.mode === 'unconfigured' ? 'unconfigured' : 'separate')
-                }${selectedConnection ? ` · ${selectedConnection.name}` : ''}`);
+                .setDesc(this.describePurpose(selected, purpose));
             row.addDropdown(dropdown => {
                 dropdown.addOption('inherit', this.text('inherit'));
                 dropdown.addOption('', this.text('unconfigured'));
@@ -561,11 +566,13 @@ export class AIConnectionsSettingsView {
                     this.renderOverview();
                 });
                 dropdown.selectEl.dataset.paSelectionTarget = purpose;
+                dropdown.selectEl.setAttribute('aria-label', this.text(purpose));
                 dropdown.selectEl.disabled = locked;
             });
             row.addButton(button => {
                 button.buttonEl.dataset.paPurpose = purpose;
                 button.buttonEl.dataset.paAction = 'edit';
+                button.buttonEl.setAttribute('aria-label', `${this.text('edit')} · ${this.text(purpose)}`);
                 button.setButtonText(this.text('edit'))
                     .setDisabled(locked || !selectedConnection)
                     .onClick(() => selectedConnection && this.editor(selectedConnection));
@@ -582,7 +589,7 @@ export class AIConnectionsSettingsView {
                 );
             });
         }
-        this.renderMemoryStatus(version);
+        this.renderMemoryStatus(version, resolveAIConnection(settings, 'embedding').ok);
 
         if (error) {
             this.root.createEl('p', { text: this.text('invalid'), attr: { role: 'alert' } });
@@ -614,20 +621,17 @@ export class AIConnectionsSettingsView {
                             }
                         }
                     }
-                    if (this.root.isConnected && this.mode === 'overview'
-                        && (!result || result.status === 'applied')) {
+                    if (version !== this.versionToken() || !this.root.isConnected) return;
+                    if (!result || result.status === 'applied') {
                         this.selectionDraft = null;
                         this.options.onCommitted?.();
                     }
-                    if (this.root.isConnected && this.mode === 'overview') this.renderOverview();
+                    this.renderOverview();
                 } catch {
-                    if (this.root.isConnected && this.mode === 'overview') this.renderOverview();
-                    if (this.root.isConnected && this.mode === 'overview') {
-                        const failure = this.root.createEl('p', {
-                            cls: 'pa-ai-connections-result',
-                            attr: { role: 'alert' },
-                        });
-                        failure.textContent = this.text('saveFailed');
+                    if (version !== this.versionToken() || !this.root.isConnected) return;
+                    this.renderOverview();
+                    if (!this.root.querySelector('[role="alert"]')) {
+                        this.root.createEl('p', { text: this.text('saveFailed'), attr: { role: 'alert' } });
                     }
                 }
             }, { primary: true, action: 'apply' });
@@ -637,7 +641,7 @@ export class AIConnectionsSettingsView {
             }, { action: 'cancel' });
         }
         this.renderPendingStatus();
-        this.renderConnections(settings.connections);
+        this.renderConnections(settings);
         if (hadFocus) {
             const active = selectionFocusTarget !== null
                 ? this.root.querySelector<HTMLElement>(`[data-pa-selection-target="${selectionFocusTarget}"]`)
@@ -646,79 +650,61 @@ export class AIConnectionsSettingsView {
         }
     }
 
-    private describePurpose(resolve: (settings: ReturnType<PluginAIConfiguration['getAIConnections']>) => ReturnType<typeof resolveAIConnection>): string {
-        const resolution = resolve(this.configuration.getAIConnections());
-        return resolution.ok ? `${resolution.connection.name} · ${resolution.connection.model}` : this.text(`issue.${resolution.issue}`);
+    private describePurpose(settings: AIConnectionsSettings, purpose: AIPurpose): string {
+        const resolution = resolveAIConnection(settings, purpose);
+        if (!resolution.ok) return this.text(`issue.${resolution.issue}`);
+        const { name, model } = resolution.connection;
+        return settings.bindings[purpose].mode === 'connection'
+            ? `${this.text('separate')} · ${model}`
+            : `${name} · ${model}`;
     }
 
-    private purposeDisclosureSummary(settings: AIConnectionsSettings): string {
-        const exceptions = AI_PURPOSES
-            .filter(purpose => settings.bindings[purpose].mode !== 'inherit')
-            .map(purpose => {
-                const binding = settings.bindings[purpose];
-                if (binding.mode === 'unconfigured') {
-                    return `${this.text(purpose)} · ${this.text('unconfigured')}`;
-                }
-                if (binding.mode !== 'connection') return '';
-                const connection = settings.connections.find(item => item.id === binding.connectionId);
-                return `${this.text(purpose)} · ${
-                    connection?.name ?? this.text('issue.connection_missing')
-                } · ${this.text('separate')}`;
-            });
-        if (exceptions.length > 0) return exceptions.join(' · ');
-        const defaultConnection = settings.connections
-            .find(connection => connection.id === settings.defaultConnectionId);
-        return defaultConnection
-            ? this.text('summary.allInherit', { name: defaultConnection.name })
-            : this.text('summary.noDefault');
-    }
-
-    private decorateSummary(summary: HTMLElement, label: string, detail?: string): void {
+    private decorateSummary(summary: HTMLElement, label: string): void {
         const icon = summary.createSpan({
             cls: 'pa-settings-disclosure-icon',
             attr: { 'aria-hidden': 'true' },
         });
         setIcon(icon, 'chevron-right');
         summary.createSpan({ cls: 'pa-settings-disclosure-label', text: label });
-        if (detail === undefined) return;
-        summary.createSpan({ cls: 'pa-settings-disclosure-label', text: detail });
     }
 
-    private renderMemoryStatus(version: number): void {
+    private renderMemoryStatus(version: number, retrievalConfigured: boolean): void {
         if (!this.options.getMemoryPlan) return;
         const container = this.root.createDiv({ cls: 'pa-ai-connections-memory' });
-        let refresh = 0;
-        this.refreshOverviewMemory = () => {
-            const currentRefresh = ++refresh;
-            container.empty();
-            const memoryEnabled = this.options.isMemoryEnabled?.() !== false;
-            const status = container.createEl('p', {
-                text: memoryEnabled ? this.text('checking') : this.text('memoryOff'),
-                cls: 'pa-settings-section-desc',
-            });
-            const details = container.createEl('button', { text: this.text('memory.details'), attr: { type: 'button' } });
-            details.addEventListener('click', () => this.options.openMemoryDetails?.());
-            if (!memoryEnabled) return;
-            void this.options.getMemoryPlan!().then(plan => {
-                if (version !== this.versionToken() || currentRefresh !== refresh || !this.root.isConnected) return;
-                status.setText(this.text(this.options.isMemoryActive?.() ? 'memoryActive'
-                    : plan.reason === 'unavailable' ? 'memoryRecovery'
-                        : plan.reason === 'ready' ? 'memoryReady'
-                            : plan.action === 'refresh' || plan.action === 'rebuild-lexical' ? 'memoryPending' : 'memoryNeedsPrepare'));
-                this.renderMemoryAction(plan, status);
-            }).catch(() => {
-                if (version === this.versionToken() && currentRefresh === refresh && this.root.isConnected) {
-                    status.setText(this.text('memoryRecovery'));
-                }
-            });
-        };
-        this.refreshOverviewMemory();
+        const memoryEnabled = this.options.isMemoryEnabled?.() !== false;
+        const status = container.createEl('p', {
+            text: memoryEnabled ? this.text('checking') : this.text('memoryOff'),
+            cls: 'pa-settings-section-desc',
+        });
+        const details = container.createEl('button', {
+            text: this.text('memory.details'),
+            attr: { type: 'button', 'data-pa-detail': 'memory' },
+        });
+        details.addEventListener('click', () => {
+            if (this.options.openMemoryDetails) this.options.openMemoryDetails(details);
+            else void this.options.memoryAction?.('details');
+        });
+        if (!memoryEnabled) return;
+        if (!retrievalConfigured) {
+            status.setText(this.text('memory.configureRetrieval'));
+            return;
+        }
+        void this.options.getMemoryPlan().then(plan => {
+            if (version !== this.versionToken() || !this.root.isConnected) return;
+            status.setText(this.text(this.options.isMemoryActive?.() ? 'memoryActive'
+                : plan.reason === 'unavailable' ? 'memoryRecovery'
+                    : plan.reason === 'ready' ? 'memoryReady'
+                        : plan.action === 'refresh' || plan.action === 'rebuild-lexical' ? 'memoryPending' : 'memoryNeedsPrepare'));
+            this.renderMemoryAction(plan, status);
+        }).catch(() => {
+            if (version === this.versionToken() && this.root.isConnected) status.setText(this.text('memoryRecovery'));
+        });
     }
 
     private renderMemoryAction(plan: MemoryMaintenancePlan, after: HTMLElement): void {
-        if (!this.options.memoryAction || (plan.reason === 'ready' && !this.options.isMemoryActive?.())) return;
-        const action = this.options.isMemoryActive?.() ? 'details'
-            : plan.action === 'refresh' ? 'update' : plan.action === 'rebuild' ? 'prepare' : 'details';
+        if (!this.options.memoryAction || plan.reason === 'ready' || this.options.isMemoryActive?.()
+            || (plan.action !== 'refresh' && plan.action !== 'rebuild')) return;
+        const action = plan.action === 'refresh' ? 'update' : 'prepare';
         const version = this.versionToken();
         const button = after.createEl('button', { text: this.text(`memory.${action}`), attr: { type: 'button' } });
         button.addEventListener('click', () => {
@@ -747,16 +733,16 @@ export class AIConnectionsSettingsView {
         return contextWindowDirty || JSON.stringify(draftState.draft) !== JSON.stringify(defaults);
     }
 
-    private renderConnections(connections: AIConnection[]): void {
-        const heading = this.root.createEl('h3', { text: this.text('savedConnections') });
-        heading.setAttribute('aria-label', this.text('savedConnections'));
-        for (const connection of connections) {
+    private renderConnections(settings: AIConnectionsSettings): void {
+        this.root.createEl('h2', { text: this.text('savedConnections') });
+        const rows = this.root.createDiv({ cls: 'pa-settings-rows' });
+        for (const connection of settings.connections) {
             const state = this.configuration.getAIConnectionTokenState(connection.id);
             const draftState = this.editorDrafts.get(connection.id);
             const dirty = draftState !== undefined && this.draftChanged(draftState);
-            const usages = this.connectionUsages(connection);
+            const usages = this.connectionUsages(connection, settings);
             const incompleteIssues = this.customConnectionIssues(connection);
-            const row = new Setting(this.root)
+            const row = new Setting(rows)
                 .setName(connection.name)
                 .setDesc(`${getProviderDefinition(connection.providerId)?.name ?? connection.providerId} · ${
                     this.text(`key.${state}`)
@@ -775,10 +761,9 @@ export class AIConnectionsSettingsView {
         addAsset.dataset.paAction = 'asset-add';
     }
 
-    private connectionUsages(connection: AIConnection): string {
-        const settings = this.configuration.getAIConnections();
+    private connectionUsages(connection: AIConnection, settings: AIConnectionsSettings): string {
         const values: string[] = [];
-        if (settings?.defaultConnectionId === connection.id) values.push(this.text('default'));
+        if (settings.defaultConnectionId === connection.id) values.push(this.text('default'));
         for (const purpose of AI_PURPOSES) {
             const binding = settings?.bindings[purpose];
             if (binding?.mode === 'connection' && binding.connectionId === connection.id) {
@@ -1078,8 +1063,9 @@ export class AIConnectionsSettingsView {
                 return !firstInvalid && !invalidContext;
             };
 
+            const service = this.root.createDiv({ cls: 'pa-settings-rows' });
             if (!connection) {
-                new Setting(this.root).setName(this.text('provider')).addDropdown(dropdown => {
+                new Setting(service).setName(this.text('provider')).addDropdown(dropdown => {
                     for (const definition of getProviderDefinitions()) dropdown.addOption(definition.id, definition.name);
                     dropdown.setValue(draft.providerId ?? 'openai').onChange(value => {
                         key = '';
@@ -1089,11 +1075,11 @@ export class AIConnectionsSettingsView {
                     });
                 });
             } else {
-                new Setting(this.root).setName(this.text('provider'))
+                new Setting(service).setName(this.text('provider'))
                     .setDesc(getProviderDefinition(connection.providerId)?.name ?? connection.providerId);
             }
 
-            new Setting(this.root).setName(this.text(connection ? 'newKey' : 'key')).setDesc(this.text('keyHelp'))
+            new Setting(service).setName(this.text(connection ? 'newKey' : 'key')).setDesc(this.text('keyHelp'))
                 .addText(input => {
                     input.inputEl.type = 'password';
                     input.inputEl.autocomplete = 'off';
@@ -1104,19 +1090,19 @@ export class AIConnectionsSettingsView {
                 });
 
             const definition = getProviderDefinition(draft.providerId ?? '');
-            const commonBody = draft.providerId === 'custom' ? this.root : advancedBody;
+            const modelParent = connection || draft.providerId === 'custom'
+                ? this.root.createDiv({ cls: 'pa-settings-rows' }) : advancedBody;
             const models = draft.models ?? {};
             const endpoints = draft.endpoints ?? {};
             for (const purpose of AI_PURPOSES) {
                 const supported = definition?.adapters[purpose] !== undefined || models[purpose] !== undefined;
                 if (!supported) {
                     if (purpose === 'image' && draft.providerId === 'custom') {
-                        new Setting(commonBody).setName(this.text(`${purpose}Unavailable`))
+                        new Setting(modelParent).setName(this.text(`${purpose}Unavailable`))
                             .setDesc(this.text('customImageUnavailable'));
                     }
                     continue;
                 }
-                const modelParent = connection || draft.providerId === 'custom' ? this.root : advancedBody;
                 new Setting(modelParent).setName(this.text(`${purpose}Model`)).addText(input => {
                     let previousModel = draft.models?.[purpose] ?? '';
                     input.setValue(previousModel).onChange(value => {
@@ -1130,8 +1116,7 @@ export class AIConnectionsSettingsView {
                     });
                 });
                 if (!connection) {
-                    const endpointParent = draft.providerId === 'custom' ? this.root : advancedBody;
-                    const row = new Setting(endpointParent)
+                    const row = new Setting(modelParent)
                         .setName(this.text('endpoint', { purpose: this.text(purpose) }));
                     const error = row.settingEl.createEl('p', {
                         text: this.text('endpointInvalid'),
