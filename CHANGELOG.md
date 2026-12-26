@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [3.2.1](https://github.com/edonyzpc/personal-assistant/compare/3.2.0...3.2.1) (2026-12-26)
+
+### Fix
+- settings: unify disclosure arrows and align Membase and Memory actions
+- settings: shorten Memory descriptions and improve narrow layouts
+- pagelet: share mobile toolbar capsule background
+- pagelet: treat uninitialized discovery reads as empty
+
+### Improvements
+- share-card: embed frozen paper textures as lossless WebP
+- build: compress embedded WebAssembly and emit UTF-8 bundles
+- bundle: tree-shake unused Zod exports and OpenAI tool factories
+
 ## [3.2.0](https://github.com/edonyzpc/personal-assistant/compare/3.1.9...3.2.0) (2026-12-25)
 
 ### Features
