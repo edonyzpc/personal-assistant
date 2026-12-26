@@ -69,6 +69,22 @@ Memory 准备完成后，助手可以先查找来自笔记的内容再回答；�
 
 Memory 默认开启。总开关和后台更新偏好都在 **Memory** 中。笔记索引保存在本设备。配置检索连接并发送首次 Chat 后，PA 可能直接在后台准备 Memory，无需先确认。允许范围内的笔记正文会发送给检索服务商，可能使用 API 额度。**笔记使用范围** 中的文件夹、标签及生成笔记排除规则仍生效。恢复、设置变更和手动重建等高成本操作仍会先确认。
 
+#### Membase
+
+Membase 是可选的外部服务。开启 PA Memory 不会自动把笔记发给 Membase。
+
+*1 分 24 秒英文演示 · 分享笔记、同步修改、核对并移除远端副本。*
+
+https://github.com/user-attachments/assets/11a5d3c3-9081-44d8-8682-5db7a97c9549
+
+在 **PA 设置 → 同步与发布 → Membase** 填入 Full 开发者密钥，点「检查并连接」后保存。[授权其他助手访问同一 Memory](https://docs.membase.com/connect/)。
+
+**选中一段也会分享全文。** PA Memory 排除规则不适用，分享可能消耗额度。
+
+- 在笔记菜单选「分享到 Membase」，或授权目录持续同步（含子目录）。
+- 选「在 Membase 查找」，将编号粘贴到 **Search files**。
+- 先撤销相关目录授权，再从原笔记菜单选「从 Membase 移除」删除远端副本。
+
 ### 8. 图片、拾页与 Ghost
 
 - 支持视觉的 Chat 模型可回答附加图片的问题，处理副本发送给该服务商。图片生成／编辑使用“图片”用途选择的兼容连接：官方端点的 OpenAI，或已识别 DashScope 端点的 Wan。自定义 Chat 地址不会因此支持生图。上传图片或讨论 prompt 本身不会生图，详见[图片聊天指南](./docs/guides/multimodal-chat-user-guide.md)。
@@ -80,18 +96,6 @@ Memory 默认开启。总开关和后台更新偏好都在 **Memory** 中。笔�
 - **填写 Token 后仍显示设置提示**：等待保存完成；打开的 Chat 会随设置更新。
 - **旧命令或右键插件管理消失了**：这些入口已经退役。请使用 Obsidian 自身的插件／主题设置；旧操作见[历史演示](./docs/guides/historical-demos.md)。
 - **首次回答慢或 Memory 仍在准备**：检查连接和 Memory 状态。服务延迟与后台准备耗时不同，不承诺固定完成时间。
-
-## Membase
-
-[下载完整演示（英文，1 分 24 秒，MP4，23.7 MB）](https://github.com/edonyzpc/personal-assistant/releases/download/3.2.1/PA-3.2.1-Membase-Manual-en.mp4)
-
-在 **PA 设置 → 同步与发布 → Membase** 填入 Full 开发者密钥，点「检查并连接」后保存。[授权其他助手访问同一 Memory](https://docs.membase.com/connect/)。
-
-**选中一段也会分享全文。** PA Memory 排除规则不适用，分享可能消耗额度。
-
-- 在笔记菜单选「分享到 Membase」，或授权目录持续同步（含子目录）。
-- 选「在 Membase 查找」，将编号粘贴到 **Search files**。
-- 先撤销相关目录授权，再从原笔记菜单选「从 Membase 移除」删除远端副本。
 
 ## 更新插件功能
 

@@ -40,7 +40,9 @@ Want to try the story yourself? [Copy the demo notes and prompts](./docs/guides/
 
 ---
 
-## Let past notes help with today's thinking
+<a id="let-past-notes-help-with-todays-thinking"></a>
+
+## Memory · Let past notes help with today's thinking
 
 Tell **PA Agent** what you want to do: compare reading notes, find different perspectives in a project, or turn scattered material into an outline. **Chat** helps you understand the content in front of you. Once **Memory** is prepared, earlier notes can inform the answer too, with returned source links taking you back to the originals.
 
@@ -62,6 +64,16 @@ When you want to put the result into your vault, explicitly ask PA to create, ap
 <!-- PA-MEDIA:S4:END -->
 
 [Chat and note actions](./Manual.md#ai-chat) · [Memory setup](./Manual.md#7-memory-integration)
+
+### Membase · One writing brief for multiple AI assistants
+
+Share a note from Obsidian to Membase so the assistants you authorize can refer to the same brief. If the brief changes often, authorize PA to keep its folder in sync.
+
+*32-second demo · Add a line in Obsidian and see it appear in Membase.*
+
+https://github.com/user-attachments/assets/d94b6cfc-fb08-43d5-b3be-847a6e58c59b
+
+[Set up Membase and watch the full walkthrough](./Manual.md#membase)
 
 ## Find connections worth following while you read
 
@@ -115,8 +127,6 @@ Chat also lets you ask questions about images. **Understanding images and genera
 | Make notes easier to read | Insert **Callouts** and view a **local graph**. Desktop graph popovers need Hover Editor; a standard graph view is also available. |
 | Add a summary or featured image | **AI summaries** use a Chat service; **AI featured images** use a compatible image service. |
 | Keep useful personal context | **Personal Memory and style reference** are available when their settings and consent conditions allow. Review or correct information, pause its use, or forget it in Memory settings. |
-
-Keep a project brief in Obsidian and skip pasting it into every new chat. With [Membase](./Manual.md#membase), you can share a single note or keep a folder in sync so other AI assistants you authorize can use that material. [Download the 32-second sync demo (MP4, 8.9 MB)](https://github.com/edonyzpc/personal-assistant/releases/download/3.2.1/PA-3.2.1-Membase-Sync-en.mp4)
 
 Publish on Ghost? The desktop **`@blog2ghost`** workflow can prepare article drafts and media with your configured Ghost credentials. First publication happens in Ghost; updating an existing article requires confirmation of the version you have checked. [Ghost workflow](./skills/blog2ghost/SKILL.md)
 

@@ -40,7 +40,9 @@ https://github.com/user-attachments/assets/467d353a-c6aa-4e69-b6b7-303de2404562
 
 ---
 
-## 让以前的笔记，帮助今天的思考
+<a id="让以前的笔记帮助今天的思考"></a>
+
+## Memory · 让以前的笔记，帮助今天的思考
 
 在 **PA Agent** 中直接说出想完成的事：比较几篇阅读笔记、寻找项目里的不同意见，或把零散材料整理成提纲。**Chat** 帮你理解眼前的内容；准备好 **Memory** 后，过去记下的材料也能参与回答，并通过实际返回的来源回到原文。
 
@@ -62,6 +64,16 @@ https://github.com/user-attachments/assets/467d353a-c6aa-4e69-b6b7-303de2404562
 <!-- PA-MEDIA:S4:END -->
 
 [Chat 与笔记操作](./Manual-CN.md#ai-chat) · [Memory 设置](./Manual-CN.md#7-memory)
+
+### Membase · 让不同的 AI 助手共用一份写作约定
+
+在 Obsidian 里写好约定，把这篇笔记分享到 Membase，其他获授权的助手就能查阅，不用每次重新粘贴。约定经常更新时，可以授权 PA 持续同步指定文件夹。
+
+*32 秒英文演示 · 在 Obsidian 里加一行，在 Membase 中查看同步结果。*
+
+https://github.com/user-attachments/assets/d94b6cfc-fb08-43d5-b3be-847a6e58c59b
+
+[查看设置步骤和完整演示](./Manual-CN.md#membase)
 
 ## 阅读时，发现值得继续探索的联系
 
@@ -115,8 +127,6 @@ Chat 也支持用图片提问；**图片理解与图片生成是两项不同能�
 | 整理阅读界面 | 快速插入 **Callout**、查看**局部图谱**；桌面悬浮图谱需要 Hover Editor，也可选择普通图谱展示。 |
 | 为笔记补充摘要和题图 | **AI 摘要**使用聊天服务，**AI 题图**使用兼容的图片服务。 |
 | 保留有用的个人上下文 | **个人记忆与风格参考**可在相应开关和同意条件下使用，在 Memory 设置查看、更正、暂停参考或遗忘。 |
-
-在 Obsidian 里写好一份项目说明，换个 AI 助手也不用反复粘贴。通过 [Membase](./Manual-CN.md#membase) 分享单篇笔记，或持续同步指定文件夹，其他获授权的助手就能查阅这些资料。[下载同步演示（英文，32 秒，MP4，8.9 MB）](https://github.com/edonyzpc/personal-assistant/releases/download/3.2.1/PA-3.2.1-Membase-Sync-en.mp4)
 
 使用 Ghost 写博客？桌面端的 **`@blog2ghost`** 可以准备文章草稿和媒体，需要配置 Ghost 凭据。首次正式发布在 Ghost 中完成；已有文章更新需确认已检查的版本。[Ghost 工作流](./skills/blog2ghost/SKILL.md)
 

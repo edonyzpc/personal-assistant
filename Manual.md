@@ -71,6 +71,22 @@ Open **PA settings → Memory** to manage personal context separately from the s
 - After Memory has been prepared, the assistant can search your indexed notes before answering. The composer Memory button surfaces Memory status (ready / preparing / disabled).
 - Memory is on by default. Its main switch and background update preference are in **Memory**. The index stays on this device in SQLite/WASM. After you configure retrieval and send the first Chat message, background preparation may start without a blocking prompt. It sends eligible note text to the embedding provider and may use API credits. **Note access** controls folder, tag and generated-note exclusions. Recovery, configuration changes and manual rebuilds still require confirmation before costly work.
 
+#### Membase
+
+Membase is an optional external service. Turning on PA Memory alone does not send notes to Membase.
+
+*1:24 walkthrough · Share a note, sync an edit, then check and remove the remote copy.*
+
+https://github.com/user-attachments/assets/11a5d3c3-9081-44d8-8682-5db7a97c9549
+
+In **PA settings → Sync & publishing → Membase**, enter a Full developer key, select **Check and connect**, then **Save connection**. [Grant other assistants access to the same Memory](https://docs.membase.com/connect/).
+
+**Sharing sends the whole note even if you select just one paragraph.** PA’s note exclusions do not apply. Storage and learning may use credits.
+
+- Choose **Share to Membase** from the note menu. For ongoing sync, authorize a folder and its subfolders in settings.
+- Choose **Find in Membase** and paste the copied ID into **Search files** on the Files page.
+- To delete remote copies, revoke any folder permissions covering the note, then choose **Remove from Membase** from the note’s menu at its original location.
+
 ### 8. Images, Pagelet, and Ghost
 
 - Add images to Chat to ask about them with a vision-capable Chat model. Processed image copies are sent to that provider. Image generation/editing uses the **Images** purpose's compatible connection: OpenAI at its official endpoint, or Wan at recognized DashScope endpoints. A custom Chat URL does not gain image-generation support. Adding an image or discussing a prompt alone does not submit a generation. See [image chat and storage](./docs/guides/multimodal-chat-user-guide.md).
@@ -82,18 +98,6 @@ Open **PA settings → Memory** to manage personal context separately from the s
 - **The banner stays after I added a token** — wait for the settings save to finish; the open chat view refreshes when settings change.
 - **An old command or right-click plugin manager disappeared** — those legacy controls were retired. Use Obsidian's own plugin/theme settings; see [historical demos](./docs/guides/historical-demos.md).
 - **The first answer is slow or Memory is still preparing** — inspect the connection and Memory status. Provider latency and background preparation vary; no fixed completion time is promised.
-
-## Membase
-
-[Download the full walkthrough (1:24, MP4, 23.7 MB)](https://github.com/edonyzpc/personal-assistant/releases/download/3.2.1/PA-3.2.1-Membase-Manual-en.mp4)
-
-In **PA settings → Sync & publishing → Membase**, enter a Full developer key, select **Check and connect**, then **Save connection**. [Grant other assistants access to the same Memory](https://docs.membase.com/connect/).
-
-**Sharing sends the whole note even if you select just one paragraph.** PA’s note exclusions do not apply. Storage and learning may use credits.
-
-- Choose **Share to Membase** from the note menu. For ongoing sync, authorize a folder and its subfolders in settings.
-- Choose **Find in Membase** and paste the copied ID into **Search files** on the Files page.
-- To delete remote copies, revoke any folder permissions covering the note, then choose **Remove from Membase** from the note’s menu at its original location.
 
 ## Update Plugins
 
