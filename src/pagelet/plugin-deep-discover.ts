@@ -186,7 +186,18 @@ export class DeepDiscoverPluginIntegration {
         const scheduler = this.scheduler;
         const epoch = this.controllerEpoch;
         const policy = this.getPolicyIdentityKey();
-        if (!scheduler || !this.dependencies.isRuntimeCurrent() || !this.dependencies.isPageletEnabled()
+        if (!scheduler) {
+            if (
+                input.signal?.aborted
+                || !this.dependencies.isRuntimeCurrent()
+                || !this.dependencies.isPageletEnabled()
+                || !this.isPageletMemoryPathAllowed(input.path)
+            ) {
+                return { status: "unavailable", reason: "not-initialized" };
+            }
+            return { status: "empty", reason: "not-initialized" };
+        }
+        if (!this.dependencies.isRuntimeCurrent() || !this.dependencies.isPageletEnabled()
             || this.controllerPolicyIdentitySnapshot !== policy) {
             return { status: "unavailable", reason: "not-initialized" };
         }
@@ -197,6 +208,11 @@ export class DeepDiscoverPluginIntegration {
             return { status: "stale", reason: "reading-context-changed" };
         }
         return result;
+    }
+
+    private isPageletMemoryPathAllowed(path: string): boolean {
+        return this.dependencies.source.isMemoryProviderPathAllowed(path)
+            && this.dependencies.source.isPageletProviderPathAllowed(path);
     }
 
     getDeepDiscoverActivity(path: string): PageletDeepDiscoverActivity {
@@ -520,10 +536,7 @@ export class DeepDiscoverPluginIntegration {
         controllerEpoch: number,
     ): Promise<PageletDeepDiscoverScheduler | null> {
         const liveHost = this.dependencies.createLiveHost();
-        const isPageletMemoryPathAllowed = (path: string) => (
-            this.dependencies.source.isMemoryProviderPathAllowed(path)
-            && this.dependencies.source.isPageletProviderPathAllowed(path)
-        );
+        const isPageletMemoryPathAllowed = (path: string) => this.isPageletMemoryPathAllowed(path);
         const runtimeHost: AiServiceHost = {
             ...liveHost,
             settings: { ...liveHost.settings },

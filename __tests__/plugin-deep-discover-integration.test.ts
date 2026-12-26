@@ -178,13 +178,40 @@ describe("DeepDiscoverPluginIntegration ownership", () => {
         const dependencies = createDependencies();
         dependencies.getAISetupIssue = jest.fn(() => 'not configured');
         const owner = new DeepDiscoverPluginIntegration(dependencies);
-        await expect(owner.readDeepDiscover({ path: 'notes/a.md' })).resolves.toMatchObject({ status: 'unavailable' });
+        await expect(owner.readDeepDiscover({ path: 'notes/a.md' }))
+            .resolves.toEqual({ status: 'empty', reason: 'not-initialized' });
         expect(owner.getDeepDiscoverActivity('notes/a.md')).toEqual({ phase: 'idle', requestId: null });
         expect(dependencies.ensureAIConfigured).not.toHaveBeenCalled();
         expect(dependencies.getAISetupIssue).not.toHaveBeenCalled();
         expect(dependencies.createLiveHost).not.toHaveBeenCalled();
         expect(dependencies.getProviderCallAdmission).not.toHaveBeenCalled();
         expect(dependencies.createRateLimitStorage).not.toHaveBeenCalled();
+    });
+
+    it("returns unavailable when a cold read path is rejected", async () => {
+        const dependencies = createDependencies();
+        dependencies.source.isMemoryProviderPathAllowed = jest.fn(() => false);
+        const owner = new DeepDiscoverPluginIntegration(dependencies);
+
+        await expect(owner.readDeepDiscover({ path: 'notes/a.md' }))
+            .resolves.toEqual({ status: 'unavailable', reason: 'not-initialized' });
+        expect(dependencies.ensureAIConfigured).not.toHaveBeenCalled();
+        expect(dependencies.createLiveHost).not.toHaveBeenCalled();
+    });
+
+    it("preserves an existing scheduler's real cache-read failure", async () => {
+        const dependencies = createDependencies();
+        const owner = new DeepDiscoverPluginIntegration(dependencies);
+        const state = owner as unknown as OwnerState;
+        const readCachedCollection = jest.fn<PageletDeepDiscoverScheduler['readCachedCollection']>(
+            async () => ({ status: 'unavailable', reason: 'cache-unavailable' }),
+        );
+        state.scheduler = { readCachedCollection, dispose: jest.fn() } as unknown as PageletDeepDiscoverScheduler;
+        state.controllerPolicyIdentitySnapshot = owner.getPolicyIdentityKey();
+
+        await expect(owner.readDeepDiscover({ path: 'notes/a.md' }))
+            .resolves.toEqual({ status: 'unavailable', reason: 'cache-unavailable' });
+        expect(readCachedCollection).toHaveBeenCalledWith('notes/a.md', undefined);
     });
 
     it("does not publish an existing-scheduler read after its controller was reset", async () => {
