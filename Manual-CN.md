@@ -81,6 +81,18 @@ Memory 默认开启。总开关和后台更新偏好都在 **Memory** 中。笔�
 - **旧命令或右键插件管理消失了**：这些入口已经退役。请使用 Obsidian 自身的插件／主题设置；旧操作见[历史演示](./docs/guides/historical-demos.md)。
 - **首次回答慢或 Memory 仍在准备**：检查连接和 Memory 状态。服务延迟与后台准备耗时不同，不承诺固定完成时间。
 
+## Membase
+
+[下载完整演示（英文，1 分 24 秒，MP4，23.7 MB）](https://github.com/edonyzpc/personal-assistant/releases/download/3.2.1/PA-3.2.1-Membase-Manual-en.mp4)
+
+在 **PA 设置 → 同步与发布 → Membase** 填入 Full 开发者密钥，点「检查并连接」后保存。[授权其他助手访问同一 Memory](https://docs.membase.com/connect/)。
+
+**选中一段也会分享全文。** PA Memory 排除规则不适用，分享可能消耗额度。
+
+- 在笔记菜单选「分享到 Membase」，或授权目录持续同步（含子目录）。
+- 选「在 Membase 查找」，将编号粘贴到 **Search files**。
+- 先撤销相关目录授权，再从原笔记菜单选「从 Membase 移除」删除远端副本。
+
 ## 更新插件功能
 
 此功能在 3.0.4 之前已退役，PA 不再注册插件更新命令。请使用 Obsidian 的社区插件设置；旧版本操作见[历史演示](./docs/guides/historical-demos.md)。

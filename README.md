@@ -16,7 +16,7 @@
   <a href="./README-CN.md">中文</a>
 </p>
 
-> **Version note:** This guide covers the community release **Personal Assistant 3.0.6** and requires Obsidian **1.11.4 or later**.
+> **Version note:** This guide covers **Personal Assistant 3.2.1** and requires Obsidian **1.11.4 or later**.
 
 ## See PA in action
 
@@ -116,6 +116,8 @@ Chat also lets you ask questions about images. **Understanding images and genera
 | Add a summary or featured image | **AI summaries** use a Chat service; **AI featured images** use a compatible image service. |
 | Keep useful personal context | **Personal Memory and style reference** are available when their settings and consent conditions allow. Review or correct information, pause its use, or forget it in Memory settings. |
 
+Keep a project brief in Obsidian and skip pasting it into every new chat. With [Membase](./Manual.md#membase), you can share a single note or keep a folder in sync so other AI assistants you authorize can use that material. [Download the 32-second sync demo (MP4, 8.9 MB)](https://github.com/edonyzpc/personal-assistant/releases/download/3.2.1/PA-3.2.1-Membase-Sync-en.mp4)
+
 Publish on Ghost? The desktop **`@blog2ghost`** workflow can prepare article drafts and media with your configured Ghost credentials. First publication happens in Ghost; updating an existing article requires confirmation of the version you have checked. [Ghost workflow](./skills/blog2ghost/SKILL.md)
 
 [Full user manual](./Manual.md)
@@ -153,12 +155,14 @@ Custom Chat uses an OpenAI-compatible Chat Completions interface. OpenAI image g
 
 </details>
 
+<a id="network-and-privacy-note"></a>
+
 <details>
 <summary><strong>How are my notes, images, and personal memories used?</strong></summary>
 
 Your notes stay in your own Obsidian vault. AI tasks may send relevant, permitted content to the configured provider; preparing Memory may also send note text. Image tasks send the necessary descriptions and selected reference images. Retrieving generated images and remote images used in Share Cards also involves network requests.
 
-With conversation learning enabled and the required consent, PA can learn personal context from your messages and use Chat credits. Under **Memory**, you can inspect, correct, or forget saved information. Turning off learning leaves existing information in place. **Note access** controls note scope. **Pagelet** controls background discovery. [Full disclosure](./docs/operations/network-and-dependencies.md) · [Memory controls](./Manual.md#7-memory-integration)
+With conversation learning enabled and the required consent, PA can learn personal context from your messages and use Chat credits. Under **Memory**, you can inspect, correct, or forget saved information. Turning off learning leaves existing information in place. **Note access** controls note scope. **Pagelet** controls background discovery. Sharing with Membase requires separate permission and sends whole notes. [Full disclosure](./docs/operations/network-and-dependencies.md) · [Memory controls](./Manual.md#7-memory-integration)
 
 </details>
 

@@ -1,6 +1,6 @@
 # Network, dependencies and legal disclosures / 网络、依赖与法律说明
 
-Updated: 2026-12-05
+Updated: 2026-12-26
 
 [English README](../../README.md) · [中文 README](../../README-CN.md)
 
@@ -41,6 +41,11 @@ OpenAI Chat and text assistance use Responses with explicit `store:false`; PA as
 | Share Card remote images | You open Share Card for content containing remote image references | GET requests to the referenced image URLs; the plugin does not add the note body or AI credentials to these requests | The image hosts referenced by the content, including supported image references within SVG | Resource preparation starts when the Share Card opens | User action and the content's image references |
 | Pagelet discovery | You run discovery or enable its automatic preparation | Permitted anchor/source note text and optional web queries | Configured AI provider; configured supported web search | Automatic preparation may run in background | Pagelet settings and Data Boundary exclusions |
 | Ghost preparation/update | You explicitly use `@blog2ghost` | Selected article and required media to Ghost; title, article text and, when choosing tags, existing Ghost tag names to the configured AI provider | Configured Ghost site and AI provider | No | Explicit workflow, desktop-local key, first publication in Ghost, and exact-candidate update confirmation |
+| [Membase](../../Manual.md#membase) | Share one note or authorize a folder and its subfolders for ongoing sync | Title, document ID and full Markdown, including properties, comments, code, links and embedded data. PA does not fetch linked files or attachments. | `api.app.membase.com`. For multiple Memories, **Writes go to** determines the destination. | Authorized folders sync existing, new and edited notes. Mobile sync runs only in the foreground. | Off by default. Folder and tag exclusions in PA Memory do not apply. Storage and learning may use credits. |
+
+PA uses Obsidian’s secret storage for the developer key. The key and folder permissions are local to this device. Membase needs time to learn from uploads. **Find in Membase** copies a lookup ID and opens [Files](https://app.membase.com/files) without including the ID or note text in the URL.
+
+Revoking folder access or disconnecting keeps remote copies. Disconnecting clears the local key and permissions. Replacing or removing a copy deletes its associated knowledge in Membase. Your original note stays intact. PA cannot recall content other clients have already retrieved.
 
 On saving a new DashScope connection or changing its chat model, PA can look up missing model specifications at the configured official regional service. The request sends the model ID and authenticates with the connection's key. Successful specifications are stored on the current device for this vault. Chat reads the local catalog and stored specifications. Community catalog downloads are part of release maintenance. [Model window specification](../product/specs/pa-chat-model-context-window-product-spec.md)
 
@@ -109,6 +114,11 @@ OpenAI Chat 与文字辅助使用 Responses，并显式设置 `store:false`；PA
 | Share Card 远程图片 | 你为包含远程图片引用的内容打开 Share Card | 对所引用图片 URL 的 GET 请求；插件不向这些请求添加笔记正文或 AI 凭据 | 内容引用的图片服务器，包括 SVG 内受支持的图片引用 | 打开 Share Card 时开始准备资源 | 用户操作与内容中的图片引用 |
 | 拾页发现 | 你运行发现或开启自动准备 | 允许范围内的锚点/来源笔记文本，以及可选网页查询 | 配置的 AI provider；配置且受支持的网页搜索 | 自动准备可在后台运行 | 拾页设置和 Data Boundary 排除规则 |
 | Ghost 准备/更新 | 你明确使用 `@blog2ghost` | 选中文章及所需媒体发送到 Ghost；标题、文章正文，以及需要选标签时的现有 Ghost 标签名发送到配置的 AI provider | 配置的 Ghost 站点与 AI provider | 否 | 显式工作流、本桌面凭据、在 Ghost 首发，以及确切候选版本的更新确认 |
+| [Membase](../../Manual-CN.md#membase) | 主动分享单篇笔记，或授权目录及其子目录持续同步 | 标题、文档编号和完整 Markdown 原文，含属性、注释、代码、链接及内嵌数据。PA 不读取链接指向的文件或附件 | `api.app.membase.com`。多个 Memory 时由 **Writes go to** 指定写入目标 | 授权后同步已有及今后新增、修改的笔记。移动端仅在前台同步 | 默认关闭。PA Memory 的文件夹和标签排除规则不适用。存储和学习可能消耗额度 |
+
+PA 通过 Obsidian 保存开发者密钥，密钥和目录授权仅存于本机。上传后，Membase 仍需时间学习。「在 Membase 查找」会复制查找编号并打开 [Files](https://app.membase.com/files)，网址中不含编号或正文。
+
+撤销目录授权或断开连接都会保留远端副本，断开连接还会清除本机密钥和授权。替换或移除副本会删除 Membase 中的相关知识，保留本地原文。其他客户端已取得的内容无法收回。
 
 图片的数据、存储与同步边界见[图片聊天指南](../guides/multimodal-chat-user-guide.md)；Ghost 的准备与正式发布边界见[Ghost 工作流](../../skills/blog2ghost/SKILL.md)。
 

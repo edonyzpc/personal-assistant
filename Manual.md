@@ -83,6 +83,18 @@ Open **PA settings → Memory** to manage personal context separately from the s
 - **An old command or right-click plugin manager disappeared** — those legacy controls were retired. Use Obsidian's own plugin/theme settings; see [historical demos](./docs/guides/historical-demos.md).
 - **The first answer is slow or Memory is still preparing** — inspect the connection and Memory status. Provider latency and background preparation vary; no fixed completion time is promised.
 
+## Membase
+
+[Download the full walkthrough (1:24, MP4, 23.7 MB)](https://github.com/edonyzpc/personal-assistant/releases/download/3.2.1/PA-3.2.1-Membase-Manual-en.mp4)
+
+In **PA settings → Sync & publishing → Membase**, enter a Full developer key, select **Check and connect**, then **Save connection**. [Grant other assistants access to the same Memory](https://docs.membase.com/connect/).
+
+**Sharing sends the whole note even if you select just one paragraph.** PA’s note exclusions do not apply. Storage and learning may use credits.
+
+- Choose **Share to Membase** from the note menu. For ongoing sync, authorize a folder and its subfolders in settings.
+- Choose **Find in Membase** and paste the copied ID into **Search files** on the Files page.
+- To delete remote copies, revoke any folder permissions covering the note, then choose **Remove from Membase** from the note’s menu at its original location.
+
 ## Update Plugins
 
 Retired before 3.0.4. PA no longer registers the plugin updater. Use Obsidian's community-plugin settings. [Historical demos](./docs/guides/historical-demos.md) document older releases.

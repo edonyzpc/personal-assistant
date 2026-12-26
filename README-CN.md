@@ -16,7 +16,7 @@
   <a href="./README.md">English</a>
 </p>
 
-> **版本说明**：本指南以社区发布版 **Personal Assistant 3.0.6** 为准，需要 Obsidian **1.11.4 或更新版本**。
+> **版本说明**：本指南适用于 **Personal Assistant 3.2.1**，需要 Obsidian **1.11.4 或更新版本**。
 
 ## 产品演示
 
@@ -116,6 +116,8 @@ Chat 也支持用图片提问；**图片理解与图片生成是两项不同能�
 | 为笔记补充摘要和题图 | **AI 摘要**使用聊天服务，**AI 题图**使用兼容的图片服务。 |
 | 保留有用的个人上下文 | **个人记忆与风格参考**可在相应开关和同意条件下使用，在 Memory 设置查看、更正、暂停参考或遗忘。 |
 
+在 Obsidian 里写好一份项目说明，换个 AI 助手也不用反复粘贴。通过 [Membase](./Manual-CN.md#membase) 分享单篇笔记，或持续同步指定文件夹，其他获授权的助手就能查阅这些资料。[下载同步演示（英文，32 秒，MP4，8.9 MB）](https://github.com/edonyzpc/personal-assistant/releases/download/3.2.1/PA-3.2.1-Membase-Sync-en.mp4)
+
 使用 Ghost 写博客？桌面端的 **`@blog2ghost`** 可以准备文章草稿和媒体，需要配置 Ghost 凭据。首次正式发布在 Ghost 中完成；已有文章更新需确认已检查的版本。[Ghost 工作流](./skills/blog2ghost/SKILL.md)
 
 [完整使用手册](./Manual-CN.md)
@@ -153,12 +155,14 @@ Custom Chat 使用 OpenAI-compatible Chat Completions 接口。OpenAI 图片生�
 
 </details>
 
+<a id="网络与隐私说明"></a>
+
 <details>
 <summary><strong>我的笔记、图片和个人记忆会怎样使用？</strong></summary>
 
 笔记仍保存在自己的 Obsidian 笔记库。执行 AI 任务时，允许的相关内容可能发送给配置的服务商；Memory 准备也可能发送笔记正文。图片任务会发送必要描述和所选参考图片，获取生成结果及分享卡片中的远程图片也会联网。
 
-开启对话学习并满足相应同意条件后，PA 可从用户消息学习个人上下文并使用 Chat 额度。在 **Memory** 中可以查看、更正或遗忘已保存的信息。关闭学习会保留已有信息。**笔记使用范围** 和 **拾页 Pagelet** 分别控制笔记范围和后台发现。[完整说明](./docs/operations/network-and-dependencies.md) · [Memory 控制](./Manual-CN.md#7-memory)
+开启对话学习并满足相应同意条件后，PA 可从用户消息学习个人上下文并使用 Chat 额度。在 **Memory** 中可以查看、更正或遗忘已保存的信息。关闭学习会保留已有信息。**笔记使用范围** 和 **拾页 Pagelet** 分别控制笔记范围和后台发现。Membase 共享单独授权，会发送整篇笔记。[完整说明](./docs/operations/network-and-dependencies.md) · [Memory 控制](./Manual-CN.md#7-memory)
 
 </details>
 
