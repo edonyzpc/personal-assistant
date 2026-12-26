@@ -73,7 +73,14 @@ Share a note from Obsidian to Membase so the assistants you authorize can refer 
 
 https://github.com/user-attachments/assets/d94b6cfc-fb08-43d5-b3be-847a6e58c59b
 
-[Set up Membase and watch the full walkthrough](./Manual.md#membase)
+<details>
+<summary>Watch the full walkthrough (1:24)</summary>
+
+https://github.com/user-attachments/assets/11a5d3c3-9081-44d8-8682-5db7a97c9549
+
+</details>
+
+[How to set up and use Membase](./Manual.md#membase)
 
 ## Find connections worth following while you read
 

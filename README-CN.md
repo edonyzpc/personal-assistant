@@ -73,7 +73,14 @@ https://github.com/user-attachments/assets/467d353a-c6aa-4e69-b6b7-303de2404562
 
 https://github.com/user-attachments/assets/d94b6cfc-fb08-43d5-b3be-847a6e58c59b
 
-[查看设置步骤和完整演示](./Manual-CN.md#membase)
+<details>
+<summary>展开完整操作演示（1 分 24 秒，英文）</summary>
+
+https://github.com/user-attachments/assets/11a5d3c3-9081-44d8-8682-5db7a97c9549
+
+</details>
+
+[查看配置与使用指南](./Manual-CN.md#membase)
 
 ## 阅读时，发现值得继续探索的联系
 
