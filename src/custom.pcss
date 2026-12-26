@@ -6850,6 +6850,40 @@ body.is-mobile .pa-pagelet-pet--mobile-toolbar .pa-pagelet-pet-wrapper {
 	box-shadow: 0 8px 24px rgba(0,0,0,.12);
 }
 
+body.is-mobile.is-phone.is-floating-nav
+.view-header-left:has(
+	> .sidebar-toggle-button.mod-left.mod-raised
+	+ .pa-pagelet-pet--mobile-toolbar
+) {
+	gap: var(--size-2-1);
+	background: var(--raised, var(--raised-background));
+	backdrop-filter: var(--raised, var(--raised-blur));
+	box-shadow: var(--raised, var(--raised-shadow));
+	background-clip: padding-box;
+	border: var(--raised, var(--raised-mask-border-width) solid transparent);
+	border-radius: var(--view-header-action-radius);
+	corner-shape: var(--view-header-action-corner-shape);
+}
+
+body.is-mobile.is-phone.is-floating-nav
+.view-header-left:has(
+	> .sidebar-toggle-button.mod-left.mod-raised
+	+ .pa-pagelet-pet--mobile-toolbar
+)
+> .sidebar-toggle-button.mod-left.mod-raised {
+	--raised: none;
+}
+
+body.is-mobile.is-phone.is-floating-nav
+.view-header-left:has(
+	> .sidebar-toggle-button.mod-left.mod-raised
+	+ .pa-pagelet-pet--mobile-toolbar
+)
+> .pa-pagelet-pet--mobile-toolbar .pa-pagelet-pet-wrapper {
+	background: transparent;
+	box-shadow: none;
+}
+
 body.is-mobile .pa-pagelet-pet--mobile-toolbar .pa-pagelet-pet-svg-wrap {
 	display: flex;
 	align-items: center;
