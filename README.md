@@ -118,7 +118,7 @@ Type **`@`** in Chat and choose a task to keep working with your material.
   <a href="./docs/assets/readme/share-card-dark.webp"><img src="./docs/assets/readme/share-card-dark.webp" width="390" alt="Dark Share Card with the same excerpt in ivory Kai script on deep green paper" /></a>
 </p>
 
-*The same passage exported in Light and Dark. The byline “虚构演示” means “fictional demo”.*
+*The same passage in Light and Dark, both with the default EZ signature.*
 
 Both cards were exported with a local build of PA 3.2.1 on macOS (Obsidian 1.16.2, English interface).
 <!-- PA-MEDIA:S8:END -->

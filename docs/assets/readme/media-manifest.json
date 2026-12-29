@@ -13,7 +13,7 @@
   "transformations": "Lossless encoding; specified source-region crops only. No text replacement, sharpening or resampling.",
   "shareCardCapture": {
     "assetIds": ["S8", "S8-dark"],
-    "captureDate": "2026-12-28",
+    "captureDate": "2026-12-29",
     "platform": "macOS",
     "obsidianVersion": "1.16.2",
     "interfaceLanguage": "English",
@@ -21,8 +21,8 @@
     "paBuild": "Local build based on c6aa6999 with the Share Card updates",
     "mainJsSha256": "bcc71c32da528cc0295df41db5a3e9dd4f5baa44d0ad835f4320a2723ccd5db1",
     "stylesCssSha256": "de3bed2c0dac2546e77c2e0566ab254777c149beb5915a3fbafa2319c928192e",
-    "content": "Same Chinese passage and 虚构演示 byline as the original S8. Direct PA PNG exports in Light and Dark with the default system Kai font.",
-    "validationScope": "Local previews of both README sections showed the cards side by side at 830px and stacked at 342px. Published GitHub rendering was not checked for this update."
+    "content": "Direct PA PNG exports of the same Chinese passage in Light and Dark with the system Kai font. Leaving Author blank uses the default handwritten EZ signature.",
+    "validationScope": "Both lossless WebP images match their source PNGs pixel for pixel. Compared with the December 28 exports, only the signature area changed."
   },
   "assets": [
     {
@@ -134,7 +134,7 @@
       "id": "S8",
       "file": "share-card.webp",
       "source": "S8-light.png",
-      "sourceSha256": "3fb18b677369ae3681a9814c63be6b1ebfe57cf0dd7dd386d211f44d414bdb21",
+      "sourceSha256": "c8b1327a4372bd94e5b3c2563aa57134982204cde978d1132a346e86eb38dd9f",
       "sourceDimensions": [
         1080,
         1440
@@ -146,13 +146,13 @@
       ],
       "encoding": "lossless WebP",
       "pixelsEqualToSourceOrCrop": true,
-      "bytes": 791356
+      "bytes": 790596
     },
     {
       "id": "S8-dark",
       "file": "share-card-dark.webp",
       "source": "S8-dark.png",
-      "sourceSha256": "4b372455e3d91aff3f95e27b662ed86b2ee975576bdc9a08297335c5d3c00f53",
+      "sourceSha256": "d4b3fd909a078334ce0959bacaf12e129779de6138026117f349e6e4e0a3d115",
       "sourceDimensions": [
         1080,
         1440
@@ -164,10 +164,10 @@
       ],
       "encoding": "lossless WebP",
       "pixelsEqualToSourceOrCrop": true,
-      "bytes": 755118
+      "bytes": 753674
     }
   ],
-  "inlineImageBytes": 3725174,
+  "inlineImageBytes": 3722970,
   "video": {
     "status": "4K edit hosted on GitHub Releases and highlights hosted as a native GitHub attachment",
     "filename": "PA-Walkthrough-4K.mp4",

@@ -118,7 +118,7 @@ https://github.com/user-attachments/assets/11a5d3c3-9081-44d8-8682-5db7a97c9549
   <a href="./docs/assets/readme/share-card-dark.webp"><img src="./docs/assets/readme/share-card-dark.webp" width="390" alt="深色分享卡片，松墨色纸面上用米白色楷体呈现同一段摘录" /></a>
 </p>
 
-*同一段摘录，分别用浅色和深色导出，署名均为“虚构演示”。*
+*同一段摘录，分别用浅色和深色导出，均使用默认的 EZ 手写签名。*
 
 两张卡片均由 PA 3.2.1 本地构建导出（macOS，Obsidian 1.16.2，英文界面）。
 <!-- PA-MEDIA:S8:END -->
