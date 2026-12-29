@@ -43,7 +43,7 @@ import {
 let shareCardModalId = 0;
 const openShareCardModals = new Set<ShareCardModal>();
 const MIN_PREVIEW_SCALE = 0.45;
-type ShareCardAppearanceChoice = "auto" | ShareCardTheme;
+type ShareCardAppearanceChoice = "auto" | ShareCardTheme | "light-ma-shan-zheng";
 
 function t(key: string, params?: Readonly<Record<string, string | number>>): string {
     return pluginT(key, getPluginUiLanguage(), params);
@@ -88,6 +88,7 @@ export class ShareCardModal extends Modal {
     private pages: CardPage[] = [];
     private currentPageIndex = 0;
     private theme: ShareCardTheme = "light";
+    private useMaShanZheng = false;
     private renderer: ShareCardRenderer | null = null;
     private exporter: ShareCardExporter | null = null;
     private appearance: ShareCardExportAppearance | null = null;
@@ -107,6 +108,7 @@ export class ShareCardModal extends Modal {
     private copyButton: HTMLButtonElement | null = null;
     private saveButton: HTMLButtonElement | null = null;
     private appearanceSelectEl: HTMLSelectElement | null = null;
+    private appearanceMaShanZhengOptionEl: HTMLOptionElement | null = null;
     private sharerNameInputEl: HTMLInputElement | null = null;
     private folderInputEl: HTMLInputElement | null = null;
     private folderSuggest: FolderSuggestController | null = null;
@@ -154,6 +156,7 @@ export class ShareCardModal extends Modal {
         this.currentPageIndex = 0;
         this.appearance = null;
         this.sharerName = "";
+        this.useMaShanZheng = false;
         this.fontRegistrationHeld = false;
         this.completenessReport = null;
         this.preparedCompleteness = {
@@ -220,6 +223,7 @@ export class ShareCardModal extends Modal {
         this.ownerWindow?.addEventListener("resize", this.handleResize);
 
         const token = this.nextToken();
+        void this.probeMaShanZhengFont();
         void this.prepare(token).catch((error) => {
             if (error instanceof ShareCardResourceAbortedError || !this.isCurrent(token)) return;
             console.error("Share Card preparation failed.", error);
@@ -260,6 +264,7 @@ export class ShareCardModal extends Modal {
         this.renderer = null;
         this.exporter = null;
         this.appearance = null;
+        this.useMaShanZheng = false;
         this.pages = [];
         this.folderSuggest?.detach();
         this.folderSuggest = null;
@@ -302,11 +307,11 @@ export class ShareCardModal extends Modal {
         );
         const renderOptions = {
             theme: this.theme,
+            useMaShanZheng: this.useMaShanZheng,
             sourceLabel: this.data.sourceLabel,
             sourcePath: this.data.resourceContext?.basePath,
             sharerName: this.sharerName || undefined,
             fontSize: 24,
-            printStyle: "xerox" as const,
         };
         const usesPreparedRenderer = typeof renderer.createPreparedFitPredicate === "function";
         if (usesPreparedRenderer) {
@@ -457,11 +462,17 @@ export class ShareCardModal extends Modal {
         for (const [value, key] of [
             ["auto", "plugin.shareCard.appearanceAuto"],
             ["light", "plugin.shareCard.appearanceLight"],
+            ["light-ma-shan-zheng", "plugin.shareCard.appearanceLightMaShanZheng"],
             ["dark", "plugin.shareCard.appearanceDark"],
         ]) {
             const option = ownerDocument.win.createEl("option");
             option.value = value;
             option.textContent = t(key);
+            if (value === "light-ma-shan-zheng") {
+                option.disabled = true;
+                option.textContent = t("plugin.shareCard.appearanceLightMaShanZhengUnavailable");
+                this.appearanceMaShanZhengOptionEl = option;
+            }
             appearanceSelect.appendChild(option);
         }
         appearanceSelect.value = "auto";
@@ -617,10 +628,17 @@ export class ShareCardModal extends Modal {
 
     private async changeAppearance(choice: ShareCardAppearanceChoice): Promise<void> {
         if (!this.openState || this.busy || this.appearanceSelectEl?.disabled) return;
+        const useMaShanZheng = choice === "light-ma-shan-zheng";
         const theme = choice === "auto"
             ? detectShareCardTheme(this.contentEl.ownerDocument)
-            : choice;
-        if (theme === this.theme && this.previewRender) return;
+            : useMaShanZheng
+                ? "light"
+                : choice;
+        if (
+            theme === this.theme
+            && useMaShanZheng === this.useMaShanZheng
+            && this.previewRender
+        ) return;
 
         const token = this.beginBusy(null, t("plugin.shareCard.preparing"));
         this.closeZoom(false);
@@ -637,6 +655,7 @@ export class ShareCardModal extends Modal {
         };
         this.pageCompleteness.clear();
         this.theme = theme;
+        this.useMaShanZheng = useMaShanZheng;
         this.updateControls();
         try {
             await this.prepare(token);
@@ -933,6 +952,22 @@ export class ShareCardModal extends Modal {
         return this.openState && token === this.operationToken;
     }
 
+    private async probeMaShanZhengFont(): Promise<void> {
+        const option = this.appearanceMaShanZhengOptionEl;
+        const FontFaceConstructor = this.contentEl.ownerDocument.defaultView?.FontFace;
+        if (typeof FontFaceConstructor !== "function") return;
+        try {
+            const fontFace = new FontFaceConstructor(
+                "Ma Shan Zheng",
+                'local("Ma Shan Zheng"), local("Ma Shan Zheng Regular"), local("MaShanZheng-Regular")',
+            );
+            await fontFace.load();
+            if (!option || !this.openState || this.appearanceMaShanZhengOptionEl !== option) return;
+            option.disabled = false;
+            option.textContent = t("plugin.shareCard.appearanceLightMaShanZheng");
+        } catch { /* unavailable; keep the disabled option */ }
+    }
+
     private resetElementReferences(): void {
         this.statusEl = null;
         this.viewportEl = null;
@@ -944,6 +979,7 @@ export class ShareCardModal extends Modal {
         this.copyButton = null;
         this.saveButton = null;
         this.appearanceSelectEl = null;
+        this.appearanceMaShanZhengOptionEl = null;
         this.sharerNameInputEl = null;
         this.folderInputEl = null;
     }

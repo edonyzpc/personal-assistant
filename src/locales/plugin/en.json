@@ -534,6 +534,8 @@
     "plugin.shareCard.appearance": "Appearance",
     "plugin.shareCard.appearanceAuto": "Use Obsidian theme",
     "plugin.shareCard.appearanceLight": "Light",
+    "plugin.shareCard.appearanceLightMaShanZheng": "Light · Ma Shan Zheng",
+    "plugin.shareCard.appearanceLightMaShanZhengUnavailable": "Light · Ma Shan Zheng (unavailable)",
     "plugin.shareCard.appearanceDark": "Dark",
     "plugin.shareCard.sharerName": "Author",
     "plugin.shareCard.sharerNameOptional": "(optional, default: EZ)",

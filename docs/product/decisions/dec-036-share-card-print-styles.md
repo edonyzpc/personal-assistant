@@ -2,9 +2,15 @@
 
 Decision ID: DEC-036
 Status: Accepted
-Updated: 2026-10-07
+Updated: 2026-12-28
 Authority: 用户于 2026-10-06 要求固定 Xerox；2026-10-07 在独立 HTML 预览后提供并批准下述文字印迹参数，同时明确保留当前主题和自动字号。本决定不授予 commit、push 或 release 权限。
 Work item: B-137
+
+> [!note] Owner amendment 2026-12-28
+> 用户对比 0%、30%、50%、100% 样张后选定浅色复印强度 75%，随后在选定
+> [深色旧书页](dec-026-local-share-card.md)时也将深色复印强度定为 75%。
+> 此项取代 12 月 27 日[浅色旧书页](dec-026-local-share-card.md)初版的单层墨迹。
+> 浅色默认字体和本机马善政共用该强度，保留纸面、字体、排版和自动字号。
 
 > [!note] Owner follow-up 2026-10-07
 > 用户后续要求仅将正文的“字形起伏”改为 `1.6px`，对应正文低频位移 `lowScale`。
@@ -46,29 +52,30 @@ chrome 透明的越界，因此生产方案需要明确限定效果范围和状�
 
 ## Decision
 
-1. 每次 Share Card Modal 直接应用 Xerox，取消 Original、Light 和样式选择器；
-   不增加设置、历史或其他持久状态。
-2. H1–H3 使用 `scale 5/1.4`、`-3/-3px` 套印偏移和 `0.28` 原位残影；正文使用
+1. 分享卡在所有外观下使用 75% 的 Xerox 文字效果。
+   不增加印刷选择器、设置、历史或其他持久状态。
+2. 以原版 Xerox 为基准，H1–H3 使用 `scale 5/1.4`、`-3/-3px` 套印偏移和 `0.28` 原位残影；正文使用
    `scale 1.6/1.25`、`1.3/0.9px` 复影偏移和 `0.25` 复影透明度。两套种子固定为 `6`，
    末尾均应用 `0.05px` 墨迹扩张和 `0.05` 缺墨强度，按用户选定预览的算法生成。
+   两种主题均将位移幅度、复影偏移和透明度、墨迹扩张及缺墨强度乘以 `0.75`，保留频率、种子与滤镜边界。
    无标题卡片在常规预览和 PNG 中也须有可辨认的复印质感，且正文保持可读。
 3. 代码、图片、图表、视觉占位、品牌、来源、页码、装饰和纸纹保持原样。效果只在
    Share Card 内容 DOM 内实现，不修改 Obsidian theme class、CSS variables 或设置。
-4. 分页、预览、Copy 和 Save 共享 Xerox；失败、关闭、重开及并发 Modal 不得产生
+4. 分页、预览、Copy 和 Save 共享所选主题的印迹。失败、关闭、重开及并发 Modal 不得产生
    stale preview、错误导出或跨卡片滤镜串用。
 5. 效果完全本地、确定且自包含，不增加网络、外部字体、provider 调用、资源权限或
    SnapDOM 例外。
 
 ## Consequences
 
-- 用户打开卡片即可分享复印外观；只提升文字印迹，不扩大到纸张或装饰。
+- 两种外观只处理文字印迹，纸张纹理保持原样。
 - SnapDOM 的 SVG `foreignObject` 转成 PNG 时不解析卡片内 `url(#id)` 文字滤镜。
   导出时把相同的本地 SVG 定义改用自包含 `data:image/svg+xml` 引用，完成后恢复
   card-local 引用；不能静默导出看似原纸的图片。
 - renderer 需要 card-local SVG defs、受保护文字遍历和导出引用生命周期。
 - Share Card 入口和字号按本次用户修订由 Product Spec 承接；数据边界、目录、主题、
   字体、尺寸与资源语义保持不变。
-- 真实 Obsidian 验收覆盖直接显示 Xerox、导出一致性和宿主透明回归。
+- 真实 Obsidian 验收覆盖浅色旧书页、深色 Xerox、导出一致性和宿主透明回归。
 
 ## Revisit Trigger
 

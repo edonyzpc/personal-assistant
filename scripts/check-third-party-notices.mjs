@@ -326,6 +326,9 @@ function verifyShareCardFontResource() {
   if (rootPackage.devDependencies?.fontkit !== tools.fontkit) {
     errors.push(`fontkit must be pinned exactly to ${tools.fontkit}.`);
   }
+  if (rootPackage.devDependencies?.fontverter !== tools.fontverter) {
+    errors.push(`fontverter must be pinned exactly to ${tools.fontverter}.`);
+  }
   for (const [packagePath, expectedVersion] of [
     ["node_modules/subset-font", tools.subsetFont],
     ["node_modules/fontverter", tools.fontverter],

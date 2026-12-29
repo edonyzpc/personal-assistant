@@ -309,7 +309,7 @@ describe("Share Card print styles", () => {
             .querySelectorAll(".pa-share-card-print-text")).toHaveLength(0);
     });
 
-    it("uses the owner-selected Xerox heading displacement and registration ghost", () => {
+    it("uses the shared 75% Xerox intensity while retaining fixed inputs", () => {
         const { body, card } = createPrintFixture();
         const report = applyShareCardPrintStyle(asElement(card), asElement(body));
         const definitions = card.querySelectorAll(".pa-share-card-print-defs");
@@ -323,6 +323,11 @@ describe("Share Card print styles", () => {
         const headingFilter = filterElement(definitions[0]!);
         const bodyFilter = filterElement(definitions[1]!);
 
+        expect(SHARE_CARD_BODY_XEROX_PARAMETERS).toMatchObject({
+            lowFrequency: "0.01 0.02", lowOctaves: 2, lowScale: 1.6,
+            highFrequency: "0.6", highOctaves: 2, highScale: 1.25,
+            echoDx: 1.3, echoDy: 0.9, echoOpacity: 0.25, seed: 6,
+        });
         expect(attributes(headingFilter)).toEqual(expect.objectContaining({
             x: "-10%",
             y: "-25%",
@@ -342,66 +347,73 @@ describe("Share Card print styles", () => {
             "feMorphology", "feTurbulence", "feColorMatrix", "feComponentTransfer",
             "feComposite", "feOffset",
         ]);
-        expect(headingFilter.children.slice(0, 9).map((child) => attributes(child))).toEqual([
-            expect.objectContaining({
+        expect(childTags(bodyFilter)).toEqual([
+            "feTurbulence", "feDisplacementMap", "feTurbulence", "feDisplacementMap",
+            "feOffset", "feComponentTransfer", "feComposite",
+            "feMorphology", "feTurbulence", "feColorMatrix", "feComponentTransfer",
+            "feComposite", "feOffset",
+        ]);
+        expect(headingFilter.children.slice(0, 9).map((child) => attributes(child))).toMatchObject([
+            {
+                type: "turbulence",
                 baseFrequency: "0.01 0.02",
                 numOctaves: "2",
                 seed: "6",
-                type: "turbulence",
-            }),
-            expect.objectContaining({
-                in: "SourceGraphic",
-                in2: "lowNoise",
-                result: "warped",
-                scale: "5",
-            }),
-            expect.objectContaining({
+            },
+            { in: "SourceGraphic", in2: "lowNoise", result: "warped" },
+            {
                 in: "SourceGraphic",
                 in2: "warped",
                 operator: "atop",
                 result: "mergedBase",
-            }),
-            expect.objectContaining({
-                baseFrequency: "1",
-                numOctaves: "2",
-                seed: "6",
-            }),
-            expect.objectContaining({
-                in: "mergedBase",
-                in2: "highNoise",
-                result: "grained",
-                scale: "1.4",
-            }),
-            expect.objectContaining({
+            },
+            { type: "turbulence", baseFrequency: "1", numOctaves: "2", seed: "6" },
+            { in: "mergedBase", in2: "highNoise", result: "grained" },
+            {
                 in: "mergedBase",
                 in2: "grained",
                 operator: "atop",
                 result: "offsetBase",
-            }),
-            expect.objectContaining({
-                in: "offsetBase", dx: "-3", dy: "-3", result: "shiftedInk",
-            }),
-            expect.objectContaining({
-                in: "SourceGraphic", result: "registrationGhost",
-            }),
-            expect.objectContaining({
-                in: "shiftedInk", in2: "registrationGhost", operator: "over",
+            },
+            { in: "offsetBase", result: "shiftedInk" },
+            { in: "SourceGraphic", result: "registrationGhost" },
+            {
+                in: "shiftedInk",
+                in2: "registrationGhost",
+                operator: "over",
                 result: "printedInk",
-            }),
+            },
         ]);
-        expect(attributes(headingFilter.children[7]!.children[0]!)).toEqual({
-            type: "linear", slope: "0.28",
+        expect(Number(headingFilter.children[1]!.getAttribute("scale"))).toBeCloseTo(3.75, 6);
+        expect(Number(headingFilter.children[4]!.getAttribute("scale"))).toBeCloseTo(1.05, 6);
+        expect(Number(headingFilter.children[6]!.getAttribute("dx"))).toBeCloseTo(-2.25, 6);
+        expect(Number(headingFilter.children[6]!.getAttribute("dy"))).toBeCloseTo(-2.25, 6);
+        expect(Number(headingFilter.children[7]!.children[0]!.getAttribute("slope")))
+            .toBeCloseTo(0.21, 6);
+
+        expect(attributes(bodyFilter)).toEqual(expect.objectContaining(
+            SHARE_CARD_BODY_XEROX_PARAMETERS.filterBounds,
+        ));
+        expect(attributes(bodyFilter.children[0]!)).toEqual(expect.objectContaining({
+            baseFrequency: "0.01 0.02", numOctaves: "2", seed: "6",
+        }));
+        expect(Number(bodyFilter.children[1]!.getAttribute("scale"))).toBeCloseTo(1.2, 6);
+        expect(attributes(bodyFilter.children[2]!)).toEqual(expect.objectContaining({
+            baseFrequency: "0.6", numOctaves: "2", seed: "6",
+        }));
+        expect(Number(bodyFilter.children[3]!.getAttribute("scale"))).toBeCloseTo(0.9375, 6);
+        expect(Number(bodyFilter.children[4]!.getAttribute("dx"))).toBeCloseTo(0.975, 6);
+        expect(Number(bodyFilter.children[4]!.getAttribute("dy"))).toBeCloseTo(0.675, 6);
+        expect(attributes(bodyFilter.children[5]!.children[0]!)).toEqual({
+            type: "linear", slope: expect.any(String),
         });
-        expect(bodyFilter.children[1]!.getAttribute("scale")).toBe(
-            String(SHARE_CARD_BODY_XEROX_PARAMETERS.lowScale),
-        );
-        expect(bodyFilter.children[3]!.getAttribute("scale")).toBe(
-            String(SHARE_CARD_BODY_XEROX_PARAMETERS.highScale),
-        );
+        expect(Number(bodyFilter.children[5]!.children[0]!.getAttribute("slope")))
+            .toBeCloseTo(0.1875, 6);
+
         expect(report.filterIds).toHaveLength(2);
     });
 
-    it("applies the approved Xerox filter to body-only text without changing its content", () => {
+    it("applies the shared Xerox filter to body-only text without changing its content", () => {
         const { card, body } = createPrintFixture();
         for (const heading of body.querySelectorAll("h1, h2")) heading.remove();
         const beforeText = collectText(body);
@@ -418,46 +430,25 @@ describe("Share Card print styles", () => {
             "feMorphology", "feTurbulence", "feColorMatrix", "feComponentTransfer",
             "feComposite", "feOffset",
         ]);
-        expect(SHARE_CARD_BODY_XEROX_PARAMETERS).toMatchObject({
-            lowFrequency: "0.01 0.02", lowOctaves: 2, lowScale: 1.6,
-            highFrequency: "0.6", highOctaves: 2, highScale: 1.25,
-            echoDx: 1.3, echoDy: 0.9, echoOpacity: 0.25, seed: 6,
-        });
-        expect(attributes(xeroxFilter.children[0]!)).toMatchObject({
-            baseFrequency: "0.01 0.02", numOctaves: "2", seed: "6",
-        });
-        expect(attributes(xeroxFilter.children[2]!)).toMatchObject({
-            baseFrequency: "0.6", numOctaves: "2", seed: "6",
-        });
         expect(attributes(xeroxFilter)).toEqual(expect.objectContaining({
             ...SHARE_CARD_BODY_XEROX_PARAMETERS.filterBounds,
         }));
-        expect(attributes(xeroxFilter.children[1]!)).toEqual(expect.objectContaining({
-            scale: String(SHARE_CARD_BODY_XEROX_PARAMETERS.lowScale),
-        }));
-        expect(attributes(xeroxFilter.children[3]!)).toEqual(expect.objectContaining({
-            scale: String(SHARE_CARD_BODY_XEROX_PARAMETERS.highScale),
-        }));
-        expect(attributes(xeroxFilter.children[4]!)).toEqual(expect.objectContaining({
-            dx: String(SHARE_CARD_BODY_XEROX_PARAMETERS.echoDx),
-            dy: String(SHARE_CARD_BODY_XEROX_PARAMETERS.echoDy),
-        }));
-        expect(attributes(xeroxFilter.children[5]!.children[0]!)).toEqual({
-            type: "linear", slope: String(SHARE_CARD_BODY_XEROX_PARAMETERS.echoOpacity),
-        });
         expect(attributes(xeroxFilter.children[6]!)).toEqual({
             in: "grained", in2: "faintEcho", operator: "over",
             result: "printedInk",
         });
     });
 
-    it("applies the selected ink spread and deterministic toner mask to both text scopes", () => {
+    it("applies the shared 75% ink spread and deterministic toner mask", () => {
         const { body, card } = createPrintFixture();
         applyShareCardPrintStyle(asElement(card), asElement(body));
         for (const definition of card.querySelectorAll(".pa-share-card-print-defs")) {
             const inkStages = filterElement(definition).children.slice(-6);
             expect(inkStages.map((stage) => attributes(stage))).toEqual([
-                { in: "printedInk", operator: "dilate", radius: "0.05", result: "spreadInk" },
+                {
+                    in: "printedInk", operator: "dilate", radius: expect.any(String),
+                    result: "spreadInk",
+                },
                 {
                     type: "turbulence", baseFrequency: ".9", numOctaves: "2",
                     seed: "6", stitchTiles: "noStitch", result: "tonerNoise",
@@ -472,8 +463,11 @@ describe("Share Card print styles", () => {
                 { in: "wornInk", dx: "0", dy: "0" },
             ]);
             expect(attributes(inkStages[3]!.children[0]!)).toEqual({
-                type: "linear", slope: "8", intercept: String(1 - 0.05 * 12),
+                type: "linear", slope: "8", intercept: expect.any(String),
             });
+            expect(Number(inkStages[0]!.getAttribute("radius"))).toBeCloseTo(.0375, 6);
+            expect(Number(inkStages[3]!.children[0]!.getAttribute("intercept")))
+                .toBeCloseTo(.55, 6);
         }
         expect(() => assertShareCardElementIsSelfContained(asElement(card))).not.toThrow();
     });
@@ -483,8 +477,12 @@ describe("Share Card print styles", () => {
         const second = createPrintFixture();
         const repeat = createPrintFixture();
         const firstReport = applyShareCardPrintStyle(asElement(first.card), asElement(first.body));
-        const secondReport = applyShareCardPrintStyle(asElement(second.card), asElement(second.body));
-        const repeatReport = applyShareCardPrintStyle(asElement(repeat.card), asElement(repeat.body));
+        const secondReport = applyShareCardPrintStyle(
+            asElement(second.card), asElement(second.body),
+        );
+        const repeatReport = applyShareCardPrintStyle(
+            asElement(repeat.card), asElement(repeat.body),
+        );
 
         const ids = [
             ...firstReport.filterIds,
@@ -513,7 +511,7 @@ describe("Share Card print styles", () => {
         }
     });
 
-    it("renders final clones without rerunning Markdown and cleans definitions with the card", async () => {
+    it("renders final clones with the shared Xerox intensity for both themes", async () => {
         const renderMock = MarkdownRenderer.render as jest.MockedFunction<
             typeof MarkdownRenderer.render
         >;
@@ -535,31 +533,42 @@ describe("Share Card print styles", () => {
         });
         const page = { content: "# Title\n\nBody", pageIndex: 0, totalPages: 1 };
 
-        const implicitXerox = await renderer.renderPage(page, { theme: "light" });
-        const explicitXerox = await renderer.renderPage(page, {
-            theme: "light",
-            printStyle: "xerox",
-        });
+        const lightXerox = await renderer.renderPage(page, { theme: "light" });
+        const darkXerox = await renderer.renderPage(page, { theme: "dark" });
         const fitsAt14px = await renderer.fits(page.content, 0, {
-            theme: "light",
+            theme: "dark",
             fontSize: 14,
-            printStyle: "xerox",
         });
-        expect(renderMock).toHaveBeenCalledTimes(1);
+        expect(renderMock).toHaveBeenCalledTimes(2);
         expect(fitsAt14px).toBe(true);
-        expect(implicitXerox.bodyEl.querySelectorAll(".pa-share-card-print-text").length)
+        expect(lightXerox.bodyEl.querySelectorAll(".pa-share-card-print-text").length)
             .toBeGreaterThan(0);
-        expect(implicitXerox.cardEl.querySelectorAll(".pa-share-card-print-defs")).toHaveLength(2);
-        expect(explicitXerox.bodyEl.querySelectorAll(".pa-share-card-print-text").length)
+        expect(lightXerox.cardEl.querySelectorAll(".pa-share-card-print-defs"))
+            .toHaveLength(2);
+        expect(Number(filterElement(lightXerox.cardEl
+            .querySelectorAll(".pa-share-card-print-defs")[1]! as unknown as ShareCardTestElement)
+            .children[1]!
+            .getAttribute("scale"))).toBeCloseTo(1.2, 6);
+        expect(darkXerox.bodyEl.querySelectorAll(".pa-share-card-print-text").length)
             .toBeGreaterThan(0);
-        expect(explicitXerox.cardEl.querySelectorAll(".pa-share-card-print-defs")).toHaveLength(2);
-        expect(() => assertShareCardElementIsSelfContained(explicitXerox.cardEl)).not.toThrow();
+        expect(darkXerox.cardEl.querySelectorAll(".pa-share-card-print-defs"))
+            .toHaveLength(2);
+        expect(Number(filterElement(darkXerox.cardEl
+            .querySelectorAll(".pa-share-card-print-defs")[1]! as unknown as ShareCardTestElement)
+            .children[1]!
+            .getAttribute("scale"))).toBeCloseTo(1.2, 6);
+        expect(
+            () => assertShareCardElementIsSelfContained(lightXerox.cardEl),
+        ).not.toThrow();
+        expect(
+            () => assertShareCardElementIsSelfContained(darkXerox.cardEl),
+        ).not.toThrow();
         expect(document.documentElement.classList.contains("theme-dark")).toBe(true);
 
-        implicitXerox.cleanup();
-        explicitXerox.cleanup();
-        expect(implicitXerox.cardEl.isConnected).toBe(false);
-        expect(explicitXerox.cardEl.isConnected).toBe(false);
+        lightXerox.cleanup();
+        darkXerox.cleanup();
+        expect(lightXerox.cardEl.isConnected).toBe(false);
+        expect(darkXerox.cardEl.isConnected).toBe(false);
         expect(document.body.querySelectorAll(".pa-share-card-capture-host")).toHaveLength(0);
         renderer.cleanup();
     });

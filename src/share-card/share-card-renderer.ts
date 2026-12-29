@@ -13,7 +13,6 @@ import {
 import {
     attachShareCardRenderPlan,
     type CardPage,
-    type ShareCardPrintStyle,
     type ShareCardRenderPlan,
     type ShareCardRenderPlanSegment,
     type ShareCardTheme,
@@ -186,7 +185,7 @@ const TABLE_FIT_PRINT_INSET = 8;
 
 export interface ShareCardRenderOptions {
     theme: ShareCardTheme;
-    printStyle?: ShareCardPrintStyle;
+    useMaShanZheng?: boolean;
     sourceLabel?: string;
     sourcePath?: string;
     sharerName?: string;
@@ -651,6 +650,7 @@ export class ShareCardRenderer {
         const key = JSON.stringify([
             page.content,
             options.theme,
+            options.theme === "light" && options.useMaShanZheng === true,
             options.sourceLabel ?? "",
             options.sourcePath ?? "",
         ]);
@@ -1058,6 +1058,9 @@ export class ShareCardRenderer {
             "pa-share-card-static",
             options.theme === "dark" ? "is-dark" : "is-light",
         );
+        if (options.theme === "light" && options.useMaShanZheng) {
+            cardEl.classList.add("is-light-ma-shan-zheng");
+        }
         cardEl.style.backgroundImage = `url("${getPaperDataUri(options.theme)}")`;
 
         if (options.fontSize) {
@@ -1067,15 +1070,17 @@ export class ShareCardRenderer {
             );
         }
 
-        const ornamentTl = this.ownerDocument.win.createDiv();
-        ornamentTl.classList.add("pa-share-card-ornament", "is-top-left");
-        ornamentTl.appendChild(createShareCardOrnament(this.ownerDocument));
-        cardEl.appendChild(ornamentTl);
+        if (options.theme === "dark") {
+            const ornamentTl = this.ownerDocument.win.createDiv();
+            ornamentTl.classList.add("pa-share-card-ornament", "is-top-left");
+            ornamentTl.appendChild(createShareCardOrnament(this.ownerDocument));
+            cardEl.appendChild(ornamentTl);
 
-        const ornamentBr = this.ownerDocument.win.createDiv();
-        ornamentBr.classList.add("pa-share-card-ornament", "is-bottom-right");
-        ornamentBr.appendChild(createShareCardOrnament(this.ownerDocument));
-        cardEl.appendChild(ornamentBr);
+            const ornamentBr = this.ownerDocument.win.createDiv();
+            ornamentBr.classList.add("pa-share-card-ornament", "is-bottom-right");
+            ornamentBr.appendChild(createShareCardOrnament(this.ownerDocument));
+            cardEl.appendChild(ornamentBr);
+        }
 
         cardEl.appendChild(bodyEl);
 
@@ -1140,6 +1145,7 @@ function preparedPageKey(page: CardPage): string {
 function staticPrototypeKey(options: Omit<ShareCardRenderOptions, "host">): string {
     return JSON.stringify([
         options.theme,
+        options.theme === "light" && options.useMaShanZheng === true,
         options.sourceLabel ?? "",
         options.sourcePath ?? "",
     ]);

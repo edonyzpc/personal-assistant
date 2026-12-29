@@ -92,11 +92,12 @@ SOFTWARE.
 
 ## Share Card Paper Texture Provenance
 
-The two fixed Share Card paper textures were generated as PNGs with
-`@paper-design/shaders@0.0.81` (PaperTexture). The plugin embeds lossless
-WebP data URIs that preserve the original RGBA pixels.
-The dark version maps the same fold field to the PA night-pine palette. The
-plugin does not bundle or execute the Shader library. Exact image identities,
+Both Share Card themes use an original offline texture with fine paper grain
+and faint show-through. The dark card blends 75% of this texture in the PA
+night-pine palette with 25% of the original folded paper generated with
+`@paper-design/shaders@0.0.81` (PaperTexture).
+The plugin embeds lossless WebP data URIs and does not bundle or run the
+Shader library. Exact image identities,
 palette and generation details are in the
 [paper palette and frozen provenance](docs/architecture/share-card-architecture.md#paper-palette-and-frozen-provenance).
 The generation package's [Apache-2.0 license](licenses/paper-shaders-Apache-2.0.txt)
@@ -118,7 +119,7 @@ output size, SHA-256, and their complete redistribution license.
 - Upstream SHA-256: `78aa7a328fd974df2d688c8a9fd74a33d8334dfa84ab24d9d11efb2ffc464117`
 - Coverage input: `scripts/share-card-font-codepoints.txt` (SHA-256 `0b50362f17c443a0b642a5daff21b24937be1cb10b6bd8d9c92dd7ccf4a23a83`)
 - Generated output: `src/share-card/source-han-serif-sc-subset.woff2` (1034300 bytes; SHA-256 `065c6df71260eaf1d40fe8d30bc751d2cfac691f5b47cc30138b72a79ae18b46`)
-- Generator: `scripts/build-share-card-font.mjs`; `subset-font@2.5.0`; `fontkit@2.0.4`
+- Generator: `scripts/build-share-card-font.mjs`; `subset-font@2.5.0`; `fontkit@2.0.4`; `fontverter@2.0.0`
 - License source: `licenses/source-han-serif-OFL-1.1.txt`
 
 ~~~text

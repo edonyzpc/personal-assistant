@@ -70,8 +70,8 @@ describe("Share Card SVG assets", () => {
 
 describe("Share Card frozen paper", () => {
     it.each([
-        ["light", 286660, "07d16d922f5a41eed727cbfa7676fbe1e0ccf645963a36b0ddc34b345b893c67"],
-        ["dark", 186846, "026f91339fe17cf67d8714debae9676d6e147f7d03d45cedec095b0f72681a1e"],
+        ["light", 235398, "01e6085839ca73bc87148539455fa1bd18ea378484425a90396349ea8a236b16"],
+        ["dark", 212288, "916253918acd57699a5c1d2c898d19b378d3a5d42d44a3e981663d14afc626f5"],
     ] as const)("preserves the approved %s paper as lossless WebP with native dimensions", (theme, size, sha256) => {
         const uri = getPaperDataUri(theme);
         expect(uri.startsWith("data:image/webp;base64,")).toBe(true);

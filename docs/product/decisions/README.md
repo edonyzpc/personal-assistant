@@ -1,7 +1,7 @@
 # Product Decision Index
 
 Document status: Current
-Updated: 2026-12-25
+Updated: 2026-12-28
 Authority: 需要完整 rationale 的 repo-local PA Decision Record 索引。
 
 [Active Decision Register](../active-decisions.md) 提供跨 feature 摘要；本目录保存重要决定的 Context、Options、Decision、Consequences 与 Revisit trigger。新建记录使用 [Decision template](../../development/templates/decision.md)。
@@ -61,7 +61,7 @@ Authority: 需要完整 rationale 的 repo-local PA Decision Record 索引。
 | DEC-039 | Behavior-preserving plugin shell refactor | Accepted | 保持完整正常功能，按状态/资源所有权逐片迁移；限定 Pagelet、metadata、Callout 生命周期修复，性能不设改进目标 | [Record](./dec-039-plugin-shell-refactor.md) |
 | DEC-038 | Chat image generation and unified image connection | Accepted | Wan 创建/参考/编辑、后台恢复、确切版本与复制下载；Chat/Featured Image 统一连接；透明确认与删聊天仅留文件 | [Record](./dec-038-chat-image-generation.md) |
 | DEC-037 | PA Agent essential capabilities | Accepted | 基础工具自主规划；日期口径由主 Agent 按上下文选择；官方 API 优先 | [Record](./dec-037-pa-agent-essential-capabilities.md) |
-| DEC-036 | Share Card per-export print styles | Accepted | 每次 Modal 默认原纸且不记忆；轻印/复印分层处理标题与正文，保护代码、视觉、品牌和宿主主题，并保持 preview/Copy/Save 一致 | [Record](./dec-036-share-card-print-styles.md) |
+| DEC-036 | Share Card 统一复印强度 | Accepted | Xerox 深浅色均为 75%。预览和导出一致，保护代码、视觉、品牌和宿主主题 | [Record](./dec-036-share-card-print-styles.md) |
 | DEC-035 | Bounded cleanup and Pagelet scope retirement | Accepted | 旧 Panel 范围退役；Deep Discover、来源及外围功能保留，指定旧命令与专用链由 DEC-075 局部接续 | [Record](./dec-035-bounded-cleanup-and-pagelet-scope-retirement.md) |
 | DEC-034 | Unified Agent task execution | Accepted | B-135 已交付的主 Agent 语义、个性化取材、来源准入、作品交付、恢复与兼容边界；历史验证已归档 | [Record](./dec-034-unified-agent-task-execution.md) |
 | DEC-033 | Simple settings and unified defaults | Accepted | B-106 必要机制内置；2026-09-09 修订的长期提取与本地习惯学习默认开启、独立退出和旧值迁移已由 B-135 交付；废弃规则仍只限明确撤销项 | [Record](./dec-033-simple-settings-and-unified-defaults.md) |
@@ -80,7 +80,7 @@ Authority: 需要完整 rationale 的 repo-local PA Decision Record 索引。
 | DEC-023 | Shared non-blocking first-use notice for bounded Pagelet provider paths | Accepted | Pagelet provider trust, foreground Review actual-source classification, narrow background preload envelope, high-risk-first-call disclosure, and capability opt-out boundary | [Record](./dec-023-shared-pagelet-provider-first-use.md) |
 | DEC-024 | Count cold Quiet Recall semantic retrieval in its existing actual-call budget | Accepted | Pure-semantic candidate discovery, zero-call boundary, and metadata fallback semantics | [Record](./dec-024-quiet-recall-cold-semantic-retrieval.md) |
 | DEC-025 | Consumption-aware Pagelet delivery and empty-state Action Ring | Accepted | Device-local seen suppression；four-action Ring with visible EN/ZH localized labels；Desktop/iPad inward-arc-first with whole-group compact fallback；iPhone full-row/whole-column responsive layout | [Record](./dec-025-consumption-aware-pagelet-delivery.md) |
-| DEC-026 | Local, explicit full-fidelity Share Card export | Accepted | Four entries including Ring selection-first/current-note fallback；valid-YAML/basename projection；graphic brand/local data-URL font；single-page enlarge and multi-page adaptive batch font；per-Modal output folder；exact SnapDOM 2.23.2；no proxy | [Record](./dec-026-local-share-card.md) |
+| DEC-026 | Local, explicit full-fidelity Share Card export | Accepted | 选区与笔记分享，含 Action Ring 和笔记菜单。深浅色优先系统楷体，回退随包思源宋体。短单页自动放大，多页保持 24px。SnapDOM 2.23.2 本地导出，禁用代理 | [Record](./dec-026-local-share-card.md) |
 | DEC-027 | Bounded, convergence-aware retrieval recovery | Accepted | Owner-selected `CHAR-PHRASE` profile；bounded rerank/PPR/retry；B-125 software proxy、Win32 scoped exclusion、independent evidence slices and 3–4 targeted current-iPhone canaries；implementation/validation and per-flag rollout disposition closed；DEC-031 now extends B-125 with the shipping default；33/47、p95/profiler certification remains in B-127 | [Record](./dec-027-bounded-retrieval-recovery.md) |
 | DEC-028 | Silent Memory auto-prepare for first-use | Accepted | Owner-approved 2026-08-11 first-Chat exception plus same-day option 1: unknown IndexedDB marker truth blocks destructive reset/provider work; failed/cancelled rebuilds retain their original reason, failed admission rolls back to non-ready, and recovery/manual paths still block | [Record](./dec-028-silent-memory-auto-prepare.md) |
 | DEC-029 | Inline AI setup and first Settings focus | Accepted | Owner-approved 2026-08-23 scoped B-126 slice: three built-in Chat presets, token-only/existing-token preservation, explicit token probe, compensated save, and first-Settings focus. DEC-089 replaces the expansion rule | [Record](./dec-029-inline-ai-setup-and-settings-focus.md) |

@@ -157,7 +157,12 @@ describe("ShareCardModal", () => {
         expect(appearanceLabel.getAttribute("for")).toBe(appearanceSelect.id);
         expect(appearanceSelect.value).toBe("auto");
         expect(appearanceSelect.children.map((option) => [option.value, option.textContent]))
-            .toEqual([["auto", "Use Obsidian theme"], ["light", "Light"], ["dark", "Dark"]]);
+            .toEqual([
+                ["auto", "Use Obsidian theme"],
+                ["light", "Light"],
+                ["light-ma-shan-zheng", "Light · Ma Shan Zheng (unavailable)"],
+                ["dark", "Dark"],
+            ]);
         expect(appearanceSelect.disabled).toBe(true);
         emitAppearanceChange(appearanceSelect, "auto");
         expect(viewport.hidden).toBe(true);
@@ -281,7 +286,7 @@ describe("ShareCardModal", () => {
         expect(document.body.querySelector(".pa-share-card-zoom")).toBeNull();
     });
 
-    it("opens directly with Xerox preview and export without a style selector", async () => {
+    it("opens directly with the theme-selected appearance and no print-style selector", async () => {
         const document = new ShareCardTestDocument();
         const renderer = createRenderer(document, []);
         const exporter = createExporter();
@@ -302,13 +307,13 @@ describe("ShareCardModal", () => {
         expect(document.body.textContent).not.toContain("Light print");
         expect(renderer.renderPage).toHaveBeenCalledWith(
             expect.anything(),
-            expect.objectContaining({ printStyle: "xerox" }),
+            expect.objectContaining({ theme: "light" }),
         );
         expect(createExporterForAppearance).toHaveBeenCalledWith(
             expect.anything(),
             expect.anything(),
             renderer,
-            expect.objectContaining({ printStyle: "xerox" }),
+            expect.objectContaining({ theme: "light" }),
         );
         const modalData = (modal as unknown as { data: ShareCardData }).data;
         expect(JSON.stringify(modalData)).not.toContain("printStyle");
@@ -326,7 +331,7 @@ describe("ShareCardModal", () => {
         expect(document.body.querySelector(".pa-share-card-print-style-group")).toBeNull();
         expect(renderer.renderPage).toHaveBeenLastCalledWith(
             expect.anything(),
-            expect.objectContaining({ printStyle: "xerox" }),
+            expect.objectContaining({ theme: "light" }),
         );
         modal.onClose();
     });
@@ -470,6 +475,86 @@ describe("ShareCardModal", () => {
         modal.onClose();
         expect(registerFont).toHaveBeenCalledTimes(2);
         expect(unregisterFont).toHaveBeenCalledTimes(2);
+    });
+
+    it("prepares the local Ma Shan Zheng appearance only after an independent font probe", async () => {
+        const {
+            document, renderer, createExporterForAppearance, paginate, modal,
+        } = createSharerModalFixture(1);
+        const fontFaces = installMaShanZhengFontFace(document, async () => ({ status: "loaded" }));
+        modal.onOpen();
+        await flushShareCardTasks();
+        const select = document.body.querySelector(".pa-share-card-appearance-select")!;
+        const maShanZhengOption = select.children[2]!;
+        expect(fontFaces).toEqual([
+            {
+                family: "Ma Shan Zheng",
+                source: 'local("Ma Shan Zheng"), local("Ma Shan Zheng Regular"), local("MaShanZheng-Regular")',
+            },
+        ]);
+        expect(maShanZhengOption.disabled).toBe(false);
+        expect(maShanZhengOption.textContent).toBe("Light · Ma Shan Zheng");
+
+        emitAppearanceChange(select, "light-ma-shan-zheng");
+        await flushShareCardTasks();
+        expect(renderer.renderPage).toHaveBeenLastCalledWith(
+            expect.anything(),
+            expect.objectContaining({
+                theme: "light",
+                useMaShanZheng: true,
+            }),
+        );
+        expect(paginate).toHaveBeenCalledTimes(2);
+        expect(createExporterForAppearance).toHaveBeenLastCalledWith(
+            expect.anything(), expect.anything(), renderer,
+            expect.objectContaining({ theme: "light", useMaShanZheng: true }),
+        );
+
+        emitAppearanceChange(select, "light");
+        await flushShareCardTasks();
+        expect(renderer.renderPage).toHaveBeenLastCalledWith(
+            expect.anything(),
+            expect.objectContaining({ theme: "light", useMaShanZheng: false }),
+        );
+        expect(paginate).toHaveBeenCalledTimes(3);
+
+        emitAppearanceChange(select, "light-ma-shan-zheng");
+        await flushShareCardTasks();
+
+        emitAppearanceChange(select, "auto");
+        await flushShareCardTasks();
+        expect(renderer.renderPage).toHaveBeenLastCalledWith(
+            expect.anything(),
+            expect.objectContaining({ theme: "light", useMaShanZheng: false }),
+        );
+        expect(paginate).toHaveBeenCalledTimes(5);
+
+        modal.onClose();
+        modal.onOpen();
+        await flushShareCardTasks();
+        expect(document.body.querySelector(".pa-share-card-appearance-select")!.value).toBe("auto");
+        expect(renderer.renderPage).toHaveBeenLastCalledWith(
+            expect.anything(),
+            expect.objectContaining({ theme: "light", useMaShanZheng: false }),
+        );
+        expect(fontFaces).toHaveLength(2);
+        modal.onClose();
+    });
+
+    it("keeps the local Ma Shan Zheng option disabled when the font is unavailable", async () => {
+        const { document, renderer, modal } = createSharerModalFixture(1);
+        installMaShanZhengFontFace(document, async () => {
+            throw new Error("Font unavailable");
+        });
+        modal.onOpen();
+        await flushShareCardTasks();
+        const select = document.body.querySelector(".pa-share-card-appearance-select")!;
+        const maShanZhengOption = select.children[2]!;
+
+        expect(maShanZhengOption.disabled).toBe(true);
+        expect(maShanZhengOption.textContent).toBe("Light · Ma Shan Zheng (unavailable)");
+        expect(renderer.renderPage).toHaveBeenCalledTimes(1);
+        modal.onClose();
     });
 
     it("freezes appearance changes through preparation and page navigation", async () => {
@@ -732,7 +817,7 @@ describe("ShareCardModal", () => {
         finishRender(null);
         await flushShareCardTasks();
         const pendingCall = renderer.renderPage.mock.calls[1];
-        expect(pendingCall?.[1].printStyle).toBe("xerox");
+        expect(pendingCall?.[1].theme).toBe("light");
         const pendingHandle = await (renderer.renderPage.mock.results[1]!.value as Promise<{
             cleanup: jest.Mock;
         }>);
@@ -1988,6 +2073,24 @@ function emitShareCardInput(
 ): void {
     inputEl.value = value;
     for (const listener of [...inputEl.listeners.get("input") ?? []]) listener();
+}
+
+function installMaShanZhengFontFace(
+    document: ShareCardTestDocument,
+    load: () => Promise<unknown>,
+): Array<{ family: string; source: string }> {
+    const fontFaces: Array<{ family: string; source: string }> = [];
+    class TestFontFace {
+        constructor(family: string, source: string) {
+            fontFaces.push({ family, source });
+        }
+
+        load(): Promise<unknown> {
+            return load();
+        }
+    }
+    (document.defaultView as { FontFace?: unknown }).FontFace = TestFontFace;
+    return fontFaces;
 }
 
 function emitAppearanceChange(inputEl: ShareCardTestElement, value: string): void {

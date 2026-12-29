@@ -1,14 +1,14 @@
 # PA Share Card Product Spec
 
 Document status: Approved
-Updated: 2026-12-25
+Updated: 2026-12-28
 Work item: B-124
 Decision: [DEC-026 — Share Card 采用本地、显式导出的完整渲染卡片](../decisions/dec-026-local-share-card.md)
 Authority: Share Card 的入口、可分享内容、视觉、分页、导出、失败、数据与兼容性边界。
 
 > [!note] Owner amendment 2026-10-16 — Appearance control
-> 用户要求增加外观配置并保持控制页布局。当前Modal提供跟随Obsidian、浅色、深色
-> 三种选择；默认跟随且不持久化，布局沿用现有字段列，详见B-124/REQ-15、B-124/AC-15。
+> 用户要求增加外观配置并保持控制页布局。原有跟随 Obsidian、浅色、深色三项，
+> 于 2026-12-28 增加浅色本地马善政。默认跟随且不持久化，详见 B-124/REQ-15、B-124/AC-15。
 > 这项新要求接续此前“打开时锁定宿主主题”的默认行为，纸面和导出边界继续保持。
 
 > [!note] Owner amendment 2026-10-16 — Control UI
@@ -116,20 +116,24 @@ Authority: Share Card 的入口、可分享内容、视觉、分页、导出、�
   insight text；重复字段只输出一次，不加入隐藏 diagnostics、action、provider metadata
   或来源路径。
 - B-124/REQ-03: v1 卡片固定为 `540×720` CSS px、DPR 2 PNG（`1080×1440`），提供
-  纸灰 light 与夜松墨 dark 两种样式，默认由Modal打开时当前主题选定，也可按REQ-15
-  在当前Modal内切换。两张背景内嵌为无损 WebP，解码后与各自原始 PNG 逐像素一致，
-  保留固定十字折痕和纤维纸纹，深色高光/暗面保持松墨色相，不叠加旧平铺噪声。
+  旧书页 light 与夜松墨 dark 两种样式，默认由Modal打开时当前主题选定，也可按REQ-15
+  在当前Modal内切换。两张背景内嵌为无损 WebP。浅色用米灰色纸纹与不可辨字的透印，
+  无折痕、角饰和圆角描边。短文左对齐，正文整体垂直居中，两段也使用常规段距，
+  不增加编号或改变原文。深色将旧书页纹理调为夜松墨，混入 25% 的原折痕纸面，
+  保留米白文字、枝叶和圆角。两色共用 Markdown 层级和按字号调整的列表缩进，
+  行内代码略小于周围文字，保持等宽和换行能力。两色文字均使用
+  [原复印效果的 75%](./pa-share-card-print-styles-product-spec.md)，均不叠平铺噪声。
   正文、引用、强调和细线采用[已确认配色](../../architecture/share-card-architecture.md#paper-palette-and-frozen-provenance)，
   纸面就绪失败时可重试，不静默导出缺失纸面的卡片；不增加运行时 Shader 或远程请求。
   每页有一致内容区、细 divider、PA 图形 logo + `Personal Assistant`
   品牌和必要页码；预览同时响应 modal/viewport 的宽度和高度，常见窗口应与保存路径、
   主要操作同屏，极小窗口优先保证操作可见并允许预览滚动。点击预览可放大当前页
   查看细节，关闭后返回原状态；放大仅影响检查视图，导出尺寸不受预览缩放影响。
-  非代码文字以 Source Han Serif 为主字体，并只能从随插件提供的
-  本地字体字节生成的 `data:` URL 加载；不得引用外部字体 URL/CDN 或发起字体网络请求。
-  固定子集未覆盖的 Unicode 字符使用同字号的设备本地 serif glyph fallback；这不允许
-  外部字体发现或请求，也不替代主字体加载。主字体加载/就绪失败必须显示可重试错误，
-  不得静默换成系统/外部字体后冒充固定设计。
+  深浅色中文默认优先使用系统楷体，没有楷体或缺字时回退到现有随包思源宋体。
+  仅显式选择浅色马善政时在系统楷体之前尝试本机马善政，缺字沿用默认回退。
+  混排的英文、数字优先使用本地西文字体，保留原文标点、空格和代码样式。
+  插件只内嵌思源宋体，通过本地 `data:` URL 加载，失败时显示
+  可重试错误。其余未覆盖字符沿用同字号设备 serif 回退。禁止外部字体发现与网络请求。
 - B-124/REQ-04: 渲染型 Markdown 支持 headings、paragraphs、emphasis、lists、quotes、
   links、inline/fenced code 及可捕获的视觉内容。分页必须使用最终 card CSS 的实际 rendered height，优先语义
   块边界；超高单块可继续拆分但不得丢字、重排页序或产生空页。原始内容不得因
@@ -177,7 +181,7 @@ Authority: Share Card 的入口、可分享内容、视觉、分页、导出、�
   `scale:2`、`dpr:1`、`type:"png"`、`useProxy:""`、`embedFonts:false`、
   `reconcile:false`、`outerShadows:false`、`resolvePicturePlaceholders:false` 与
   `cache:"disabled"`。PA 必须在交给它之前用 Obsidian/Vault API 本地化显式资源并生成
-  完整性报告；Source Han Serif 同样必须在 capture 前成为本地 `data:` font，SnapDOM
+  完整性报告；随包思源宋体必须在 capture 前成为本地 `data:` font，SnapDOM
   不得直接请求剩余 HTTP(S) 资源或任何外部 font。只有用户点击 Save 才产生 Vault PNG；
   失败后重试仍由用户决定。
 - B-124/REQ-10: Desktop、iOS 与 Android 共享核心逻辑；clipboard capability 按当前
@@ -230,7 +234,9 @@ Authority: Share Card 的入口、可分享内容、视觉、分页、导出、�
   调试控件；不改变 REQ-11 的临时署名、清空恢复和导出期间冻结语义。
 
 - B-124/REQ-15: 控制页增加带真实label关联的“外观” / `Appearance` 原生选择框，
-  可选“跟随Obsidian” / `Use Obsidian theme`、浅色 / `Light`、深色 / `Dark`。
+  可选“跟随 Obsidian” / `Use Obsidian theme`、浅色 / `Light`、
+  浅色 · 马善政 / `Light · Ma Shan Zheng`、深色 / `Dark`。
+  本机无法使用马善政时标记不可用并禁选，不内嵌或下载该字体。两种浅色互切也要重新测量和分页。
   每次打开默认跟随；打开及切回跟随时解析所属Obsidian窗口的主题，不订阅宿主
   后续变化，不修改Obsidian外观或持久化偏好。显式选择后即准备并显示对应主题，
   原有署名、目录保留，当前页在新页数范围内保留或收敛至最后有效页。
@@ -243,7 +249,7 @@ Authority: Share Card 的入口、可分享内容、视觉、分页、导出、�
 ### Non-goals
 
 - NG-01: 不做通用笔记/页面截图、整段 Chat transcript、Bubble/Pet 或 Obsidian UI 捕获。
-- NG-02: 不提供模板编辑器、比例/字体/产品品牌/持久保存目录或名字设置、上传自定义
+- NG-02: 不提供模板编辑器、比例/自定义字体/产品品牌/持久保存目录或名字设置、上传自定义
   logo、无品牌导出或历史卡片库；本次Modal内的临时目录、分享者名字及外观选择不属于持久设置。
 - NG-03: 不把图片上传到社媒、云盘或外部服务，不接入 account/system share flow。
 - NG-04: 不保证任意第三方插件交互视图、DRM/跨域受限资源或持续动画都能无损捕获；
@@ -318,14 +324,16 @@ flowchart TD
   leaf 的非空选区优先，否则使用其未保存正文；无匹配 editor 时读取菜单文件，不能
   混用其他 active note。空正文/读取失败提供可恢复提示，插件卸载后的读取结果不再
   打开 Modal。非 Markdown 或目录不显示该项。
-- B-124/AC-04: light/dark 预览和 PNG 均显示图形 logo 与 `Personal Assistant`；Source Han
-  Serif 只由本地 data URL 提供，font network request 为 0。窄桌面/
+- B-124/AC-04: light/dark 预览和 PNG 均显示图形 logo 与 `Personal Assistant`；切换后纸面、
+  字体和印迹一致，中文、英文、数字和标点混排不改写原文，字体网络请求为 0。窄桌面/
   移动 viewport 可完整查看预览与 44px actions；常见窗口无需滚动即可发现保存路径和
   主要操作，极小窗口仍优先保证操作可见。点击预览放大后可查看当前页细节，退出后
   回到原缩略图；导出 blob 为 `1080×1440`。覆盖
   `24px` 的多页 fixture 证明不会为减少页数而缩小正文；短单页 fixture 覆盖
   `26/28/30/32px` 最大可容纳选择、候选失败回退，以及 preview/copy/save 整批一致。
-- B-124/AC-05: 覆盖中英文、列表、引用、代码块、长段落与 50+ 行内容的测试证明顺序
+- B-124/AC-05: 两种主题的两段与三段短文均使用常规段距。混排保留标题、完整列表标记与序号、
+  引用和行内代码，长标识符可换行，代码块的行高不随正文放大。
+  覆盖中英文、列表、引用、代码块、长段落与 50+ 行内容的测试证明顺序
   保持、无丢字/空页；代表内容超过 50,000 字符且超过 24 页时仍完整到末尾，
   preview/copy/save 使用同一完整批次；运行时测量 smoke 证明每页 body 无 vertical overflow。
   明确成对的 `***...***` 与 `___...___` 跨页用例证明原始 source offset、文本顺序及
@@ -385,7 +393,8 @@ flowchart TD
   测试与部署后桌面/移动模拟的布局和交互分别记录；无内容或导出算法变化时不重跑
   整篇长文分页或全部媒体导出。独立原型、DOM/API 和原生交互证据须明确区分。
 
-- B-124/AC-15: 默认跟随与所属窗口主题一致；浅色、深色和返回跟随可正确更新
+- B-124/AC-15: 默认跟随与所属窗口主题一致。马善政仅在本机可用时启用，
+  切回默认浅色、深色或跟随后不再使用马善政。每次切换可正确更新
   renderer与exporter使用的外观。名字、目录和有效页位置保留，导出busy时不能
   切换，准备/预览失败后不导出旧批次，关闭中止后不回写；字体持有计数不会随切换
   累积，重开恢复默认跟随。中英标签/选项关联准确，桌面字段对齐，320/390px下

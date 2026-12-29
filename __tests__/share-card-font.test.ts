@@ -21,10 +21,14 @@ interface TestFontDocument {
 }
 
 describe("Share Card bundled font lifecycle", () => {
-    it("keeps the bundled face primary for all non-code card labels", () => {
+    it("uses the shared local-serif stack with the bundled fallback", () => {
         const css = readFileSync("src/custom.pcss", "utf8");
 
-        expect(css).toContain('font-family: "PA Share Serif", serif;');
+        expect(css).toMatch(
+            /\.pa-share-card \{[^}]*font-family:\s*Georgia, "Times New Roman", "Kaiti SC", STKaiti, KaiTi, "PA Share Serif", serif;/u,
+        );
+        expect(css).not.toMatch(/\.pa-share-card\.is-light \{[^}]*font-family/u);
+        expect(css).not.toMatch(/\.pa-share-card\.is-dark \{[^}]*font-family/u);
         expect(css).toMatch(
             /\.pa-share-card \.pa-share-card-body[\s\S]*?\.pa-share-card \.pa-share-card-footer \*[\s\S]*?font-family: inherit;/u,
         );

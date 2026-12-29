@@ -403,6 +403,55 @@ describe("ShareCardRenderer", () => {
         expect(codeBlockRules).toMatch(/overflow:\s*hidden\s*;/u);
     });
 
+    it("shares old-page typography while preserving light-only refinements", () => {
+        const css = readFileSync(resolve(process.cwd(), "src/custom.pcss"), "utf8");
+
+        expect(css).toMatch(
+            /\.pa-share-card\.is-light \{[^}]*--pa-share-card-text:\s*#191610;[^}]*background-color:\s*#cfccb8;[^}]*border:\s*0;[^}]*border-radius:\s*0;/u,
+        );
+        expect(css).toMatch(
+            /\.pa-share-card\.is-light\.is-light-ma-shan-zheng \{[^}]*font-family:\s*Georgia, "Times New Roman", "Ma Shan Zheng", "Kaiti SC", STKaiti, KaiTi, "PA Share Serif", serif;/u,
+        );
+        expect(css).toMatch(
+            /\.pa-share-card\.is-light \.pa-share-card-body \{[^}]*line-height:\s*1\.45;[^}]*letter-spacing:\s*\.038em;/u,
+        );
+        expect(css).toMatch(/\.pa-share-card \{[^}]*letter-spacing:\s*0\.01em;/u);
+        expect(css).toMatch(/\.pa-share-card-body \{[^}]*line-height:\s*1\.55;/u);
+        expect(css).toMatch(/\.pa-share-card-body h2 \{[^}]*font-size:\s*1\.3em;/u);
+        expect(css).toMatch(/\.pa-share-card-body ul \{[^}]*padding-left:\s*1\.1em;/u);
+        expect(css).toMatch(/\.pa-share-card-body ol \{[^}]*padding-left:\s*2\.1em;/u);
+        expect(css).toMatch(
+            /\.pa-share-card-body li::marker \{[^}]*font-size:\s*\.82em;[^}]*letter-spacing:\s*normal;/u,
+        );
+        expect(css).toMatch(
+            /\.pa-share-card-body \{[^}]*justify-content:\s*center;/u,
+        );
+        expect(css).toMatch(
+            /\.pa-share-card-body p,\s*\.pa-share-card-body ul,\s*\.pa-share-card-body ol,\s*\.pa-share-card-body blockquote,\s*\.pa-share-card-body pre \{[^}]*margin:\s*0 0 12px;/u,
+        );
+        expect(css).toMatch(
+            /\.pa-share-card-body > :last-child \{[^}]*margin-bottom:\s*0;/u,
+        );
+        expect(css).not.toMatch(
+            /\.pa-share-card\.is-light \.pa-share-card-body:has\(> p:first-child \+ p:last-child\)/u,
+        );
+        expect(css).toMatch(
+            /\.pa-share-card-body code:not\(pre code\) \{[^}]*font-size:\s*\.8em;[^}]*line-height:\s*1\.25;[^}]*background:\s*var\(--pa-share-card-inline-code-background\);/u,
+        );
+        expect(css).toMatch(
+            /\.pa-share-card-body pre \{[^}]*font-size:\s*12px;[^}]*line-height:\s*19px;/u,
+        );
+        expect(css).toMatch(
+            /\.pa-share-card\.is-light \{[^}]*--pa-share-card-inline-code-background:\s*rgba\(66, 55, 28, \.09\);/u,
+        );
+        expect(css).toMatch(
+            /\.pa-share-card\.is-dark \{[^}]*--pa-share-card-inline-code-background:\s*rgba\(181, 215, 195, \.095\);/u,
+        );
+        expect(css).toMatch(
+            /\.pa-share-card\.is-light \.pa-share-card-footer \{[^}]*color:\s*#595444;[^}]*opacity:\s*\.78;/u,
+        );
+    });
+
     it.each(["light", "dark"] as const)("uses the full %s paper background without a noise overlay", async (theme) => {
         const document = new ShareCardTestDocument();
         const renderer = new ShareCardRenderer({} as App, asDocument(document), {
@@ -414,6 +463,63 @@ describe("ShareCardRenderer", () => {
         expect(handle.cardEl.style.backgroundImage === `url("${getPaperDataUri(theme)}")`).toBe(true);
         expect(handle.cardEl.querySelector(".pa-share-card-noise")).toBeNull();
         handle.cleanup();
+        renderer.cleanup();
+    });
+
+    it("renders light without corner ornaments", async () => {
+        const document = new ShareCardTestDocument();
+        const renderer = new ShareCardRenderer({} as App, asDocument(document), {
+            waitForFrame: async () => undefined,
+        });
+        const handle = await renderer.renderPage(
+            { content: "quiet capture", pageIndex: 0, totalPages: 1 },
+            { theme: "light" },
+        );
+
+        expect(handle.cardEl.classList.contains("is-light")).toBe(true);
+        expect(handle.cardEl.querySelectorAll(".pa-share-card-ornament")).toHaveLength(0);
+        handle.cleanup();
+        renderer.cleanup();
+    });
+
+    it("scopes the local Ma Shan Zheng class and prototype cache to the selected light variant", async () => {
+        const document = new ShareCardTestDocument();
+        const renderer = new ShareCardRenderer({} as App, asDocument(document), {
+            waitForFrame: async () => undefined,
+        });
+
+        const variant = await renderer.renderPage(
+            { content: "quiet capture", pageIndex: 0, totalPages: 1 },
+            { theme: "light", useMaShanZheng: true },
+        );
+        expect(variant.cardEl.classList.contains("is-light")).toBe(true);
+        expect(variant.cardEl.classList.contains("is-light-ma-shan-zheng")).toBe(true);
+        variant.cleanup();
+
+        const standard = await renderer.renderPage(
+            { content: "quiet capture", pageIndex: 0, totalPages: 1 },
+            { theme: "light" },
+        );
+        expect(standard.cardEl.classList.contains("is-light-ma-shan-zheng")).toBe(false);
+        standard.cleanup();
+        expect(renderMock).toHaveBeenCalledTimes(2);
+
+        await renderer.fits("prototype", 0, { theme: "light" });
+        await renderer.fits("prototype", 0, { theme: "light", useMaShanZheng: true });
+        await renderer.fits("prototype", 0, { theme: "light" });
+        expect(renderMock).toHaveBeenCalledTimes(4);
+
+        await renderer.prepareBlocks(["prototype"], { theme: "light" });
+        expect(() => renderer.createPreparedFitPredicate({
+            theme: "light",
+            useMaShanZheng: true,
+        })).toThrow(ShareCardRenderReadinessError);
+        await renderer.prepareBlocks(["prototype"], { theme: "light", useMaShanZheng: true });
+        expect(() => renderer.createPreparedFitPredicate({
+            theme: "light",
+            useMaShanZheng: true,
+        })).not.toThrow();
+        expect(renderMock).toHaveBeenCalledTimes(6);
         renderer.cleanup();
     });
 
@@ -673,6 +779,7 @@ describe("ShareCardRenderer", () => {
 
         expect(render.cardEl.classList.contains("pa-share-card")).toBe(true);
         expect(render.cardEl.classList.contains("is-dark")).toBe(true);
+        expect(render.cardEl.querySelectorAll(".pa-share-card-ornament")).toHaveLength(2);
         expect((render.cardEl as unknown as ShareCardTestElement).style.values.get(
             "--pa-share-card-font-size",
         )).toBe("15px");
@@ -2071,6 +2178,21 @@ describe("ShareCardRenderer", () => {
         expect(loadFont).toHaveBeenCalledWith('400 16px "PA Share Serif"', "PA");
         expect(waitForFrame).toHaveBeenCalledTimes(2);
         preview.cleanup();
+        renderer.cleanup();
+    });
+
+    it("waits for the theme-selected local font before measuring light cards", async () => {
+        const document = new ShareCardTestDocument();
+        const loadFont = jest.fn(async () => ([{} as FontFace]));
+        Object.assign(document, { fonts: { load: loadFont } });
+        const renderer = new ShareCardRenderer({} as App, asDocument(document), {
+            waitForFrame: async () => undefined,
+        });
+
+        await expect(renderer.fits("light font", 0, { theme: "light" })).resolves.toBe(true);
+
+        expect(loadFont).toHaveBeenCalledTimes(1);
+        expect(loadFont).toHaveBeenCalledWith('400 16px "PA Share Serif"', "PA");
         renderer.cleanup();
     });
 

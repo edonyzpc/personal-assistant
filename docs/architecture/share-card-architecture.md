@@ -1,6 +1,6 @@
 # Share Card Architecture
 
-Updated: 2026-12-25
+Updated: 2026-12-28
 
 | Field | Value |
 | --- | --- |
@@ -22,7 +22,7 @@ Updated: 2026-12-25
 > 用户可在当前 Modal 中选择已有目录、输入新目录或 Vault 根目录，但该选择不持久化。
 > Action Ring 优先采用朝向内容区的内向弧，空间不足时整组降级为紧凑横排或竖排。
 > 当时的 neutral paper light / warm dark 纸张、纤维纹理、枝叶装饰和品牌视觉一并接受；
-> 纸面与配色现由 2026-10-16 的纸灰／夜松墨修订承接，见下文 Current Visual Contract。
+> 纸面与配色现由 2026-12-27 的旧书页和 2026-12-28 的夜松墨旧书页修订承接，见下文 Current Visual Contract。
 
 本文只描述当前代码必须保持的技术契约，不承担交付状态或历史验证权威。后续实现变化
 应先更新 DEC/Product Spec，再同步本文件和对应自动化、运行时验证。
@@ -58,7 +58,7 @@ flowchart LR
 | `share-card-source.ts` | 共享选区/笔记来源投影、有效 YAML frontmatter 剥离与 basename 标签 |
 | `share-card-markdown.ts` | 将 Markdown 准备为语义块，保留允许的文字与视觉结构 |
 | `share-card-resources.ts` | 仅解析显式引用；有界读取远程/Vault 资源并本地化为 data URL；生成完整性报告 |
-| `share-card-font.ts` | 注册随包的 Source Han Serif 子集、本地 data URL 字体与引用计数清理 |
+| `share-card-font.ts` | 管理唯一随包的思源宋体子集、本地 data URL、文档注册和引用清理 |
 | `share-card-assets.ts` | 固定 PA/EZ SVG 几何与本地纸纹、装饰；不在运行时获取远程品牌资源 |
 | `share-card-renderer.ts` | 一次性 render/sanitize/stabilize，保存静态 prototype，在统一 clone/renderPage 路径测量适配独立图表并组合 preview/capture DOM |
 | `share-card-paginator.ts` | 基于最终卡片 DOM 高度分页，维护 no-loss、顺序、非空页和安全上限 |
@@ -203,18 +203,30 @@ availableHeight / height)`；宽高同时受约束，不单独改变横纵比例
 验证必须检查完整 TABLE/nested 内容的最终 bounds 和节点保留，不能只看父盒 scroll
 数值或截图中未见溢出。实际整篇与 PNG 证据及其输入边界见上述修订验收记录。
 
-非代码文字使用随包的 `PA Share Serif`（Source Han Serif-derived WOFF2）及同字号的
-device-local serif glyph fallback；代码使用本地 monospace stack。字体从插件字节生成
-data URL，必须在测量前就绪。SnapDOM 的 document-wide font discovery 始终关闭，字体
-失败不能静默回退后宣称设计成功。
+两种主题使用相同的默认 CSS 字体栈处理混排。英文、数字优先使用设备已有的 Georgia、
+Times New Roman，中文依次尝试 Kaiti SC、STKaiti、KaiTi，缺字或缺少楷体时回退到
+随包的 `PA Share Serif`（思源宋体子集）。字形由浏览器逐字选择，不拆分文本节点，
+不插入空格。选择浅色马善政时在西文字体后、系统楷体前加入本机 `Ma Shan Zheng`。
+两种主题的代码都用本地 monospace。
+
+只打包[一份 WOFF2](../../scripts/share-card-font-manifest.mjs)。测量前必须完成宋体注册，
+失败时显示可重试错误。所有候选都未收录的字符使用同字号设备 serif。不同设备可能
+使用不同字形与换行，同一设备的测量、预览和 PNG 必须使用相同的字体栈。
 
 ## Current Visual Contract
 
 - Modal默认在打开时解析当前light/dark theme；当前实例可通过外观控件显式切换，
   每次准备、preview和导出均采用同一确定主题。后续系统主题变化不自动改写该批次。
-- Light 为纸灰纸面和深墨正文，Dark 为夜松墨纸面和米白正文；引用文字、强调和
-  细 divider 独立配色，枝叶角饰、图形 logo 与 `Personal Assistant` 品牌不变。
-  深浅主题均采用固定十字折痕和纤维；配色、资源身份与完整效果见
+- Light 使用暖灰米色旧书页、近黑楷体和弱化的页脚，纸面直角、无可见边框和枝叶角饰。
+  正文行高 1.45，字距 0.038em。
+- Dark 使用夜松墨旧书页和米白楷体，保留 25% 的原折痕纸面、圆角、描边、枝叶角饰与页脚。
+  正文行高 1.55，字距 0.01em。
+- 两种主题的连续普通段落之间留 12px，整组垂直居中。
+  H1–H3 分别为正文的 1.5、1.3、1.125 倍。列表按字号缩进，为标记留出空间。
+  行内代码采用周围文字的 0.8 倍字号和正常字距，保留等宽字形和自动换行。
+  `pre` 与内部 `code` 同用 12px 字号和 19px 行高，避免大正文行高撑开代码行。
+  编号、分段、换行来自原文。
+  配色与资源身份见
   [纸面配色与冻结来源](#paper-palette-and-frozen-provenance)。
 - 页脚左侧保留 PA 图形 logo、`Personal Assistant` 与既有 source hint；右侧组依次容纳
   多页页码和分享者署名。默认署名为低强调斜体 `by` + EZ SVG，EZ 为 `32×24` CSS px，
@@ -233,21 +245,23 @@ data URL，必须在测量前就绪。SnapDOM 的 document-wide font discovery �
   只读放大层，以原 CSS 尺寸检查并允许滚动，关闭后回到缩略图与原焦点。固定尺寸
   capture DOM 不受 preview/zoom scale 影响。
 - 卡片与全部后代冻结 animation/transition，确保 preview 与 PNG 使用同一静态视觉状态。
-- 每次 Modal 直接应用 Xerox，不显示印刷样式选择器，不增加持久状态。按
-  2026-10-07 用户选定预览，标题使用 `scale 5/1.4`、`-3/-3px` 偏移及 `0.28`
+- 两种外观共用 Xerox 文字滤镜。强度 `t` 固定为 `0.75`，包括浅色马善政，
+  不提供印刷样式选择器或持久状态。位移幅度、偏移和残影透明度均乘以 `t`，
+  频率、种子与滤镜边界保持不变。基准值沿用 2026-10-07 用户选择。
+  标题使用 `scale 5/1.4`、`-3/-3px` 偏移及 `0.28`
   原位残影；正文使用低频位移 `1.6`、高频位移 `1.25`、复影偏移 `1.3/0.9px`、
   透明度 `0.25`。两套低频频率为 `0.01 0.02`，高频频率分别为标题 `1`、正文
   `0.6`，所有 octave 为 `2`、seed 为 `6`。让无标题卡片也能辨认复印质感，
   同时保留可读性。代码、视觉资源、
   placeholder、footer、品牌、来源、页码、装饰和纸纹不进入文字滤镜。
-- 两套文字滤镜在原有复合结果之后，用 `feMorphology(dilate, radius=0.05)`
+- 两套文字滤镜在原有复合结果之后，用 `feMorphology(dilate, radius=0.05*t)`
   扩张墨迹；再以频率 `0.9`、octave `2`、seed `6` 的 turbulence 红色通道作为
-  alpha，经线性映射 `slope=8, intercept=1-0.05*12` 生成缺墨 mask，使用
+  alpha，经线性映射 `slope=8, intercept=1-0.05*t*12` 生成缺墨 mask，使用
   `feComposite(in)` 留下墨迹，最后零偏移输出。该链与用户选定 HTML 预览一致，
   使用现有 capture 序列化，不改变纸张、批次字号或主题。
 - 生产 renderer 在 final card clone 内用 `createElementNS` 建立 card-local 确定性 SVG defs，
   连续 Text siblings 合为 inline run，并在保护元素边界停止递归。Prepared Markdown prototype
-  保持无样式，测量、preview 和 exporter 复用；final card clone 一律应用 Xerox。
+  保持无样式，测量、preview 和 exporter 复用。仅在最终卡片副本上应用固定强度的 Xerox。
   每张卡片清理时 defs/wrappers 一并离开，宿主 theme class 与 CSS variables 始终只读。
 - SnapDOM 的 SVG `foreignObject` 图片不解析内部 HTML 的 `url(#id)` 滤镜。进入 SnapDOM
   前只把该 export card 的文字 wrapper 引用切为从同张卡片 defs 序列化的本地 SVG data URI；
@@ -261,60 +275,62 @@ data URL，必须在测量前就绪。SnapDOM 的 document-wide font discovery �
 
 ### Paper Palette And Frozen Provenance
 
-用户于 2026-10-16 确认最后一版“纸灰 + 夜松墨”完整预览，并要求落实到文档和代码。
-深浅主题均保留固定十字折痕与纤维，深色明暗保持松墨色相；后续改变纸面或折痕强度
-需另行确认视觉。颜色只作用于 Share Card，不覆盖 Obsidian 宿主主题。
+用户于 2026-12-27 选定第一款「旧书页 · 楷体」替换浅色纸灰，2026-12-28 选定
+深色第三款「新排版＋旧书页纹理」，保留 25% 折痕。后续改变纸面或折痕强度需另行确认视觉。
+颜色仅作用于分享卡。
 
-| 用途 | 纸灰 | 夜松墨 |
+| 用途 | 旧书页 | 夜松墨 |
 | --- | --- | --- |
-| 纸底生成输入 | `#F1EEE8 → #EAE6DF` | `#152B27 → #203B32` |
-| 正文 | `#302D2A` | `#E8EFE3` |
-| 次要文字、页脚 | `#68615A` | `#B8CCC0` |
-| 引用文字 | `#68615A` | `#D1DED2` |
-| 强调、引用竖线 | `#7C5261` | `#C3B081` |
-| 细分隔线、代码边框 | `#CBC3B9` | `#506B5C` |
-| 代码底色 | `#E7E2DA` | `#29463C` |
-| 卡片边框 | `rgba(48,45,42,.10)` | `rgba(184,204,192,.12)` |
+| 纸底 | `#CFCCB8` | `#152B27 → #203B32` |
+| 正文 | `#191610` | `#E8EFE3` |
+| 页脚 | `#595444`，整组透明度 .78 | `#B8CCC0` |
+| 引用文字 | `#191610` | `#D1DED2` |
+| 强调、引用竖线 | `#595444` | `#C3B081` |
+| 细分隔线、代码边框 | `rgba(89,84,68,.18)` | `#506B5C` |
+| 行内代码底色 | `rgba(66,55,28,.09)` | `rgba(181,215,195,.095)` |
+| 代码块底色 | `#E7E2DA` | `#29463C` |
+| 卡片边框 | 无，直角 | `rgba(184,204,192,.12)` |
 
-页脚 divider 使用独立细线色、opacity 1。浅色 EZ 保留 `#233A34`；深色 EZ 跟随正文色。
-纸面实际颜色包含折痕明暗和纤维，不要求每个像素等于纸底色值。
+浅色 EZ 保留 `#233A34`，与页脚整体弱化。深色 EZ 跟随正文色，分隔线保持原样。
 
-以下为用户确认预览的展示副本，包含 PA 字体、Xerox 印迹、角花、品牌和 EZ 署名。
-它们来自独立 Chromium 中的 SnapDOM PNG，不代表 Obsidian 内 Copy/Save 或完整分页验收。
+浅色背景沿用选定样稿的纸面算法。以种子 17735 生成多尺度颗粒、暖冷色差和边缘
+不齐的横向透印，保留顶部较亮、纸页中部略灰的色调。没有源图像素、文字或编号。
+在 `1080×1440` 采样后按 2×2 取均值，冻结为 `540×720` 无损 WebP（libwebp 1.4.0，
+`-lossless -z 9 -exact`）。解码后的 RGBA 指纹记录在资源模块中。
 
-| 浅色：纸灰折痕 | 深色：夜松墨折痕 |
-| --- | --- |
-| ![纸灰完整预览](./images/share-card-paper-folds-light.webp) | ![夜松墨完整预览](./images/share-card-paper-folds-dark.webp) |
+[夜松墨预览](./images/share-card-paper-folds-dark.webp) 与[已替换的纸灰预览](./images/share-card-paper-folds-light.webp)
+为 2026-10-16 的独立 Chromium 样稿，仅作原版比对。
 
-纸面来自 `@paper-design/shaders@0.0.81` 的 PaperTexture，沿用已选直线折痕：
+深色纸面离线生成，运行时只解码一张无损 WebP。纸面混合与文字复印强度分别计算。
+
+1. 读取当前浅色旧书页和 `c6aa6999` 中的原夜松墨 WebP，按原生 `540×720` 尺寸解码。
+   每行取 `t = (y + 0.5) / 720`，在 8 位 sRGB 数值上从上到下线性插值。
+2. 先将旧书页与 `(188,162,147) → (176,146,134)` 渐变作逐通道绝对差，再取 70% 差值
+   与 30% 的 `(18,39,34) → (31,58,49)` 渐变，得到深色透印底纸。
+3. 按 `round(0.75 × 深色透印底纸 + 0.25 × 原夜松墨)` 取整，保持不透明。
+   用 libwebp 1.4.0 的 `cwebp -lossless -z 9 -exact` 编码。解码后的 RGBA 指纹记录在资源模块中。
+
+原夜松墨折痕来自 `@paper-design/shaders@0.0.81` 的 PaperTexture，参数如下。
 `roughness=.12, roughnessSize=.5, roughnessRows=0, fiber=.15, fiberSize=.55,
 folds=.7, foldSizeX=.75, foldSizeY=.85, foldOffsetX=0, foldOffsetY=0,
 wrinkles=0, crumples=0, drops=0, distortion=0, angle=300, seed=4, scale=1`。
 静止 `speed=0/frame=0`，原生物理／逻辑尺寸均为 `540×720`。
 
-- 浅色：纸灰垂直渐变输入；原配方纸色 `#FFFFFF`、阴影 `#C4B9A5`、背色 `#F8F5EF`，
-  blending 1、fit contain。不是最初导出包原纸色 PNG 的直接复用。
-- 深色：同一 Shader 使用等尺寸中性白输入和白纸／黑影，取得同一折痕明暗场；
+- 深色：Shader 使用等尺寸中性白输入和白纸／黑影，取得折痕明暗场；
   以灰阶中位数 190 为中性点，将正负明暗分别映射到 `#2B473B` 与 `#10231F`，
   强度 `.82`，叠合于夜松墨垂直渐变。此离线处理避免 Shader 深色图像模式的泛白。
 - 生产只携带冻结纸面的无损 WebP，不携带原 PNG、Shader、GPU 调用或调色算法。生成工具的许可与声明
   作为来源记录保留，见 [第三方资源说明](../../THIRD_PARTY_NOTICES.md#share-card-paper-texture-provenance)。
 
-| 纸面 | 原 PNG 字节数 | SHA-256 |
-| --- | --- | --- |
-| 纸灰 | 680727 | `8cdbf029e1332b3cf451093afda2ea96464d9d0826b42d494de782b9269364d2` |
-| 夜松墨 | 534809 | `2cb2e29ad81cef4ad013d0048d7c69a30ba9fe18e6fd5a454fb3694f4c536a64` |
-
-原图可从 `7eb455aa` 的 `src/share-card/share-card-paper-data.ts` 提取。
-使用 Pillow 10.2.0 与 libwebp 1.3.2 离线转码（`lossless=True, quality=100, method=6, exact=True`）。
-两张图解码后的 RGBA 字节必须各自与原 PNG 完全一致。随包 WebP 的字节数、指纹和尺寸由
+夜松墨原 PNG（534809 字节，指纹见 `c6aa6999` 的资源模块）可从 `7eb455aa` 的
+`src/share-card/share-card-paper-data.ts` 提取。使用 Pillow 10.2.0 与 libwebp 1.3.2
+离线转码（`lossless=True, quality=100, method=6, exact=True`），解码 RGBA 与原 PNG 完全一致。
+两份随包 WebP 的字节数、指纹和尺寸由
 [纸面资源测试](../../__tests__/share-card-assets.test.ts) 锁定。
 
-两张纸面合计 631,344 字节 Base64 数据，沿用单 `main.js` 安装布局，无需外置
-资源路径、打包规则或新运行时依赖。根背景不属于正文 `<img>` 就绪等待范围，按上文
+两张纸面沿用单 `main.js` 安装布局，无需外置资源或新运行时依赖。根背景不属于正文 `<img>` 就绪等待范围，按上文
 owner Document／theme 解码机制显式就绪后才创建最终页。预览、放大、Copy、Save 继续
-共用 renderer，复制与保存仍输出 `1080×1440` PNG。若需回滚编码，恢复上表两张原始 PNG
-及相应资源测试，保留相同的纸面视觉。
+共用 renderer，复制与保存仍输出 `1080×1440` PNG。
 
 ## Capture And Export
 
@@ -334,7 +350,8 @@ Production 精确锁定 `@zumer/snapdom@2.23.2`，有效 options 为：
 }
 ```
 
-PA 只通过已审计的 artifact plugin hook 注入唯一的 local data-URL font face。Capture 必须
+PA 只通过已审计的 artifact plugin hook 注入随包宋体的 data URL。系统字体由本机解析，
+SnapDOM 不探测文档字体或请求外部字体。Capture 必须
 返回非空 `image/png`，固定输出为 `1080×1440`。SnapDOM rejection、非 PNG、空 Blob 或
 自包含审计失败均为可重试 capture failure。
 
@@ -396,17 +413,19 @@ token 和取消清理约束，不能让旧署名回写新预览。输入以当�
 
 ## Per-Modal Appearance
 
-`ShareCardModal`拥有临时auto/light/dark选择；auto在打开或切回时从ownerDocument解析，
+`ShareCardModal` 提供跟随主题、浅色、浅色马善政和深色四项临时选择。打开时仅用所属窗口的
+`FontFace` 和指定的 `local()` 名称检查马善政，成功后启用选项。不枚举系统字体、不注册探针，
+不阻塞默认预览。auto 在打开或切回时从 ownerDocument 解析，
 不增加主题observer。切换复用现有operation token、busy和prepare链，清理旧preview
 handle与可导出结果后按新主题重新准备；保留名字、目录和有效页索引。renderer的
-prepared key含theme，因此不能只改CSS或exporter选项继续复用旧主题prepared blocks。
-由既有resource cache复用明确资源，字体只在当前Modal取得一次持有、关闭时释放；
+原型缓存和 prepared key 均区分主题和马善政选项，同主题字体互切也要重新测量分页。
+由既有resource cache复用明确资源，主题切换复用同一宋体引用，关闭时释放；
 不在切换时调用具有终止语义的renderer.cleanup，也不新建平行分页/捕获链。
 
 prepare及preview沿同一操作token发布结果，失败或关闭均不让迟到结果恢复旧外观。
 busy结束后仍按真实preview可用性决定导出按钮，外观选择可在失败后恢复；准备、
 翻页渲染和Copy/Save期间禁止切换，导出整批appearance保持一致。宿主主题、原笔记、
-纸面资源、字体、固定尺寸和SnapDOM配置均不在此控件的修改范围。
+纸面资源、随包字体、固定尺寸和SnapDOM配置均不在此控件的修改范围。
 
 ## Action Ring Layout Contract
 

@@ -1,6 +1,6 @@
 /* Copyright 2023 edonyzpc */
 
-/** Xerox needs a visible trace even when the shared card has no H1-H3. */
+/** Share Card Xerox needs a visible trace even when it has no H1-H3. */
 export const SHARE_CARD_BODY_XEROX_PARAMETERS = {
     lowFrequency: "0.01 0.02",
     lowOctaves: 2,
@@ -40,6 +40,7 @@ export interface ShareCardPrintStyleReport {
 }
 
 const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
+const SHARE_CARD_PRINT_INTENSITY = 0.75;
 const PROTECTED_TAGS = new Set([
     "canvas", "code", "img", "kbd", "picture", "pre", "samp", "svg",
 ]);
@@ -146,7 +147,11 @@ function appendFilterDefinition(
     return filter;
 }
 
-function appendXeroxFilterDefinition(cardEl: HTMLElement, filterId: string): void {
+function appendXeroxFilterDefinition(
+    cardEl: HTMLElement,
+    filterId: string,
+    intensity: number,
+): void {
     const parameters = SHARE_CARD_HEADING_XEROX_PARAMETERS;
     const filter = appendFilterDefinition(cardEl, filterId, {
         x: "-10%",
@@ -155,7 +160,13 @@ function appendXeroxFilterDefinition(cardEl: HTMLElement, filterId: string): voi
         height: "500%",
     });
     appendTurbulence(filter, "lowNoise", parameters.lowFrequency, parameters.lowOctaves, parameters.seed);
-    appendDisplacement(filter, "SourceGraphic", "lowNoise", "warped", parameters.lowScale);
+    appendDisplacement(
+        filter,
+        "SourceGraphic",
+        "lowNoise",
+        "warped",
+        parameters.lowScale * intensity,
+    );
     const firstComposite = createElement(cardEl.ownerDocument, "feComposite", {
         in: "SourceGraphic",
         in2: "warped",
@@ -164,7 +175,13 @@ function appendXeroxFilterDefinition(cardEl: HTMLElement, filterId: string): voi
     });
     filter.appendChild(firstComposite);
     appendTurbulence(filter, "highNoise", parameters.highFrequency, parameters.highOctaves, parameters.seed);
-    appendDisplacement(filter, "mergedBase", "highNoise", "grained", parameters.highScale);
+    appendDisplacement(
+        filter,
+        "mergedBase",
+        "highNoise",
+        "grained",
+        parameters.highScale * intensity,
+    );
     const secondComposite = createElement(cardEl.ownerDocument, "feComposite", {
         in: "mergedBase",
         in2: "grained",
@@ -174,8 +191,8 @@ function appendXeroxFilterDefinition(cardEl: HTMLElement, filterId: string): voi
     filter.appendChild(secondComposite);
     const offset = createElement(cardEl.ownerDocument, "feOffset", {
         in: "offsetBase",
-        dx: String(parameters.dx),
-        dy: String(parameters.dy),
+        dx: String(parameters.dx * intensity),
+        dy: String(parameters.dy * intensity),
         result: "shiftedInk",
     });
     filter.appendChild(offset);
@@ -185,7 +202,7 @@ function appendXeroxFilterDefinition(cardEl: HTMLElement, filterId: string): voi
     });
     ghost.appendChild(createElement(cardEl.ownerDocument, "feFuncA", {
         type: "linear",
-        slope: String(parameters.ghostOpacity),
+        slope: String(parameters.ghostOpacity * intensity),
     }));
     filter.appendChild(ghost);
     filter.appendChild(createElement(cardEl.ownerDocument, "feComposite", {
@@ -194,21 +211,37 @@ function appendXeroxFilterDefinition(cardEl: HTMLElement, filterId: string): voi
         operator: "over",
         result: "printedInk",
     }));
-    appendInkTexture(filter, parameters.seed);
+    appendInkTexture(filter, parameters.seed, intensity);
 }
 
-function appendXeroxBodyFilterDefinition(cardEl: HTMLElement, filterId: string): void {
+function appendXeroxBodyFilterDefinition(
+    cardEl: HTMLElement,
+    filterId: string,
+    intensity: number,
+): void {
     const parameters = SHARE_CARD_BODY_XEROX_PARAMETERS;
     const filter = appendFilterDefinition(cardEl, filterId, parameters.filterBounds);
     appendTurbulence(filter, "lowNoise", parameters.lowFrequency, parameters.lowOctaves, parameters.seed);
-    appendDisplacement(filter, "SourceGraphic", "lowNoise", "warped", parameters.lowScale);
+    appendDisplacement(
+        filter,
+        "SourceGraphic",
+        "lowNoise",
+        "warped",
+        parameters.lowScale * intensity,
+    );
     appendTurbulence(filter, "highNoise", parameters.highFrequency, parameters.highOctaves, parameters.seed);
-    appendDisplacement(filter, "warped", "highNoise", "grained", parameters.highScale);
+    appendDisplacement(
+        filter,
+        "warped",
+        "highNoise",
+        "grained",
+        parameters.highScale * intensity,
+    );
 
     const echo = createElement(cardEl.ownerDocument, "feOffset", {
         in: "grained",
-        dx: String(parameters.echoDx),
-        dy: String(parameters.echoDy),
+        dx: String(parameters.echoDx * intensity),
+        dy: String(parameters.echoDy * intensity),
         result: "echo",
     });
     filter.appendChild(echo);
@@ -218,7 +251,7 @@ function appendXeroxBodyFilterDefinition(cardEl: HTMLElement, filterId: string):
     });
     faintEcho.appendChild(createElement(cardEl.ownerDocument, "feFuncA", {
         type: "linear",
-        slope: String(parameters.echoOpacity),
+        slope: String(parameters.echoOpacity * intensity),
     }));
     filter.appendChild(faintEcho);
     filter.appendChild(createElement(cardEl.ownerDocument, "feComposite", {
@@ -227,16 +260,16 @@ function appendXeroxBodyFilterDefinition(cardEl: HTMLElement, filterId: string):
         operator: "over",
         result: "printedInk",
     }));
-    appendInkTexture(filter, parameters.seed);
+    appendInkTexture(filter, parameters.seed, intensity);
 }
 
 /** Keep the owner's selected preview algorithm on both heading and body ink. */
-function appendInkTexture(filter: SVGElement, seed: number): void {
+function appendInkTexture(filter: SVGElement, seed: number, intensity: number): void {
     const parameters = SHARE_CARD_INK_PARAMETERS;
     filter.appendChild(createElement(filter.ownerDocument, "feMorphology", {
         in: "printedInk",
         operator: "dilate",
-        radius: String(parameters.spread),
+        radius: String(parameters.spread * intensity),
         result: "spreadInk",
     }));
     appendTurbulence(filter, "tonerNoise", ".9", 2, seed);
@@ -253,7 +286,7 @@ function appendInkTexture(filter: SVGElement, seed: number): void {
     tonerMask.appendChild(createElement(filter.ownerDocument, "feFuncA", {
         type: "linear",
         slope: "8",
-        intercept: String(1 - parameters.dropout * 12),
+        intercept: String(1 - parameters.dropout * intensity * 12),
     }));
     filter.appendChild(tonerMask);
     filter.appendChild(createElement(filter.ownerDocument, "feComposite", {
@@ -272,8 +305,8 @@ function appendInkTexture(filter: SVGElement, seed: number): void {
 /**
  * SnapDOM puts the card into an SVG foreignObject before rasterizing it. In that
  * image document, a CSS filter URL cannot resolve the card's fragment defs.
- * Repoint only the capture card's text runs to copies of those same local SVG
- * filters, then restore the preview reference after PNG conversion.
+ * Repoint only the themed capture card's text runs to copies of those same local
+ * SVG filters, then restore the preview reference after PNG conversion.
  */
 export function prepareShareCardPrintStyleForCapture(cardEl: HTMLElement): () => void {
     const wrappers = Array.from(
@@ -329,7 +362,7 @@ export function prepareShareCardPrintStyleForCapture(cardEl: HTMLElement): () =>
 }
 
 /**
- * Apply the fixed Xerox texture to one final card clone. Prepared Markdown
+ * Apply the shared Xerox texture to one final card clone. Prepared Markdown
  * prototypes stay unstyled, so print styling never reruns a processor.
  */
 export function applyShareCardPrintStyle(
@@ -390,13 +423,14 @@ export function applyShareCardPrintStyle(
     };
 
     visit(bodyEl, false);
+    const intensity = SHARE_CARD_PRINT_INTENSITY;
     const filterIds: string[] = [];
     if (headingRunCount > 0) {
-        appendXeroxFilterDefinition(cardEl, headingFilterId);
+        appendXeroxFilterDefinition(cardEl, headingFilterId, intensity);
         filterIds.push(headingFilterId);
     }
     if (bodyRunCount > 0) {
-        appendXeroxBodyFilterDefinition(cardEl, bodyFilterId);
+        appendXeroxBodyFilterDefinition(cardEl, bodyFilterId, intensity);
         filterIds.push(bodyFilterId);
     }
     return { headingRunCount, bodyRunCount, filterIds };

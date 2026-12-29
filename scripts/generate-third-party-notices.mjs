@@ -139,7 +139,7 @@ function bundledBinaryResourceMarkdown() {
     `- Upstream SHA-256: \`${upstream.sourceSha256}\``,
     `- Coverage input: \`${subset.coveragePath}\` (SHA-256 \`${subset.coverageSha256}\`)`,
     `- Generated output: \`${subset.outputPath}\` (${subset.outputBytes} bytes; SHA-256 \`${subset.outputSha256}\`)`,
-    `- Generator: \`scripts/build-share-card-font.mjs\`; \`subset-font@${shareCardFontManifest.tools.subsetFont}\`; \`fontkit@${shareCardFontManifest.tools.fontkit}\``,
+    `- Generator: \`scripts/build-share-card-font.mjs\`; \`subset-font@${shareCardFontManifest.tools.subsetFont}\`; \`fontkit@${shareCardFontManifest.tools.fontkit}\`; \`fontverter@${shareCardFontManifest.tools.fontverter}\``,
     `- License source: \`${upstream.licensePath}\``,
     "",
     "~~~text",

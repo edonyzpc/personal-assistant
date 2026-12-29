@@ -6,9 +6,6 @@ export type ShareCardSource = "chat" | "pagelet" | "selection" | "note";
 /** The visual theme is locked when the Share Card modal opens. */
 export type ShareCardTheme = "light" | "dark";
 
-/** The fixed print texture applied to every Share Card. */
-export type ShareCardPrintStyle = "xerox";
-
 /** Resolution-only context; values are never rendered into the card. */
 export interface ShareCardResourceContext {
     basePath?: string;

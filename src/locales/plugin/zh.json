@@ -534,6 +534,8 @@
     "plugin.shareCard.appearance": "外观",
     "plugin.shareCard.appearanceAuto": "跟随 Obsidian",
     "plugin.shareCard.appearanceLight": "浅色",
+    "plugin.shareCard.appearanceLightMaShanZheng": "浅色 · 马善政",
+    "plugin.shareCard.appearanceLightMaShanZhengUnavailable": "浅色 · 马善政（本机不可用）",
     "plugin.shareCard.appearanceDark": "深色",
     "plugin.shareCard.sharerName": "署名",
     "plugin.shareCard.sharerNameOptional": "（可选，默认 EZ）",

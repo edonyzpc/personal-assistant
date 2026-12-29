@@ -9292,7 +9292,7 @@ body.is-mobile .pa-quick-capture-modal__input {
 	background-position: center;
 	background-size: 100% 100%;
 	color: var(--pa-share-card-text);
-	font-family: "PA Share Serif", serif;
+	font-family: Georgia, "Times New Roman", "Kaiti SC", STKaiti, KaiTi, "PA Share Serif", serif;
 	font-size: var(--pa-share-card-font-size, 24px);
 	font-synthesis: weight;
 	line-height: 1.7;
@@ -9301,9 +9301,8 @@ body.is-mobile .pa-quick-capture-modal__input {
 	-webkit-font-smoothing: antialiased;
 }
 
-/* Keep every non-code label on the bundled primary face. Characters outside
- * the fixed subset use only the device-local serif fallback at the inherited
- * batch size; SnapDOM font discovery remains disabled. */
+/* Keep every non-code label on one face stack: local Kai handles Chinese before
+ * the bundled serif fallback; SnapDOM font discovery remains disabled. */
 .pa-share-card .pa-share-card-body,
 .pa-share-card .pa-share-card-body :not(pre):not(code):not(kbd):not(samp),
 .pa-share-card .pa-share-card-footer,
@@ -9319,7 +9318,24 @@ body.is-mobile .pa-quick-capture-modal__input {
 }
 
 .pa-share-card.is-light {
-	background-color: #f1eee8;
+	--pa-share-card-text: #191610;
+	--pa-share-card-muted: #595444;
+	--pa-share-card-quote: #191610;
+	--pa-share-card-accent: #595444;
+	--pa-share-card-rule: rgba(89, 84, 68, .18);
+	--pa-share-card-inline-code-background: rgba(66, 55, 28, .09);
+	background-color: #cfccb8;
+	border: 0;
+	border-radius: 0;
+}
+
+.pa-share-card.is-light.is-light-ma-shan-zheng {
+	font-family: Georgia, "Times New Roman", "Ma Shan Zheng", "Kaiti SC", STKaiti, KaiTi, "PA Share Serif", serif;
+}
+
+.pa-share-card.is-light .pa-share-card-body {
+	line-height: 1.45;
+	letter-spacing: .038em;
 }
 
 .pa-share-card.is-dark {
@@ -9329,6 +9345,7 @@ body.is-mobile .pa-quick-capture-modal__input {
 	--pa-share-card-accent: #c3b081;
 	--pa-share-card-rule: #506b5c;
 	--pa-share-card-code: #29463c;
+	--pa-share-card-inline-code-background: rgba(181, 215, 195, .095);
 	border-color: rgba(184, 204, 192, .12);
 	background-color: #152b27;
 }
@@ -9363,6 +9380,7 @@ body.is-mobile .pa-quick-capture-modal__input {
 	justify-content: center;
 	overflow: hidden;
 	color: var(--pa-share-card-text);
+	line-height: 1.55;
 	overflow-wrap: anywhere;
 	word-break: normal;
 }
@@ -9390,18 +9408,22 @@ body.is-mobile .pa-quick-capture-modal__input {
 }
 
 .pa-share-card-body h1 {
-	font-size: 1.75em;
+	font-size: 1.5em;
 	line-height: 1.22;
 }
 
 .pa-share-card-body h2 {
-	font-size: 1.4375em;
+	font-size: 1.3em;
 	line-height: 1.26;
 }
 
 .pa-share-card-body h3 {
-	font-size: 1.1875em;
+	font-size: 1.125em;
 	line-height: 1.32;
+}
+
+.pa-share-card-body :is(h1, h2, h3):not(:first-child) {
+	margin-top: 8px;
 }
 
 .pa-share-card-body h4,
@@ -9419,9 +9441,12 @@ body.is-mobile .pa-quick-capture-modal__input {
 	margin: 0 0 12px;
 }
 
-.pa-share-card-body ul,
+.pa-share-card-body ul {
+	padding-left: 1.1em;
+}
+
 .pa-share-card-body ol {
-	padding-left: 24px;
+	padding-left: 2.1em;
 }
 
 .pa-share-card-body li {
@@ -9430,6 +9455,15 @@ body.is-mobile .pa-quick-capture-modal__input {
 }
 
 .pa-share-card-body li:last-child {
+	margin-bottom: 0;
+}
+
+.pa-share-card-body li::marker {
+	font-size: .82em;
+	letter-spacing: normal;
+}
+
+.pa-share-card-body li > :is(ul, ol, p):last-child {
 	margin-bottom: 0;
 }
 
@@ -9461,6 +9495,16 @@ body.is-mobile .pa-quick-capture-modal__input {
 	font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
+.pa-share-card-body code:not(pre code) {
+	font-size: .8em;
+	line-height: 1.25;
+	letter-spacing: normal;
+	padding: .06em .22em;
+	border-radius: .16em;
+	background: var(--pa-share-card-inline-code-background);
+	overflow-wrap: anywhere;
+}
+
 .pa-share-card-body pre {
 	box-sizing: border-box;
 	/* Preserve every code line and expose excess height to the pagination probe. */
@@ -9472,6 +9516,9 @@ body.is-mobile .pa-quick-capture-modal__input {
 	border-radius: 8px;
 	background: var(--pa-share-card-code);
 	white-space: pre-wrap;
+	font-size: 12px;
+	line-height: 19px;
+	letter-spacing: normal;
 	overflow-wrap: anywhere;
 	word-break: break-word;
 }
@@ -9618,6 +9665,16 @@ body.is-mobile .pa-quick-capture-modal__input {
 	line-height: 16px;
 }
 
+.pa-share-card.is-light .pa-share-card-footer {
+	color: #595444;
+	opacity: .78;
+}
+
+.pa-share-card.is-light .pa-share-card-footer .pa-share-card-source-hint,
+.pa-share-card.is-light .pa-share-card-footer .pa-share-card-sharer-by {
+	opacity: 1;
+}
+
 .pa-share-card-divider {
 	grid-column: 1 / -1;
 	width: 100%;
@@ -9677,6 +9734,11 @@ body.is-mobile .pa-quick-capture-modal__input {
 	color: #233a34;
 	overflow: visible;
 	white-space: nowrap;
+}
+
+.pa-share-card.is-light .pa-share-card-signature .pa-share-card-sharer-by,
+.pa-share-card.is-light .pa-share-card-signature .pa-share-card-sharer-name {
+	color: #595444;
 }
 
 .pa-share-card.is-dark .pa-share-card-signature {
