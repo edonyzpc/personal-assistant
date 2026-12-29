@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [3.2.2](https://github.com/edonyzpc/personal-assistant/compare/3.2.1...3.2.2) (2026-12-29)
+
+### Features
+- share-card: 更新旧书页外观与本地字体选择
+
+### Docs
+- membase: 补充分享指南、演示与隐私说明
+- membase: add Memory subsections and inline video previews
+- readme: add expandable Membase walkthrough
+- share-card: 更新双语指南与浅深色演示素材
+- share-card: 使用默认 EZ 签名展示浅深色分享卡片
+
 ## [3.2.1](https://github.com/edonyzpc/personal-assistant/compare/3.2.0...3.2.1) (2026-12-26)
 
 ### Fix
