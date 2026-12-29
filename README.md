@@ -29,11 +29,11 @@
 
 **25-second HD highlights — play below.**
 
-https://github.com/user-attachments/assets/467d353a-c6aa-4e69-b6b7-303de2404562
+https://github.com/user-attachments/assets/b33d875d-6e52-4f28-a5b9-6595ac57f447
 
-[Full 5:03 edit in 4K (120.6 MB)](https://github.com/edonyzpc/personal-assistant/releases/download/3.0.5/pa-readme-no-waits-4k.mp4). Waiting time was removed; proactive hint arrival was not captured.
+[Full 5:03 edit in 4K (121.6 MB)](https://github.com/edonyzpc/personal-assistant/releases/download/3.2.1/PA-Walkthrough-4K.mp4). We cut the waits and did not capture the moment a new Pagelet hint arrived.
 
-Recorded on macOS with a PA 3.0.5 demo build from `master` and Obsidian 1.15.1. English interface, Chinese fictional example notes.
+Recorded on macOS with an English interface and fictional Chinese notes. The original footage uses a PA 3.0.5 demo build and Obsidian 1.15.1. Both videos show the updated Share Card dialog from a local PA 3.2.1 build running in Obsidian 1.16.2.
 <!-- PA-MEDIA:S1:END -->
 
 Want to try the story yourself? [Copy the demo notes and prompts](./docs/guides/reading-to-sharing-demo.md#english). You can also start with any of the capabilities below.
@@ -104,7 +104,7 @@ Type **`@`** in Chat and choose a task to keep working with your material.
 | --- | --- |
 | **`@Writing`** | Turn reading notes into an article, review and revise drafts, then confirm saving one as a note. |
 | **`@CreateImage`** | Generate an illustration, edit a selected image, and choose a note to save it to. Requires a supported image service. |
-| **Share Card** | Make a card from Chat, Pagelet, or selected note text. You can also run **Share Selection as Card** from the command palette. Card layout itself does not require an image-generation model. |
+| **[Share Card](./Manual.md#share-card)** | Create a light or dark card from Chat, Pagelet, or selected note text. With text selected, you can also run **Share Selection as Card** from the command palette. Text layout needs no AI model. |
 
 <!-- PA-MEDIA:S7:START -->
 [![A completed CreateImage task showing the generated reading illustration and controls to edit it or save it to a note](./docs/assets/readme/image-generation.webp)](./docs/assets/readme/image-generation.webp)
@@ -114,10 +114,13 @@ Type **`@`** in Chat and choose a task to keep working with your material.
 
 <!-- PA-MEDIA:S8:START -->
 <p align="center">
-  <a href="./docs/assets/readme/share-card.webp"><img src="./docs/assets/readme/share-card.webp" width="440" alt="An exported Share Card containing a 103-character article excerpt, with Personal Assistant branding and a fictional-demo byline" /></a>
+  <a href="./docs/assets/readme/share-card.webp"><img src="./docs/assets/readme/share-card.webp" width="390" alt="Light Share Card with a Chinese excerpt about taking a first step, set in dark Kai script on warm paper" /></a>
+  <a href="./docs/assets/readme/share-card-dark.webp"><img src="./docs/assets/readme/share-card-dark.webp" width="390" alt="Dark Share Card with the same excerpt in ivory Kai script on deep green paper" /></a>
 </p>
 
-*A Share Card exported from a 103-character article excerpt. The byline “虚构演示” means “fictional demo”.*
+*The same passage exported in Light and Dark. The byline “虚构演示” means “fictional demo”.*
+
+Both cards were exported with a local build of PA 3.2.1 on macOS (Obsidian 1.16.2, English interface).
 <!-- PA-MEDIA:S8:END -->
 
 Chat also lets you ask questions about images. **Understanding images and generating them are separate capabilities**, each requiring a model or connection that supports it. [Images, writing, and saving your work](./docs/guides/multimodal-chat-user-guide.md)

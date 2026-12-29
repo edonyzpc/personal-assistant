@@ -1,6 +1,6 @@
 # 从阅读积累到短文与分享 / From reading notes to a shareable article
 
-Updated: 2026-12-25
+Updated: 2026-12-28
 
 [中文](#中文) · [English](#english) · [README 中文版](../../README-CN.md#开始使用) · [README](../../README.md#get-started)
 
@@ -213,7 +213,8 @@ Memory 的实际使用应以检索过程和来源为准，不能仅凭回答中�
 
 1. 在已保存的文章中选中一段约80–140字、意思完整的正文。
 2. 打开 Obsidian 命令面板，运行“将所选内容分享为卡片”。
-3. 查看预览和实际分页，按需要调整可用选项，然后保存或复制。
+3. 在“外观”中切换“浅色”和“深色”，比较同一段文字的效果。若要复现 README 中的署名，在“署名”中输入“虚构演示”。
+4. 选好外观后，核对换行和分页。点击“复制当前页”复制正在看的那一页，或选择保存文件夹，将全部页面保存为 PNG。
 
 分享卡片排版已有内容，与前面的模型生图是两种能力。
 这次流程结束时，检查真实存在的文章、已保存图片和导出卡片；没有成功的步骤保留为未完成，不以对话中的完成声明替代实际结果。
@@ -419,8 +420,9 @@ use the editing control on its result card.
 ### 5. Make a share card from the article
 
 1. Select a self-contained passage of roughly 50–90 words in the saved article.
-2. Open the Obsidian command palette and run Share Selection as Card.
-3. Check the preview and actual pagination, adjust the available options if needed, and save or copy the result.
+2. Open the Obsidian command palette and run **Share Selection as Card**.
+3. Under **Appearance**, switch between **Light** and **Dark** to compare the same passage. To match the README byline, enter “虚构演示” (fictional demo) in **Author**.
+4. Check line and page breaks in your chosen appearance. Select **Copy current page** to copy the page in view, or choose a folder and save all pages as PNGs.
 
 Share Card lays out existing content; it is a separate capability from generating the illustration above.
 Finish by checking the actual saved article, image, and exported card. Keep incomplete steps marked incomplete;

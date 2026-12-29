@@ -1,5 +1,6 @@
 {
   "captureDate": "2026-11-08",
+  "captureScope": "The original capture details apply to S1 through S7 and the base video footage. See shareCardCapture for both S8 exports and video.shareCardUpdate for the replacement footage.",
   "platform": "macOS",
   "obsidianVersion": "1.15.1",
   "paVersion": "3.0.5",
@@ -10,6 +11,19 @@
   "content": "Public fictional demo notes and actual generated outputs",
   "sourcePreservation": "Original PNGs and Cap recording retained outside Git",
   "transformations": "Lossless encoding; specified source-region crops only. No text replacement, sharpening or resampling.",
+  "shareCardCapture": {
+    "assetIds": ["S8", "S8-dark"],
+    "captureDate": "2026-12-28",
+    "platform": "macOS",
+    "obsidianVersion": "1.16.2",
+    "interfaceLanguage": "English",
+    "paVersion": "3.2.1",
+    "paBuild": "Local build based on c6aa6999 with the Share Card updates",
+    "mainJsSha256": "bcc71c32da528cc0295df41db5a3e9dd4f5baa44d0ad835f4320a2723ccd5db1",
+    "stylesCssSha256": "de3bed2c0dac2546e77c2e0566ab254777c149beb5915a3fbafa2319c928192e",
+    "content": "Same Chinese passage and 虚构演示 byline as the original S8. Direct PA PNG exports in Light and Dark with the default system Kai font.",
+    "validationScope": "Local previews of both README sections showed the cards side by side at 830px and stacked at 342px. Published GitHub rendering was not checked for this update."
+  },
   "assets": [
     {
       "id": "S1",
@@ -119,8 +133,8 @@
     {
       "id": "S8",
       "file": "share-card.webp",
-      "source": "S8-share-card-original.png",
-      "sourceSha256": "3bad1618edbd6e74a57a62de9d26f54f78649fef71d40cfa32bea92803093826",
+      "source": "S8-light.png",
+      "sourceSha256": "3fb18b677369ae3681a9814c63be6b1ebfe57cf0dd7dd386d211f44d414bdb21",
       "sourceDimensions": [
         1080,
         1440
@@ -132,15 +146,33 @@
       ],
       "encoding": "lossless WebP",
       "pixelsEqualToSourceOrCrop": true,
-      "bytes": 1053926
+      "bytes": 791356
+    },
+    {
+      "id": "S8-dark",
+      "file": "share-card-dark.webp",
+      "source": "S8-dark.png",
+      "sourceSha256": "4b372455e3d91aff3f95e27b662ed86b2ee975576bdc9a08297335c5d3c00f53",
+      "sourceDimensions": [
+        1080,
+        1440
+      ],
+      "crop": null,
+      "dimensions": [
+        1080,
+        1440
+      ],
+      "encoding": "lossless WebP",
+      "pixelsEqualToSourceOrCrop": true,
+      "bytes": 755118
     }
   ],
-  "inlineImageBytes": 3232626,
+  "inlineImageBytes": 3725174,
   "video": {
-    "status": "4K clean version published; highlights attached and linked in both READMEs",
-    "filename": "pa-readme-no-waits-4k.mp4",
-    "bytes": 120551339,
-    "durationSeconds": 302.629489,
+    "status": "4K edit hosted on GitHub Releases and highlights hosted as a native GitHub attachment",
+    "filename": "PA-Walkthrough-4K.mp4",
+    "bytes": 121606160,
+    "durationSeconds": 302.633333,
     "dimensions": [
       3840,
       2160
@@ -151,42 +183,42 @@
       2886,
       1866
     ],
-    "edits": "Long unchanged waits removed; 57 clips at original speed and in original order",
+    "edits": "Long waits removed from the original 57 clips. The Share Card sequence was replaced in place.",
+    "shareCardUpdate": {
+      "captureDate": "2026-12-28",
+      "source": "ScreenCaptureKit on macOS, Obsidian 1.16.2, local PA 3.2.1 build with the Share Card updates, English interface, original fictional Chinese excerpt",
+      "editing": "Recorded Share Card dialog composited over the original article. Other scenes and original AAC audio retained.",
+      "walkthroughSeconds": [260.033, 276.267],
+      "highlightsSeconds": [19, 23]
+    },
     "proactiveHintArrivalCaptured": false,
     "release": {
-      "tag": "3.0.5",
-      "assetId": 723814998,
-      "url": "https://github.com/edonyzpc/personal-assistant/releases/download/3.0.5/pa-readme-no-waits-4k.mp4",
-      "bytes": 120551339,
-      "sha256": "cab30a05a823811f9fbe7833026b17253f85fce5e77d5ad0b8412e1f53800157",
+      "tag": "3.2.1",
+      "assetId": 956620227,
+      "url": "https://github.com/edonyzpc/personal-assistant/releases/download/3.2.1/PA-Walkthrough-4K.mp4",
+      "bytes": 121606160,
+      "sha256": "fc0a7adf5cff155a3c91bf96a03a71b862dcf50320f183adb96d8ab7b7a6ae00",
+      "anonymousRange": { "status": 206, "bytes": 65536, "matchesLocal": true },
       "existingAssetsUnchanged": true
     },
-    "sha256": "cab30a05a823811f9fbe7833026b17253f85fce5e77d5ad0b8412e1f53800157",
+    "sha256": "fc0a7adf5cff155a3c91bf96a03a71b862dcf50320f183adb96d8ab7b7a6ae00",
     "captionOverlayRemoved": true,
     "project": "take01-clean.cap",
     "highlights": {
-      "file": "pa-readme-highlights.mp4",
-      "bytes": 8998327,
-      "sha256": "308791a72632c0bfc574dc07a36252a1c492e8de7c786ff4ee6675de7846ffce",
+      "file": "PA-Highlights-25s.mp4",
+      "bytes": 8638637,
+      "sha256": "c01f11b54ad24d4f886fe17ba41ad2065d24d07e822e618f9d55f2990dffb30e",
       "durationSeconds": 25,
-      "requestedDimensions": [
-        3318,
-        1866
-      ],
-      "previewDimensions": [
-        3320,
-        1866
-      ],
       "fps": 30,
-      "quality": "Maximum",
+      "codec": "H.264",
       "subtitles": false,
       "project": "take01-highlights-pagelet.cap",
-      "hostingStatus": "uploaded with owner assistance; anonymous GitHub Markdown rendering and rendered video range access verified; browser attachment playback reached the end without error",
-      "url": "https://github.com/user-attachments/assets/467d353a-c6aa-4e69-b6b7-303de2404562",
+      "hostingStatus": "Anonymous GitHub Markdown rendering produced a native player. The complete public video matched the local SHA-256.",
+      "url": "https://github.com/user-attachments/assets/b33d875d-6e52-4f28-a5b9-6595ac57f447",
       "greenPageletNudgeCaptured": true,
       "openingSourceGlobalSeconds": [7, 12],
       "openingZoom": { "start": 0.2, "end": 4.5, "amount": 2 },
-      "existingSevenSegmentsUnchanged": true,
+      "edits": "Light card at 19–21 seconds and Dark at 21–23 seconds. All other scenes retained.",
       "actualDimensions": [
         3320,
         1866
@@ -195,19 +227,20 @@
         "durationSeconds": 25,
         "ended": true,
         "error": null,
-        "controls": true
+        "controls": true,
+        "framesReviewedSeconds": { "light": 20, "dark": 22 }
       },
       "anonymousMarkdown": {
         "status": 200,
         "nativeVideo": true,
-        "renderedVideoSourceStatus": 206,
-        "rangeBytes": 65536,
-        "rangeMatchesLocal": true,
+        "controls": true,
+        "renderedVideoSourceStatus": 200,
+        "fullFileSha256MatchesLocal": true,
         "autoplayAttribute": null,
         "preloadAttribute": null,
         "accessPath": "GitHub renders the permanent attachment URL into a temporary signed video source; only the permanent attachment URL is used in the READMEs"
       }
     }
   },
-  "validationScope": "Image pixel equality verified. Local bilingual HTML previews checked at approximately 830px and 342px content widths; all media loaded without article overflow, source detail expansion worked. Full-window fine print requires enlargement. For the new 25-second highlights, anonymous GitHub Markdown rendering produced a native video player, and the rendered video's first 64 KiB matched the local file. Browser attachment playback visually showed the green Pagelet nudge and reached 25 seconds with ended=true and no media error. The GitHub editor preview request failed to fetch in this run; native README rendering was verified through the anonymous Markdown API instead. The 4K Release asset digest and anonymous range access also matched. Full published-page rendering and reader understanding remain unverified; the owner explicitly deferred the remaining review gaps and opening-framing P3 suggestion for this delivery on 2026-11-08."
+  "validationScope": "Image pixel equality verified. Local bilingual previews checked at approximately 830px and 342px content widths. Full-window fine print requires enlargement. Video verification covers the GitHub attachment preview, anonymous Markdown rendering and full highlights download, plus the 4K Release digest and anonymous range access. Published README layout and reader understanding were not checked for this update."
 }

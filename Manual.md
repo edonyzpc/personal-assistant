@@ -205,7 +205,20 @@ No AI model is required. [Historical demos](./docs/guides/historical-demos.md) c
 
 - Open a note and run **AI Summary** to request a summary with the configured Chat provider; note text is sent for that task.
 - **AI Featured Images** generates an illustration through a compatible image service. Choose the service in **AI services & models** and set the default model, count and save folder in **Images & featured images**. Generation needs a compatible service and credits, separately from image input in Chat.
-- **Share Selection as Card** turns selected content into a shareable layout; it is not model image generation. Local text layout needs no model. Content with remote image references can cause requests to those image hosts.
+
+### Share Card
+
+Select text in a note and run **Share Selection as Card** from the command palette. You can also open a card from Chat or Pagelet.
+
+1. **Choose an appearance.** Each time you open a card, **Appearance** defaults to **Use Obsidian theme**. Choose **Light** or **Dark** to override it for this share only.
+2. **Check the pages.** Click the card to enlarge it. Changing the appearance can change line breaks and page count. Enter a name in **Author** or leave it blank to use EZ.
+3. **Copy or save.** **Copy current page** copies only the page in view. To save every page, choose a vault folder under **Save to** and click the save button. Each page becomes a separate PNG.
+
+Light and Dark use a system Kai font for Chinese. If the font or a character is missing, PA falls back to the bundled Source Han Serif subset. English text and numbers use Georgia or Times New Roman when available. Code uses a monospace font.
+
+To use Ma Shan Zheng, install the font on your device and choose **Light · Ma Shan Zheng** under **Appearance**. The option shows **unavailable** if PA cannot access the local font. PA does not download Ma Shan Zheng.
+
+Text layout needs no AI model. If your selection references remote images, PA requests them from their hosts.
 
 ## Update Metadatas
 

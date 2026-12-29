@@ -27,13 +27,13 @@
 
 *旧笔记提供材料，成稿与配图留在 Obsidian 中。点击任意图片可查看原尺寸。*
 
-**25秒高清精选，点击播放：**
+**点击播放 25 秒高清精选**
 
-https://github.com/user-attachments/assets/467d353a-c6aa-4e69-b6b7-303de2404562
+https://github.com/user-attachments/assets/b33d875d-6e52-4f28-a5b9-6595ac57f447
 
-[完整5分03秒剪辑版（4K，120.6 MB）](https://github.com/edonyzpc/personal-assistant/releases/download/3.0.5/pa-readme-no-waits-4k.mp4)。等待时间已剪除；本片未包含主动提示到来实拍。
+[完整 5 分 03 秒剪辑版（4K，121.6 MB）](https://github.com/edonyzpc/personal-assistant/releases/download/3.2.1/PA-Walkthrough-4K.mp4)。已剪去等待时间，未录到拾页主动提示出现的瞬间。
 
-实拍环境：macOS，PA 3.0.5 演示构建（`master`），Obsidian 1.15.1。英文界面，中文虚构示例笔记。
+演示在 macOS 上录制，使用英文界面和虚构的中文笔记。原片使用 PA 3.0.5 演示版和 Obsidian 1.15.1。两支视频中的分享卡片镜头均使用 PA 3.2.1 本地构建和 Obsidian 1.16.2 补录。
 <!-- PA-MEDIA:S1:END -->
 
 想亲手试一遍？[复制演示笔记与提问](./docs/guides/reading-to-sharing-demo.md)。你也可以从下面任意一项开始。
@@ -104,7 +104,7 @@ https://github.com/user-attachments/assets/11a5d3c3-9081-44d8-8682-5db7a97c9549
 | --- | --- |
 | **`@Writing`** | 把阅读积累写成短文，查看和修改文案版本，再确认保存为笔记。 |
 | **`@CreateImage`** | 生成配图，继续编辑选定图片，选择目标笔记保存。需要对应的图片服务。 |
-| **分享卡片** | 从 Chat、拾页或笔记选区制作卡片；也可在命令面板运行“将所选内容分享为卡片”。卡片排版本身不需要生图模型。 |
+| **[分享卡片](./Manual-CN.md#分享卡片)** | 从 Chat、拾页或笔记选区制作浅色或深色卡片。选中文字后，也可在命令面板运行“将所选内容分享为卡片”。文字排版无需 AI 模型。 |
 
 <!-- PA-MEDIA:S7:START -->
 [![已完成的 CreateImage 任务卡，包含真实生成的阅读主题配图和编辑、保存到笔记的入口](./docs/assets/readme/image-generation.webp)](./docs/assets/readme/image-generation.webp)
@@ -114,10 +114,13 @@ https://github.com/user-attachments/assets/11a5d3c3-9081-44d8-8682-5db7a97c9549
 
 <!-- PA-MEDIA:S8:START -->
 <p align="center">
-  <a href="./docs/assets/readme/share-card.webp"><img src="./docs/assets/readme/share-card.webp" width="440" alt="从成稿中的103字段落直接导出的分享卡片，保留 Personal Assistant 标识和虚构演示署名" /></a>
+  <a href="./docs/assets/readme/share-card.webp"><img src="./docs/assets/readme/share-card.webp" width="390" alt="浅色分享卡片，暖灰色旧书页上用深色楷体摘录《收藏之后，先做一小步》" /></a>
+  <a href="./docs/assets/readme/share-card-dark.webp"><img src="./docs/assets/readme/share-card-dark.webp" width="390" alt="深色分享卡片，松墨色纸面上用米白色楷体呈现同一段摘录" /></a>
 </p>
 
-*将成稿中的103字段落导出为分享卡片，署名为“虚构演示”。*
+*同一段摘录，分别用浅色和深色导出，署名均为“虚构演示”。*
+
+两张卡片均由 PA 3.2.1 本地构建导出（macOS，Obsidian 1.16.2，英文界面）。
 <!-- PA-MEDIA:S8:END -->
 
 Chat 也支持用图片提问；**图片理解与图片生成是两项不同能力**，分别需要支持它们的模型或连接。[图片、写作与保存指南](./docs/guides/multimodal-chat-user-guide.md)
