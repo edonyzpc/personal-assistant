@@ -149,10 +149,10 @@ iPhone native renderer follows [Pet on Mobile](#pet-on-mobile).
 
 | State | Color | SVG features | Animation | Trigger |
 | --- | --- | --- | --- | --- |
-| `resting` | Muted theme gray | Closed eyes, Zs | `pet-breathe`, Zs float | No note activity for extended period |
-| `idle` | Theme foreground | Two short strokes | `pet-float` 2.8s, blink every 5s | Standby, awake |
-| `working` | Task accent | Three dots above the task mark | Task animation with staggered pulses | AI background preparation OR user-triggered analysis in progress |
-| `nudge` | Theme green, opacity 1 | Smile, notification dot | `pet-bounce` 1.6s, dot glow 1.8s | Insights ready + proactive hints ON |
+| `resting` | Muted theme gray | Closed eyes, Zs | Fade in closed eyes | No note activity for extended period |
+| `idle` | Theme foreground | Two short strokes | Blink once on wake | Standby, awake |
+| `working` | Task accent | Three dots above the task mark | Two staggered cycles | AI background preparation OR user-triggered analysis in progress |
+| `nudge` | Theme green, opacity 1 | Smile, notification dot | Two dot bounces | A new hint is eligible for presentation |
 
 **State transitions**:
 ```
@@ -185,8 +185,9 @@ DEC-019 Scope Recap background
 failures stay quiet: no flash, badge, ready, or nudge; details remain in
 diagnostics, while explicit Recap open uses the honest local explanation state.
 
-The DOM Pet keeps color changes and disables animation under `prefers-reduced-motion`.
-See [Pet on Mobile](#pet-on-mobile) for the native iPhone exception.
+The table describes desktop and iPad. Their [brief cues](#animation-keyframes)
+and the [native iPhone cues](#pet-on-mobile) play even under `prefers-reduced-motion`.
+The phone DOM fallback and Android retain their existing motion preferences.
 
 ### 3.3 Bubble
 
@@ -414,7 +415,7 @@ do not reintroduce them or ask users to adjust settings that no longer exist.
 - Never opens a modal or dialog.
 - Never plays a sound.
 - Never moves focus away from editor.
-- Visual change is subtle (green notification dot + gentle bounce).
+- Only the notification dot bounces on desktop and iPad. It then stays visible.
 - After user views Bubble, hint clears. Does not re-signal for same insight set.
 - Cooldown: at most once per configurable interval (default 30 minutes).
 
@@ -621,17 +622,23 @@ State-specific light-theme glow:
 
 ### Animation Keyframes
 
-| Animation | Duration | Easing | Used by |
-| --- | --- | --- | --- |
-| `pet-float` | 2.8s | ease-in-out | idle state |
-| `pet-breathe` | 5s | ease-in-out | resting state |
-| `pet-pulse` | 1.4s | ease-in-out | working state |
-| `pet-bounce` | 1.6s | ease-in-out | nudge state |
-| `pet-blink` | 5s | — | idle eyes |
-| `dot-pulse` | 1.4s, staggered 0.2s | — | working dots |
-| `nudge-dot-glow` | 1.8s | ease-in-out | notification dot |
-| `zzz-float-1` | 3s | ease-out | resting zzz |
-| `zzz-float-2` | 3s, delay 0.8s | ease-out | resting zzz (second z) |
+Desktop and iPad use finite CSS animations. The Pet stays still between events.
+
+| Event | Duration | Animated element |
+| --- | --- | --- |
+| Idle to resting | 200 ms | Closed eyes fade in |
+| Resting to idle | 400 ms | Eyes blink once |
+| Entering work | 1,500 ms | Three dots rise twice in order, staggered by 250 ms |
+| First visible cue for a hint | 800 ms | Notification dot bounces twice |
+
+Count a hint's cue once per ticket key when its dot animation starts. A hint
+interrupted before that point stays eligible. A replacement hint gets its own
+two hops. Animation bookkeeping never acknowledges a hint or starts its cooldown.
+Follow the Pet's document across window moves. When it becomes visible, recheck
+the pending hint through the coordinator before playing any missed cue.
+Cancel motion when hidden, unmounted, interrupted by another state or opening
+the Action Ring. Mounting, theme updates, task changes within work and error
+recovery only render the current expression. Do not poll or refresh the toolbar.
 
 ### Transitions
 
@@ -652,7 +659,7 @@ State-specific light-theme glow:
 - Obsidian's native navigation interface is internal. Keep the DOM Pet available
   as fallback and hide it only when the native button can be produced. On unmount,
   release the adapter and invalidate menu actions tied to the previous note.
-- Only the native iPhone icon plays the wake blink, two working cycles and two
+- The native iPhone icon plays the wake blink, two working cycles and two
   nudge bounces regardless of Reduce Motion. Use cached frames and one finite
   sequence per transition, with at least 200 ms between animation steps. Leave
   no idle timer. Mounting, rebuilding the bar and refreshing the same state
@@ -796,7 +803,8 @@ interface PageletSettings {
 - Escape → close overlays (Tab > Panel > Bubble priority).
 - All interactive elements must be keyboard-reachable.
 - Under `prefers-reduced-motion`, retain state colors and disable animations
-  except for the [three native iPhone icon cues](#pet-on-mobile).
+  except for the [desktop and iPad cues](#animation-keyframes) and
+  [three native iPhone icon cues](#pet-on-mobile).
 - Keep the nudge dot visible after motion stops so color alone never conveys the hint.
 
 ---

@@ -137,6 +137,7 @@ export class BubbleCoordinator {
     private pendingNudgeTicket: NudgeTicket | null = null;
     private activeNudgeTicket: NudgeTicket | null = null;
     private readonly presentedNudgeKeys = new Set<string>();
+    private readonly playedNudgeCueKeys = new Set<string>();
     private nudgeWakeTimer: number | null = null;
     private nudgeWakeTimerWindow: Window | null | undefined;
     private nudgeWakeAt: number | null = null;
@@ -151,6 +152,7 @@ export class BubbleCoordinator {
         this.pendingNudgeTicket = null;
         this.activeNudgeTicket = null;
         this.presentedNudgeKeys.clear();
+        this.playedNudgeCueKeys.clear();
         this.clearNudgeWakeTimer();
         this.lastBubbleView = null;
         this.lastPetView = null;
@@ -558,6 +560,7 @@ export class BubbleCoordinator {
         if (this.pendingNudgeTicket?.key === ticket.key) this.pendingNudgeTicket = null;
         this.activeNudgeTicket = ticket;
         this.presentedNudgeKeys.add(ticket.key);
+        this.playedNudgeCueKeys.delete(ticket.key);
         // An admitted ticket starts the shared cooldown only when visible,
         // even if the generic hint setting changed after admission.
         this.proactiveHints.recordHintPresented();
@@ -613,10 +616,19 @@ export class BubbleCoordinator {
             }
             return;
         }
-        if (petView.stateMachine.state === "working") return;
-        if (!this.suppressNudgeStateForce && petView.stateMachine.state !== "nudge") {
+        if (petView.stateMachine.state === "working" || this.suppressNudgeStateForce) return;
+        if (petView.stateMachine.state !== "nudge") {
             petView.stateMachine.forceState("nudge");
         }
+        const key = this.pendingNudgeTicket.key;
+        if (this.playedNudgeCueKeys.has(key)) {
+            petView.cancelStaleNudgeCue?.(key);
+            return;
+        }
+        petView.playNudgeCue?.(key, () => {
+            if (this.pendingNudgeTicket?.key !== key || this.lastPetView !== petView) return;
+            this.playedNudgeCueKeys.add(key);
+        });
     }
 
     /** Called by BubbleView's single close seam after any visible close path. */

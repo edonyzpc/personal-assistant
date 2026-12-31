@@ -2117,6 +2117,7 @@ export class PageletOrchestrator {
                         this.bubbleView?.close({ restoreFocus: false });
                     },
                     onActionRingClosed: () => this.handleActionRingClosed(),
+                    onNudgeVisible: () => this.reconcilePetNudge(),
                 },
             });
             // Sync proactive-hints flag into state machine

@@ -499,9 +499,67 @@ describe("BubbleCoordinator Review Queue reminders", () => {
         expect(shownContent(bubbleView).type).toBe("review-delivery");
     });
 
+    it("plays a nudge cue once per ticket after its animation starts", () => {
+        const candidate = makeAgentInsightCandidate();
+        const ticket1 = makeAgentInsightTicket(candidate);
+        const ticket2 = makeAgentInsightTicket({ ...candidate, id: "agent-insight-2" });
+        let admittedTickets = [ticket1];
+        const onNudgePresented = jest.fn();
+        const proactiveHints = new ProactiveHints({ enabled: false, cooldownMinutes: 60, quietHours: { enabled: false, start: "22:00", end: "08:00" } });
+        expect(proactiveHints.onInsightsReady({ enabled: true })).toBe(true);
+        const coordinator = makeCoordinator(() => [], {}, {
+            getAdmittedNudgeTickets: () => admittedTickets,
+            onNudgePresented,
+        }, proactiveHints);
+        const bubbleView = makeBubbleView();
+        const playNudgeCue = jest.fn<(key: string, onStart: () => void) => void>();
+        const cancelStaleNudgeCue = jest.fn<(currentKey: string) => void>();
+        const petView = Object.assign(
+            makePetView(),
+            { actionRingOpen: true, playNudgeCue, cancelStaleNudgeCue },
+        );
+        coordinator.reconcileNudge(bubbleView, petView);
+        expect(playNudgeCue).not.toHaveBeenCalled();
 
+        petView.actionRingOpen = false;
+        coordinator.reconcileNudge(bubbleView, petView);
+        expect(playNudgeCue).toHaveBeenCalledTimes(1);
 
+        petView.stateMachine.forceState("working");
+        coordinator.reconcileNudge(bubbleView, petView);
+        expect(playNudgeCue).toHaveBeenCalledTimes(1);
+        petView.stateMachine.forceState("idle");
+        coordinator.reconcileNudge(bubbleView, petView);
+        expect(playNudgeCue).toHaveBeenCalledTimes(2);
 
+        admittedTickets = [ticket2];
+        coordinator.reconcileNudge(bubbleView, petView);
+        expect(playNudgeCue).toHaveBeenCalledTimes(3);
+
+        playNudgeCue.mock.calls[1][1]();
+        admittedTickets = [ticket1];
+        coordinator.reconcileNudge(bubbleView, petView);
+        expect(playNudgeCue).toHaveBeenCalledTimes(4);
+
+        playNudgeCue.mock.calls[3][1]();
+        coordinator.reconcileNudge(bubbleView, petView);
+        expect(playNudgeCue).toHaveBeenCalledTimes(4);
+
+        admittedTickets = [ticket2];
+        coordinator.reconcileNudge(bubbleView, petView);
+        expect(playNudgeCue).toHaveBeenCalledTimes(5);
+
+        playNudgeCue.mock.calls[4][1]();
+        coordinator.reconcileNudge(bubbleView, petView);
+        expect(playNudgeCue).toHaveBeenCalledTimes(5);
+
+        admittedTickets = [ticket1];
+        coordinator.reconcileNudge(bubbleView, petView);
+        expect(playNudgeCue).toHaveBeenCalledTimes(5);
+        expect(cancelStaleNudgeCue).toHaveBeenLastCalledWith(ticket1.key);
+        expect(onNudgePresented).not.toHaveBeenCalled();
+        expect(proactiveHints.onInsightsReady({ enabled: true })).toBe(true);
+    });
 
     it("clears a live nudge and its wake timer while Focus Mode is active", () => {
         const settings: PageletHost["settings"] = {

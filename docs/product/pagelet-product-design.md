@@ -294,9 +294,9 @@ style (D005) remains visible in the phone toolbar fallback.
 
 - Desktop, iPad and the native iPhone button share a rounded folded page,
   simple expressions and task marks. The phone toolbar fallback keeps the original line drawing.
-- Desktop and iPad keep the floating Pet's size, theme colors and animations.
+- Desktop and iPad keep the floating Pet's size, theme colors and task marks.
   The native iPhone button uses the system tint and [brief cues](#pet-on-mobile).
-- On desktop and iPad the Pet floats slightly and blinks when idle if motion is permitted.
+- On desktop and iPad the Pet moves briefly when its state changes, then stays still.
 
 The [original visual study](../archive/assets/pagelet-visual-spec.html) documents the earlier drawings.
 
@@ -311,10 +311,10 @@ Avoid (preserved from historical design):
 
 | State | Stroke / Fill | Animation | Meaning | historical design mapping |
 | --- | --- | --- | --- | --- |
-| `resting` | Muted theme gray | Closed eyes, gentle breathing and drifting Zs | Long idle, no note activity | NEW (merges historical design concept of deep idle) |
-| `idle` | Theme foreground | Slight float + occasional blink | Standby, awake | = historical design `idle` |
-| `working` | Task accent | Three pulsing dots above a task mark on desktop and iPad | AI background preparation or user-triggered analysis in progress | = historical design `thinking` (merges background + foreground analysis) |
-| `nudge` | Theme green, notification dot | Gentle bounce + small dot indicator | A quality-gated hint is ready: generic/Quiet Recall only when explicitly enabled, or the separate DEC-018 Recap exception | NEW |
+| `resting` | Muted theme gray | Closed eyes fade in over 200 ms on desktop and iPad | Long idle, no note activity | NEW (merges historical design concept of deep idle) |
+| `idle` | Theme foreground | Blink once on waking from rest | Standby, awake | = historical design `idle` |
+| `working` | Task accent | Three dots rise in sequence twice, then stay above the task mark | AI background preparation or user-triggered analysis in progress | = historical design `thinking` (merges background + foreground analysis) |
+| `nudge` | Theme green, notification dot | The dot bounces twice and stays visible | A quality-gated hint is ready: generic/Quiet Recall only when explicitly enabled, or the separate DEC-018 Recap exception | NEW |
 
 A foreground error can briefly show an exclamation mark in error red (`#ff6b6b`) on desktop and iPad. The Pet then shows its current state again.
 
@@ -331,8 +331,10 @@ States removed from earlier Pagelet draft:
 
 Decision: **D033** — Pet states: 4 states (resting, idle, working, nudge).
 
-The DOM Pet keeps color changes and disables motion under `prefers-reduced-motion`
-(D007/4). The [native iPhone icon](#pet-on-mobile) has a narrow exception.
+Desktop and iPad play these brief Pet cues even under `prefers-reduced-motion`.
+Only a new event starts a cue. Mounting, changing the theme, switching tasks within
+`working` and recovering from an error leave the current expression still.
+The Action Ring, phone fallback and other surfaces keep their existing motion settings.
 
 > **State transitions are automatic.** Pet states are driven by system events
 > (note activity detection, background preparation scheduling, analysis
@@ -423,7 +425,8 @@ Proactive hints behavior constraints:
 - Proactive hints never open a modal or dialog.
 - Proactive hints never play a sound.
 - Proactive hints never move focus away from the editor.
-- The DOM Pet shows a green dot with a gentle bounce when motion is allowed.
+- On desktop and iPad the green dot bounces twice when a hint first appears.
+  Returning to an unread hint keeps its dot still. The animation never marks the hint read.
   The native iPhone icon uses the system tint and a brief dot animation.
 - Admission and presentation are separate: only a Bubble that actually becomes
   visible acknowledges the exact owning ticket; show failure consumes nothing.
@@ -916,9 +919,8 @@ The Pagelet Panel is **completely redesigned** from the historical design sugges
   waking from rest. On entering working, three dots rise in sequence twice above
   the task mark. A new nudge bounces its dot twice. Each sequence settles on the
   corresponding still expression. Staying in a state never repeats the animation.
-  These three brief cues play even when Reduce Motion is enabled. This exception
-  applies only to the iPhone native navigation icon. The DOM Pet continues to
-  respect the system motion preference.
+  These three brief cues play even when Reduce Motion is enabled. The phone DOM
+  fallback continues to respect the system motion preference.
 - Tap opens the current note's [reading detail](./specs/pagelet-note-detail-tabs-product-spec.md).
   Hold shows the four localized actions in order (Capture, Review, Discover, Share).
   The native menu requests two rows of two actions. Each has a rounded monochrome
@@ -955,8 +957,8 @@ The Pagelet Panel is **completely redesigned** from the historical design sugges
   Capture / Review / Discover / Share Action Ring; no right-click).
 - Bottom-anchored surfaces (Bubble and Panel slide up from bottom edge).
 - Larger touch targets and text.
-- Respect low-power mode and system-level `prefers-reduced-motion` with the
-  [native iPhone icon exception](#pet-on-mobile) above.
+- Respect low-power mode and system-level `prefers-reduced-motion` outside
+  the brief Pet cues on iPad and the [native iPhone icon](#pet-on-mobile).
 
 ---
 

@@ -6766,6 +6766,50 @@ body.is-mobile .pa-pagelet-panel-draft-remove {
 
 }
 
+@keyframes pa-pagelet-cue-wake {
+	0%,to {
+		transform: scaleY(1);
+	}
+
+	50% {
+		transform: scaleY(.1);
+	}
+
+}
+
+@keyframes pa-pagelet-cue-rest {
+	from {
+		opacity: 0;
+	}
+
+	to {
+		opacity: 1;
+	}
+
+}
+
+@keyframes pa-pagelet-cue-nudge {
+	0%,to {
+		transform: translateY(0);
+	}
+
+	50% {
+		transform: translateY(-3px);
+	}
+
+}
+
+@keyframes pa-pagelet-cue-working {
+	0%,25%,75%,to {
+		transform: translateY(0);
+	}
+
+	12.5%,87.5% {
+		transform: translateY(-1.6px);
+	}
+
+}
+
 .pa-pagelet-pet {
 	position: absolute;
 	z-index: 1000;
@@ -6955,14 +6999,16 @@ body.is-mobile .pa-pagelet-pet--mobile-toolbar[data-state=resting] .pa-pagelet-p
 	border: 2px solid var(--background-primary,#1e1e1e);
 	opacity: 0;
 	transform: scale(0);
-	transition: all .3s ease;
 	pointer-events: none;
+}
+
+.pa-pagelet-pet--continuous .pa-pagelet-pet-notification {
+	transition: all .3s ease;
 }
 
 .pa-pagelet-pet[data-state=nudge] .pa-pagelet-pet-notification {
 	opacity: 1;
 	transform: scale(1);
-	animation: pa-pagelet-pet-nudge-dot-glow 1.8s ease-in-out infinite;
 }
 
 .pa-pagelet-pet[data-capture-hold=true] {
@@ -6996,17 +7042,11 @@ body.is-mobile .pa-pagelet-pet--mobile-toolbar[data-state=resting] .pa-pagelet-p
 	filter: none;
 }
 
-.pa-pagelet-pet[data-state=idle] .pa-pagelet-pet-svg-wrap {
-	animation: pa-pagelet-pet-float 2.8s ease-in-out infinite;
-}
-
 .pa-pagelet-pet[data-state=resting] .pa-pagelet-pet-svg-wrap {
-	animation: pa-pagelet-pet-breathe 3.6s ease-in-out infinite;
 	transform-origin: center;
 }
 
 .pa-pagelet-pet[data-state=working] .pa-pagelet-pet-svg-wrap {
-	animation: pa-pagelet-pet-pulse 1.4s ease-in-out infinite;
 	transform-origin: center;
 }
 
@@ -7031,7 +7071,6 @@ body.is-mobile .pa-pagelet-pet--mobile-toolbar[data-state=resting] .pa-pagelet-p
 	border: 1.5px solid color-mix(in srgb,var(--pa-pagelet-pet-task-color) 72%,transparent);
 	border-radius: 12px;
 	box-shadow: 0 0 12px color-mix(in srgb,var(--pa-pagelet-pet-task-color) 28%,transparent);
-	animation: pa-pagelet-pet-task-ring 1.45s ease-in-out infinite;
 	opacity: .44;
 }
 
@@ -7039,29 +7078,11 @@ body.is-mobile .pa-pagelet-pet--mobile-toolbar[data-state=resting] .pa-pagelet-p
 	inset: 3px;
 	border-radius: 999px;
 	border-style: dashed;
-	animation-duration: 1.15s;
 }
 
 .pa-pagelet-pet[data-state=working][data-task=summary] .pa-pagelet-pet-wrapper::before {
 	inset: 6px 8px;
 	border-radius: 6px;
-	animation-duration: 1.7s;
-}
-
-.pa-pagelet-pet[data-state=working][data-task=review] .pa-pagelet-pet-svg-wrap {
-	animation: pa-pagelet-pet-review-scan 1.25s ease-in-out infinite;
-}
-
-.pa-pagelet-pet[data-state=working][data-task=connection] .pa-pagelet-pet-svg-wrap {
-	animation: pa-pagelet-pet-connection-weave 1.35s ease-in-out infinite;
-}
-
-.pa-pagelet-pet[data-state=working][data-task=summary] .pa-pagelet-pet-svg-wrap {
-	animation: pa-pagelet-pet-summary-page 1.55s ease-in-out infinite;
-}
-
-.pa-pagelet-pet[data-state=working][data-task=background] .pa-pagelet-pet-svg-wrap {
-	animation: pa-pagelet-pet-pulse 1.9s ease-in-out infinite;
 }
 
 .pa-pagelet-pet[data-state=working] .pa-pagelet-pet-svg-wrap svg path {
@@ -7074,38 +7095,16 @@ body.is-mobile .pa-pagelet-pet--mobile-toolbar[data-state=resting] .pa-pagelet-p
 	transform-origin: center;
 }
 
-.pa-pagelet-pet[data-state=nudge] .pa-pagelet-pet-svg-wrap {
-	animation: pa-pagelet-pet-bounce 1.6s ease-in-out infinite;
-}
-
-.pa-pagelet-pet[data-state=idle] .pa-pagelet-pet-blink-group,.pa-pagelet-pet[data-state=nudge] .pa-pagelet-pet-blink-group {
-	animation: pa-pagelet-pet-blink 5s infinite;
+.pa-pagelet-pet-svg-wrap g > .pa-pagelet-pet-blink-group {
+	transform-box: fill-box;
 	transform-origin: center;
 }
 
-.pa-pagelet-pet-svg-wrap g > .pa-pagelet-pet-blink-group {
-	transform-box: fill-box;
-}
-
-.pa-pagelet-pet[data-state=working] .pa-pagelet-pet-dot-1 {
-	animation: pa-pagelet-pet-dot-pulse 1.4s 0s infinite;
-}
-
-.pa-pagelet-pet[data-state=working] .pa-pagelet-pet-dot-2 {
-	animation: pa-pagelet-pet-dot-pulse 1.4s .2s infinite;
-}
-
-.pa-pagelet-pet[data-state=working] .pa-pagelet-pet-dot-3 {
-	animation: pa-pagelet-pet-dot-pulse 1.4s .4s infinite;
-}
-
 .pa-pagelet-pet[data-state=resting] .pa-pagelet-pet-zzz1 {
-	animation: pa-pagelet-pet-zzz-float-1 2.8s ease-out infinite;
 	filter: drop-shadow(0 1px 3px rgba(0,0,0,.22));
 }
 
 .pa-pagelet-pet[data-state=resting] .pa-pagelet-pet-zzz2 {
-	animation: pa-pagelet-pet-zzz-float-2 2.8s ease-out .7s infinite;
 	filter: drop-shadow(0 1px 3px rgba(0,0,0,.22));
 }
 
@@ -7118,6 +7117,107 @@ body.is-mobile .pa-pagelet-pet--mobile-toolbar[data-state=resting] .pa-pagelet-p
 	border-radius: 10px;
 	background: color-mix(in srgb,var(--background-modifier-hover,#3a3a3a) 72%,transparent);
 	opacity: .16;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.pa-pagelet-pet--continuous[data-state=idle] .pa-pagelet-pet-svg-wrap {
+		animation: pa-pagelet-pet-float 2.8s ease-in-out infinite;
+	}
+
+	.pa-pagelet-pet--continuous[data-state=resting] .pa-pagelet-pet-svg-wrap {
+		animation: pa-pagelet-pet-breathe 3.6s ease-in-out infinite;
+	}
+
+	.pa-pagelet-pet--continuous[data-state=working] .pa-pagelet-pet-svg-wrap {
+		animation: pa-pagelet-pet-pulse 1.4s ease-in-out infinite;
+	}
+
+	.pa-pagelet-pet--continuous[data-state=working] .pa-pagelet-pet-wrapper::before {
+		animation: pa-pagelet-pet-task-ring 1.45s ease-in-out infinite;
+	}
+
+	.pa-pagelet-pet--continuous[data-state=working][data-task=connection] .pa-pagelet-pet-wrapper::before {
+		animation-duration: 1.15s;
+	}
+
+	.pa-pagelet-pet--continuous[data-state=working][data-task=summary] .pa-pagelet-pet-wrapper::before {
+		animation-duration: 1.7s;
+	}
+
+	.pa-pagelet-pet--continuous[data-state=working][data-task=review] .pa-pagelet-pet-svg-wrap {
+		animation: pa-pagelet-pet-review-scan 1.25s ease-in-out infinite;
+	}
+
+	.pa-pagelet-pet--continuous[data-state=working][data-task=connection] .pa-pagelet-pet-svg-wrap {
+		animation: pa-pagelet-pet-connection-weave 1.35s ease-in-out infinite;
+	}
+
+	.pa-pagelet-pet--continuous[data-state=working][data-task=summary] .pa-pagelet-pet-svg-wrap {
+		animation: pa-pagelet-pet-summary-page 1.55s ease-in-out infinite;
+	}
+
+	.pa-pagelet-pet--continuous[data-state=working][data-task=background] .pa-pagelet-pet-svg-wrap {
+		animation: pa-pagelet-pet-pulse 1.9s ease-in-out infinite;
+	}
+
+	.pa-pagelet-pet--continuous[data-state=nudge] .pa-pagelet-pet-svg-wrap {
+		animation: pa-pagelet-pet-bounce 1.6s ease-in-out infinite;
+	}
+
+	.pa-pagelet-pet--continuous[data-state=nudge] .pa-pagelet-pet-notification {
+		animation: pa-pagelet-pet-nudge-dot-glow 1.8s ease-in-out infinite;
+	}
+
+	.pa-pagelet-pet--continuous[data-state=idle] .pa-pagelet-pet-blink-group,
+	.pa-pagelet-pet--continuous[data-state=nudge] .pa-pagelet-pet-blink-group {
+		animation: pa-pagelet-pet-blink 5s infinite;
+		transform-origin: center;
+	}
+
+	.pa-pagelet-pet--continuous[data-state=working] .pa-pagelet-pet-dot-1 {
+		animation: pa-pagelet-pet-dot-pulse 1.4s 0s infinite;
+	}
+
+	.pa-pagelet-pet--continuous[data-state=working] .pa-pagelet-pet-dot-2 {
+		animation: pa-pagelet-pet-dot-pulse 1.4s .2s infinite;
+	}
+
+	.pa-pagelet-pet--continuous[data-state=working] .pa-pagelet-pet-dot-3 {
+		animation: pa-pagelet-pet-dot-pulse 1.4s .4s infinite;
+	}
+
+	.pa-pagelet-pet--continuous[data-state=resting] .pa-pagelet-pet-zzz1 {
+		animation: pa-pagelet-pet-zzz-float-1 2.8s ease-out infinite;
+	}
+
+	.pa-pagelet-pet--continuous[data-state=resting] .pa-pagelet-pet-zzz2 {
+		animation: pa-pagelet-pet-zzz-float-2 2.8s ease-out .7s infinite;
+	}
+}
+
+.pa-pagelet-pet[data-pet-cue=wake] .pa-pagelet-pet-blink-group {
+	animation: pa-pagelet-cue-wake .4s ease-in-out;
+}
+
+.pa-pagelet-pet[data-pet-cue=rest] .pa-pagelet-pet-stroke-detail {
+	animation: pa-pagelet-cue-rest .2s ease-out;
+}
+
+.pa-pagelet-pet[data-pet-cue=nudge] .pa-pagelet-pet-notification {
+	animation: pa-pagelet-cue-nudge .4s ease-in-out 2;
+}
+
+/* Both hops use one two-peak keyframe; delays stagger the same motion. */
+.pa-pagelet-pet[data-pet-cue=working] .pa-pagelet-pet-dot-1 {
+	animation: pa-pagelet-cue-working 1s ease-in-out;
+}
+
+.pa-pagelet-pet[data-pet-cue=working] .pa-pagelet-pet-dot-2 {
+	animation: pa-pagelet-cue-working 1s ease-in-out .25s;
+}
+
+.pa-pagelet-pet[data-pet-cue=working] .pa-pagelet-pet-dot-3 {
+	animation: pa-pagelet-cue-working 1s ease-in-out .5s;
 }
 
 .pa-pagelet-pet.pa-pagelet-pet--error[data-state=error] .pa-pagelet-pet-svg-wrap svg circle,
@@ -8632,42 +8732,6 @@ body.is-mobile .pa-pagelet-tab-maintenance-action,
 	}
 
 @media (prefers-reduced-motion: reduce) {
-	/* F-04: Pet idle/nudge blink groups */
-	.pa-pagelet-pet[data-state=idle] .pa-pagelet-pet-blink-group,
-	.pa-pagelet-pet[data-state=nudge] .pa-pagelet-pet-blink-group {
-		animation: none;
-	}
-	.pa-pagelet-pet[data-state=nudge] .pa-pagelet-pet-notification {
-		animation: none;
-	}
-	.pa-pagelet-pet[data-state=idle] .pa-pagelet-pet-svg-wrap,
-	.pa-pagelet-pet[data-state=nudge] .pa-pagelet-pet-svg-wrap {
-		animation: none;
-	}
-	/* F-04: Working dots */
-	.pa-pagelet-pet[data-state=working] .pa-pagelet-pet-dot-1,
-	.pa-pagelet-pet[data-state=working] .pa-pagelet-pet-dot-2,
-	.pa-pagelet-pet[data-state=working] .pa-pagelet-pet-dot-3 {
-		animation: none;
-	}
-	.pa-pagelet-pet[data-state=working] .pa-pagelet-pet-svg-wrap,
-	.pa-pagelet-pet[data-state=working] .pa-pagelet-pet-wrapper::before {
-		animation: none;
-	}
-	.pa-pagelet-pet[data-state=working][data-task=review] .pa-pagelet-pet-svg-wrap,
-	.pa-pagelet-pet[data-state=working][data-task=connection] .pa-pagelet-pet-svg-wrap,
-	.pa-pagelet-pet[data-state=working][data-task=summary] .pa-pagelet-pet-svg-wrap,
-	.pa-pagelet-pet[data-state=working][data-task=background] .pa-pagelet-pet-svg-wrap {
-		animation: none;
-	}
-	/* F-04: Resting breathe */
-	.pa-pagelet-pet[data-state=resting] .pa-pagelet-pet-svg-wrap {
-		animation: none;
-	}
-	.pa-pagelet-pet[data-state=resting] .pa-pagelet-pet-zzz1,
-	.pa-pagelet-pet[data-state=resting] .pa-pagelet-pet-zzz2 {
-		animation: none;
-	}
 	/* F-04: Capture hold ring */
 	.pa-pagelet-pet[data-capture-hold=true]::after {
 		animation: none;

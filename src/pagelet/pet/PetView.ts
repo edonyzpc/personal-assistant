@@ -598,6 +598,7 @@ export class PetView implements PetRenderer {
 
     private _rootEl: HTMLDivElement | null = null;
     private _triggerEl: HTMLButtonElement | null = null;
+    private _notificationEl: HTMLSpanElement | null = null;
     private _svgWrapEl: HTMLElement | null = null;
     private _svgEl: SVGElement | null = null;
     private _containerEl: HTMLElement | null = null;
@@ -622,6 +623,10 @@ export class PetView implements PetRenderer {
     private _actionRingActivityCleanup: (() => void) | null = null;
     private _nativeNavbarAdapter: PetNativeNavbarHandle | null = null;
     private _themeObserver: MutationObserver | null = null;
+    private _nudgeKey: string | null = null;
+    private _nudgeOnStart: (() => void) | null = null;
+    private _cueDocument: Document | null = null;
+    private _cueWindowMigrationCleanup: (() => void) | null = null;
     private readonly _getLocale: () => PageletLocale;
 
     // Bound handlers for clean removal
@@ -636,6 +641,9 @@ export class PetView implements PetRenderer {
     private readonly _handleTouchmove: (e: TouchEvent) => void;
     private readonly _handleTouchend: (e: TouchEvent) => void;
     private readonly _handleTouchcancel: (e: TouchEvent) => void;
+    private readonly _handleCueAnimationStart: (e: Event) => void;
+    private readonly _handleCueAnimationEnd: (e: Event) => void;
+    private readonly _handleDocumentVisibilityChange: () => void;
 
     constructor(options: PetRendererOptions) {
         this._state = options.initialState ?? "idle";
@@ -647,9 +655,10 @@ export class PetView implements PetRenderer {
 
         this._stateMachine = new PetStateMachine({
             initialState: this._state,
-            onTransition: (_prev, next) => {
+            onTransition: (prev, next) => {
                 this._state = next;
                 this.applyState();
+                this.playStateTransitionCue(prev, next);
             },
         });
 
@@ -797,6 +806,39 @@ export class PetView implements PetRenderer {
             this.cancelRootGestureAndRollbackOpenedRing();
             this._rootGesture = null;
         };
+        this._handleCueAnimationStart = (e) => {
+            const event = e as AnimationEvent;
+            if (
+                this._rootEl?.getAttribute("data-pet-cue") !== "nudge"
+                || event.animationName !== "pa-pagelet-cue-nudge"
+                || event.target !== this._notificationEl
+            ) return;
+            const onStart = this._nudgeOnStart;
+            this._nudgeOnStart = null;
+            onStart?.();
+        };
+        this._handleCueAnimationEnd = (e) => {
+            const event = e as AnimationEvent;
+            const root = this._rootEl;
+            const cue = root?.getAttribute("data-pet-cue");
+            if (!root || !cue) return;
+            if (event.animationName !== `pa-pagelet-cue-${cue}`) return;
+            if (cue === "nudge" && event.target !== this._notificationEl) return;
+            if (cue === "working") {
+                const target = event.target as Element | null;
+                if (!target?.classList?.contains("pa-pagelet-pet-dot-3")) return;
+            }
+            this.clearPetCue();
+        };
+        this._handleDocumentVisibilityChange = () => {
+            const doc = this._cueDocument;
+            if (!doc) return;
+            if (doc.hidden) {
+                this.clearPetCue();
+                return;
+            }
+            if (this._state === "nudge") this._callbacks.onNudgeVisible?.();
+        };
     }
 
     /** Mount the Pet into the active Markdown leaf or its phone toolbar. */
@@ -807,9 +849,9 @@ export class PetView implements PetRenderer {
         const mountTarget = resolvePetMountTarget(containerEl);
         const mountEl = mountTarget.mountEl;
         this._containerEl = containerEl;
-        this._phoneArtwork = usesPhoneActionRingLayout(
-            containerEl.ownerDocument ?? getPlatformDocument(),
-        );
+        const doc = containerEl.ownerDocument ?? getPlatformDocument();
+        this._phoneArtwork = usesPhoneActionRingLayout(doc);
+        const continuousPetArtwork = this._phoneArtwork || Platform.isAndroidApp;
 
         // Build DOM structure
         const root = createHtmlElement("div");
@@ -819,6 +861,9 @@ export class PetView implements PetRenderer {
         root.setAttribute("data-corner", this._corner);
         if (mountTarget.mobileToolbar) {
             root.classList.add("pa-pagelet-pet--mobile-toolbar");
+        }
+        if (continuousPetArtwork) {
+            root.classList.add("pa-pagelet-pet--continuous");
         }
 
         const trigger = createHtmlElement("button");
@@ -871,6 +916,16 @@ export class PetView implements PetRenderer {
         root.addEventListener("touchmove", this._handleTouchmove, { passive: true });
         root.addEventListener("touchend", this._handleTouchend, { passive: false });
         root.addEventListener("touchcancel", this._handleTouchcancel);
+        if (!continuousPetArtwork) {
+            root.addEventListener("animationstart", this._handleCueAnimationStart);
+            root.addEventListener("animationend", this._handleCueAnimationEnd);
+            this.setCueDocument(doc);
+            this._cueWindowMigrationCleanup = root.onWindowMigrated?.((win) => {
+                this.clearPetCue();
+                this.setCueDocument(win.document);
+                this._handleDocumentVisibilityChange();
+            }) ?? null;
+        }
 
         if (mountTarget.insertAfterEl) {
             mountEl.insertBefore(root, mountTarget.insertAfterEl.nextSibling);
@@ -880,6 +935,7 @@ export class PetView implements PetRenderer {
 
         this._rootEl = root;
         this._triggerEl = trigger;
+        this._notificationEl = notification;
         this._svgWrapEl = svgWrap;
         this._svgEl = svgEl;
         this.mountNativeNavbar(root);
@@ -918,6 +974,7 @@ export class PetView implements PetRenderer {
         this.clearTouchSuppression();
         this.cancelRootGesture();
         this._rootGesture = null;
+        this.detachCueLifecycle();
         this.closeActionRing(false, "passive");
         this._quickCaptureHoldTriggered = false;
         this._suppressNextRootClick = false;
@@ -942,9 +999,15 @@ export class PetView implements PetRenderer {
         this._rootEl.removeEventListener("touchmove", this._handleTouchmove);
         this._rootEl.removeEventListener("touchend", this._handleTouchend);
         this._rootEl.removeEventListener("touchcancel", this._handleTouchcancel);
+        this._rootEl.removeEventListener(
+            "animationstart",
+            this._handleCueAnimationStart,
+        );
+        this._rootEl.removeEventListener("animationend", this._handleCueAnimationEnd);
         this._rootEl.remove();
         this._rootEl = null;
         this._triggerEl = null;
+        this._notificationEl = null;
         this._svgWrapEl = null;
         this._svgEl = null;
         this._containerEl = null;
@@ -1023,6 +1086,7 @@ export class PetView implements PetRenderer {
     /** Open the action Ring. Re-opening only refreshes its inactivity timer. */
     openActionRing(): void {
         if (this._destroyed || !this._rootEl) return;
+        this.clearPetCue();
         this.clearActionRingFocusRestoreTimer();
         if (this.actionRingOpen) {
             this.refreshActionRingDismissTimer();
@@ -1081,6 +1145,7 @@ export class PetView implements PetRenderer {
             clearPlatformTimeout(this._errorTimer);
         }
 
+        this.clearPetCue();
         this._rootEl?.setAttribute("data-state", "error");
         this._rootEl?.classList.add("pa-pagelet-pet--error");
         this._nativeNavbarAdapter?.refreshIcon();
@@ -1121,6 +1186,81 @@ export class PetView implements PetRenderer {
         );
         this.applyThemeColors();
         this._nativeNavbarAdapter?.refreshIcon();
+    }
+
+    private playStateTransitionCue(prev: PetState, next: PetState): void {
+        if (prev === "resting" && next === "idle") {
+            this.playPetCue("wake");
+        } else if (prev === "idle" && next === "resting") {
+            this.playPetCue("rest");
+        } else if (next === "working") {
+            this.playPetCue("working");
+        }
+    }
+
+    private playPetCue(cue: "wake" | "rest" | "working" | "nudge"): boolean {
+        const root = this._rootEl;
+        if (
+            !root
+            || !root.isConnected
+            || !this._cueDocument
+            || root.classList.contains("pa-pagelet-pet--error")
+            || this.actionRingOpen
+            || root.ownerDocument?.visibilityState !== "visible"
+        ) return false;
+
+        root.setAttribute("data-pet-cue", cue);
+        return true;
+    }
+
+    /** Trigger the one-shot visible notification cue from the Bubble coordinator. */
+    playNudgeCue(key: string, onStart: () => void): void {
+        if (this._state !== "nudge" || this._nudgeKey === key) return;
+        const root = this._rootEl;
+        const trigger = this._triggerEl;
+        const oldNotification = this._notificationEl;
+        if (!root || !trigger) return;
+        const overlap = this._nudgeKey !== null;
+        if (!this.playPetCue("nudge")) return;
+        this._nudgeKey = key;
+        this._nudgeOnStart = onStart;
+        if (overlap && oldNotification) {
+            // Re-setting the same CSS value does not restart the animation.
+            const nextNotification = trigger.ownerDocument.win.createSpan();
+            nextNotification.className = oldNotification.className;
+            trigger.insertBefore(nextNotification, oldNotification);
+            oldNotification.remove();
+            this._notificationEl = nextNotification;
+        }
+    }
+
+    cancelStaleNudgeCue(currentKey: string): void {
+        if (this._nudgeKey !== null && this._nudgeKey !== currentKey) this.clearPetCue();
+    }
+
+    private clearPetCue(): void {
+        this._rootEl?.removeAttribute("data-pet-cue");
+        this._nudgeKey = null;
+        this._nudgeOnStart = null;
+    }
+
+    private setCueDocument(doc: Document | null): void {
+        this._cueDocument?.removeEventListener(
+            "visibilitychange",
+            this._handleDocumentVisibilityChange,
+        );
+        this._cueDocument = doc;
+        doc?.addEventListener(
+            "visibilitychange",
+            this._handleDocumentVisibilityChange,
+        );
+    }
+
+    private detachCueLifecycle(): void {
+        this.clearPetCue();
+        this._cueWindowMigrationCleanup?.();
+        this._cueWindowMigrationCleanup = null;
+        this.setCueDocument(null);
     }
 
     private mountNativeNavbar(root: HTMLElement): void {
@@ -1727,6 +1867,7 @@ export class PetView implements PetRenderer {
 
     private applyThemeColors(isLight?: boolean): void {
         if (!this._svgEl) return;
+        this.clearPetCue();
         const state =
             !this._phoneArtwork &&
             this._rootEl?.getAttribute("data-state") === "error"

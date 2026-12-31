@@ -40,6 +40,9 @@ function startPointerHold(view: PetView): void {
 }
 
 type HoldMenuListener = EventListenerOrEventListenerObject;
+type HoldMenuFakeEventExtra = Partial<
+    Event & TouchEvent & MouseEvent & KeyboardEvent & { animationName: string }
+>;
 
 class HoldMenuFakeElement {
     id = "";
@@ -49,6 +52,7 @@ class HoldMenuFakeElement {
     readonly ownerDocument: HoldMenuFakeDocument | null;
     private readonly listeners = new Map<string, HoldMenuListener[]>();
     private readonly attributes = new Map<string, string>();
+    private readonly windowMigratedListeners: Array<(win: Window) => void> = [];
     private parent: HoldMenuFakeElement | null = null;
 
     constructor(ownerDocument: HoldMenuFakeDocument | null = null) {
@@ -84,6 +88,10 @@ class HoldMenuFakeElement {
         if (!this.parent) return null;
         const index = this.parent.children.indexOf(this);
         return this.parent.children[index + 1] ?? null;
+    }
+
+    get isConnected(): boolean {
+        return this === this.ownerDocument?.body || (this.parent?.isConnected ?? false);
     }
 
     setAttribute(name: string, value: string): void {
@@ -130,7 +138,7 @@ class HoldMenuFakeElement {
         };
     }
 
-    dispatch(type: string, extra?: Partial<Event & TouchEvent & MouseEvent & KeyboardEvent>): Event {
+    dispatch(type: string, extra?: HoldMenuFakeEventExtra): Event {
         const path: HoldMenuFakeElement[] = [];
         let node: HoldMenuFakeElement | null = this;
         while (node) {
@@ -194,6 +202,25 @@ class HoldMenuFakeElement {
     focus(): void {
         if (this.ownerDocument) this.ownerDocument.activeElement = this;
     }
+
+    onWindowMigrated(listener: (win: Window) => void): () => void {
+        this.windowMigratedListeners.push(listener);
+        return () => {
+            const index = this.windowMigratedListeners.indexOf(listener);
+            if (index >= 0) this.windowMigratedListeners.splice(index, 1);
+        };
+    }
+
+    get windowMigratedListenerCount(): number {
+        return this.windowMigratedListeners.length;
+    }
+
+    migrateToDocument(doc: HoldMenuFakeDocument): void {
+        Object.assign(this, { ownerDocument: doc });
+        for (const listener of [...this.windowMigratedListeners]) {
+            listener({ document: doc } as unknown as Window);
+        }
+    }
 }
 
 class HoldMenuFakeDocument {
@@ -202,6 +229,11 @@ class HoldMenuFakeDocument {
     readonly documentElement: HoldMenuFakeElement;
     readonly defaultView = { innerWidth: 1440, innerHeight: 900 };
     activeElement: HoldMenuFakeElement | null = null;
+    hidden = false;
+
+    get visibilityState(): "visible" | "hidden" {
+        return this.hidden ? "hidden" : "visible";
+    }
 
     constructor() {
         this.body = new HoldMenuFakeElement(this);
@@ -557,6 +589,263 @@ describe("PetView locale labels", () => {
         expect(getPetAriaLabel("zh", "working", "summary")).toBe("拾页助手: 正在准备回顾");
     });
 
+});
+
+describe("PetView state transition cues", () => {
+    type PetCueFixture = Pick<MountedHoldMenuFixture, "doc" | "view" | "root"> & {
+        container: HoldMenuFakeElement;
+    };
+
+    function withPetCueView(
+        initialState: "idle" | "resting" | "working" | "nudge",
+        run: (fixture: PetCueFixture) => void,
+        options: { onNudgeVisible?: () => void } = {},
+    ): void {
+        withHoldMenuDocument((doc) => {
+            const view = new PetView({
+                initialState,
+                callbacks: {
+                    onToggleBubble: jest.fn(),
+                    ...options,
+                },
+                getLocale: () => "en",
+            });
+            try {
+                const container = doc.createElement();
+                doc.body.appendChild(container);
+                view.mount(container as unknown as HTMLElement);
+                run({ doc, view, container, root: container.children[0] });
+            } finally {
+                view.destroy();
+            }
+        });
+    }
+
+    function dispatchCueEnd(
+        root: HoldMenuFakeElement,
+        cue: string,
+        target = root,
+    ): void {
+        root.dispatch("animationend", {
+            animationName: `pa-pagelet-cue-${cue}`,
+            target: target as unknown as EventTarget,
+        });
+    }
+
+    it("plays finite desktop cues and does not replay task changes", () => {
+        withPetCueView("resting", ({ doc, view, root }) => {
+            expect(root.classList.contains("pa-pagelet-pet--continuous")).toBe(false);
+            for (const [event, cue] of [["note-activity", "wake"], ["long-idle", "rest"]] as const) {
+                view.stateMachine.transition(event);
+                expect(root.getAttribute("data-pet-cue")).toBe(cue);
+                dispatchCueEnd(root, cue);
+                expect(root.getAttribute("data-pet-cue")).toBeNull();
+            }
+            view.stateMachine.transition("analysis-start");
+            expect(root.getAttribute("data-pet-cue")).toBe("working");
+            dispatchCueEnd(root, "working", doc.createElement());
+            expect(root.getAttribute("data-pet-cue")).toBe("working");
+            const lastDot = doc.createElement();
+            lastDot.className = "pa-pagelet-pet-dot-3";
+            dispatchCueEnd(root, "working", lastDot);
+            expect(root.getAttribute("data-pet-cue")).toBeNull();
+            view.setTaskKind("summary");
+            view.setTaskKind("background");
+            expect(root.getAttribute("data-pet-cue")).toBeNull();
+        });
+    });
+
+    it("requires explicit nudge playback and clears interrupted cues", () => {
+        const onStart = jest.fn(() => undefined);
+        withPetCueView("working", ({ doc, view, container, root }) => {
+            view.stateMachine.proactiveHintsEnabled = true;
+            view.stateMachine.transition("insights-ready");
+            expect(view.state).toBe("nudge");
+            expect(root.getAttribute("data-pet-cue")).toBeNull();
+            view.playNudgeCue("legacy", onStart);
+            expect(root.getAttribute("data-pet-cue")).toBe("nudge");
+            view.stateMachine.transition("user-interact");
+            view.stateMachine.transition("long-idle");
+            expect(root.getAttribute("data-pet-cue")).toBe("rest");
+            expect(onStart).not.toHaveBeenCalled();
+            doc.hidden = true;
+            doc.dispatch("visibilitychange", doc.body);
+            expect(root.getAttribute("data-pet-cue")).toBeNull();
+            doc.hidden = false;
+            view.unmount();
+            expect(root.getAttribute("data-pet-cue")).toBeNull();
+            view.mount(container as unknown as HTMLElement);
+            expect(container.children[0].getAttribute("data-pet-cue")).toBeNull();
+            expect(onStart).not.toHaveBeenCalled();
+        });
+        jest.useFakeTimers();
+        withPetCueView("resting", ({ view, root }) => {
+            view.stateMachine.transition("note-activity");
+            view.openActionRing();
+            expect(view.actionRingOpen).toBe(true);
+            expect(root.getAttribute("data-pet-cue")).toBeNull();
+            view.closeActionRing(false, "passive");
+            view.stateMachine.transition("long-idle");
+            expect(root.getAttribute("data-pet-cue")).toBe("rest");
+            view.flashError(100);
+            expect(root.getAttribute("data-state")).toBe("error");
+            expect(root.getAttribute("data-pet-cue")).toBeNull();
+        });
+    });
+
+    it("starts keyed nudge callbacks only on matching animationstart", () => {
+        withPetCueView("working", ({ container, view, root }) => {
+            view.stateMachine.proactiveHintsEnabled = true;
+            view.stateMachine.transition("insights-ready");
+            const onStart = jest.fn(() => undefined);
+
+            view.playNudgeCue("a", onStart);
+            const dot = root.children[0].children[0];
+            view.playNudgeCue("a", onStart);
+            expect(root.children[0].children[0]).toBe(dot);
+            expect(root.getAttribute("data-pet-cue")).toBe("nudge");
+            expect(onStart).not.toHaveBeenCalled();
+
+            dot.dispatch("animationstart", { animationName: "pa-pagelet-cue-working" });
+            expect(onStart).not.toHaveBeenCalled();
+
+            view.stateMachine.transition("analysis-start");
+            expect(root.getAttribute("data-pet-cue")).toBe("working");
+            view.unmount();
+            expect(root.getAttribute("data-pet-cue")).toBeNull();
+            expect(onStart).not.toHaveBeenCalled();
+
+            view.mount(container as unknown as HTMLElement);
+            view.stateMachine.transition("insights-ready");
+            const retryRoot = container.children[0];
+            view.playNudgeCue("a", onStart);
+            const retryDot = retryRoot.children[0].children[0];
+            retryDot.dispatch("animationstart", { animationName: "pa-pagelet-cue-nudge" });
+            expect(onStart).toHaveBeenCalledTimes(1);
+            expect(retryRoot.getAttribute("data-pet-cue")).toBe("nudge");
+        });
+    });
+
+    it("replaces active nudge animations when the key changes", () => {
+        withPetCueView("working", ({ view, root }) => {
+            view.stateMachine.proactiveHintsEnabled = true;
+            view.stateMachine.transition("insights-ready");
+            const onAStart = jest.fn(() => undefined);
+            const onBStart = jest.fn(() => undefined);
+
+            view.playNudgeCue("a", onAStart);
+            const trigger = root.children[0];
+            const dotA = trigger.children[0];
+            dotA.dispatch("animationstart", { animationName: "pa-pagelet-cue-nudge" });
+            expect(onAStart).toHaveBeenCalledTimes(1);
+
+            view.playNudgeCue("b", onBStart);
+            const dotB = trigger.children[0];
+            expect(dotB).not.toBe(dotA);
+            expect(trigger.children).not.toContain(dotA);
+            dotA.dispatch("animationend", { animationName: "pa-pagelet-cue-nudge" });
+            expect(root.getAttribute("data-pet-cue")).toBe("nudge");
+            expect(onBStart).not.toHaveBeenCalled();
+
+            dotB.dispatch("animationstart", { animationName: "pa-pagelet-cue-nudge" });
+            expect(onBStart).toHaveBeenCalledTimes(1);
+            view.cancelStaleNudgeCue("b");
+            expect(onBStart).toHaveBeenCalledTimes(1);
+            expect(root.getAttribute("data-pet-cue")).toBe("nudge");
+            dotB.dispatch("animationend", { animationName: "pa-pagelet-cue-nudge" });
+            expect(root.getAttribute("data-pet-cue")).toBeNull();
+            expect(onAStart).toHaveBeenCalledTimes(1);
+            const onCStart = jest.fn(() => undefined);
+            view.playNudgeCue("c", onCStart);
+            view.cancelStaleNudgeCue("b");
+            expect(root.getAttribute("data-pet-cue")).toBeNull();
+            trigger.children[0].dispatch(
+                "animationstart",
+                { animationName: "pa-pagelet-cue-nudge" },
+            );
+            expect(onCStart).not.toHaveBeenCalled();
+        });
+    });
+
+    it("waits for visibility before playing or reconciling a nudge", () => {
+        const onNudgeVisible = jest.fn(() => undefined);
+        const onStart = jest.fn(() => undefined);
+        withPetCueView(
+            "working",
+            ({ doc, view, root }) => {
+                view.stateMachine.proactiveHintsEnabled = true;
+                doc.hidden = true;
+                doc.dispatch("visibilitychange", doc.body);
+                view.stateMachine.transition("insights-ready");
+
+                view.playNudgeCue("hidden", onStart);
+                expect(root.getAttribute("data-pet-cue")).toBeNull();
+                expect(onStart).not.toHaveBeenCalled();
+                expect(onNudgeVisible).not.toHaveBeenCalled();
+
+                doc.hidden = false;
+                doc.dispatch("visibilitychange", doc.body);
+                expect(onNudgeVisible).toHaveBeenCalledTimes(1);
+                expect(root.getAttribute("data-pet-cue")).toBeNull();
+
+                view.playNudgeCue("hidden", onStart);
+                root.children[0].children[0].dispatch(
+                    "animationstart",
+                    { animationName: "pa-pagelet-cue-nudge" },
+                );
+                expect(root.getAttribute("data-pet-cue")).toBe("nudge");
+                expect(onStart).toHaveBeenCalledTimes(1);
+            },
+            { onNudgeVisible },
+        );
+    });
+
+    it("rebinds nudge visibility cleanup across window migration", () => {
+        withPetCueView("working", ({ doc, view, root }) => {
+            view.stateMachine.proactiveHintsEnabled = true;
+            view.stateMachine.transition("insights-ready");
+            const newDoc = new HoldMenuFakeDocument();
+
+            expect(doc.listenerCount("visibilitychange")).toBe(1);
+            root.migrateToDocument(newDoc);
+            expect(doc.listenerCount("visibilitychange")).toBe(0);
+            expect(newDoc.listenerCount("visibilitychange")).toBe(1);
+
+            const onStart = jest.fn(() => undefined);
+            view.playNudgeCue("migrated", onStart);
+            doc.hidden = true;
+            doc.dispatch("visibilitychange", doc.body);
+            expect(root.getAttribute("data-pet-cue")).toBe("nudge");
+            newDoc.hidden = true;
+            newDoc.dispatch("visibilitychange", newDoc.body);
+            expect(root.getAttribute("data-pet-cue")).toBeNull();
+            expect(onStart).not.toHaveBeenCalled();
+
+            view.unmount();
+            expect(doc.listenerCount("visibilitychange")).toBe(0);
+            expect(newDoc.listenerCount("visibilitychange")).toBe(0);
+            expect(root.windowMigratedListenerCount).toBe(0);
+        });
+    });
+
+    it.each([
+        ["phone", true, false],
+        ["Android", false, true],
+    ] as const)("keeps %s artwork on continuous animations", (_label, isPhone, isAndroidApp) => {
+        const platform = Platform as unknown as { isPhone: boolean; isAndroidApp: boolean | undefined };
+        const { isPhone: originalPhone, isAndroidApp: originalAndroid } = platform;
+        try {
+            platform.isPhone = isPhone;
+            platform.isAndroidApp = isAndroidApp;
+            withPetCueView("resting", ({ view, root }) => {
+                expect(root.classList.contains("pa-pagelet-pet--continuous")).toBe(true);
+                view.stateMachine.transition("note-activity");
+                expect(root.getAttribute("data-pet-cue")).toBeNull();
+            });
+        } finally {
+            [platform.isPhone, platform.isAndroidApp] = [originalPhone, originalAndroid];
+        }
+    });
 });
 
 describe("PetView task kind", () => {

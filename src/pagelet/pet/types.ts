@@ -42,6 +42,7 @@ export interface PetCallbacks {
     onShareCard?: () => void;
     onActionRingWillOpen?: () => void;
     onActionRingClosed?: (reason: ActionRingCloseReason) => void;
+    onNudgeVisible?: () => void;
 }
 
 /** Options for creating a PetRenderer */
