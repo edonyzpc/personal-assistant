@@ -1136,11 +1136,17 @@ describe("normalizeReviewsFolder (settings-layer validator)", () => {
 // ---------------------------------------------------------------------------
 
 describe("Pagelet settings renderers", () => {
-    it("explains that the corner preference is desktop/iPad-only", () => {
+    it("explains iPhone native navbar placement and the active-note fallback", () => {
+        expect(makePageletTranslator("en")("pagelet.settings.petVisible.toolbarDesc"))
+            .toContain("right of Search in the bottom bar");
+        expect(makePageletTranslator("zh")("pagelet.settings.petVisible.toolbarDesc"))
+            .toContain("底部搜索按钮右侧");
         expect(makePageletTranslator("en")("pagelet.settings.petCorner.desc"))
-            .toContain("On iPhone, it follows the active note toolbar.");
+            .toContain("right of Search in the bottom bar");
         expect(makePageletTranslator("zh")("pagelet.settings.petCorner.desc"))
-            .toContain("iPhone 上会跟随当前笔记工具栏");
+            .toContain("底部搜索按钮右侧");
+        expect(makePageletTranslator("zh")("pagelet.settings.petVisible.toolbarDesc"))
+            .toContain("当前笔记工具栏");
     });
 
     it("groups everyday preferences with their save location and keeps tuning internal", () => {

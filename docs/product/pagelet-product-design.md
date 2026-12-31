@@ -282,7 +282,7 @@ The Pet is Pagelet's always-present, context-aware companion:
 - It makes Pagelet visible and memorable. **[PRESERVED from historical design mascot]**
 - It communicates current state (resting, idle, working, nudge). **[CHANGED — 4 states replace historical design's 4, refined]**
 - It opens progressive disclosure layers (Bubble -> Panel -> Tab). **[NEW]**
-- On desktop and iPad, it is fixed to a configurable corner of the active markdown leaf; on iPhone, it follows the active note toolbar. **[UPDATED]**
+- On desktop and iPad, it is fixed to a configurable corner of the active Markdown leaf. On iPhone it prefers the bottom navigation bar beside Search.
 - It auto-senses the current note context. **[NEW]**
 
 It is NOT a full pet-care product, complex notification system, or autonomous agent surface.
@@ -329,7 +329,8 @@ States removed from earlier Pagelet draft:
 
 Decision: **D033** — Pet states: 4 states (resting, idle, working, nudge).
 
-`prefers-reduced-motion` users keep color state changes but lose float/jitter/animation (D007/4).
+The DOM Pet keeps color changes and disables motion under `prefers-reduced-motion`
+(D007/4). The [native iPhone icon](#pet-on-mobile) has a narrow exception.
 
 > **State transitions are automatic.** Pet states are driven by system events
 > (note activity detection, background preparation scheduling, analysis
@@ -345,11 +346,10 @@ Decision: **D033** — Pet states: 4 states (resting, idle, working, nudge).
 - Switchable via Settings (dropdown) or Command Palette (`Pagelet: Move Pet to corner`).
 - Position is persisted per vault in `settings.pagelet.petCorner`.
 - The Pet avoids overlapping scrollbars, the status bar, and Obsidian workspace chrome.
-- On iPhone, the Pet ignores the visual corner while it is rendered beside the
-  active note's left toolbar controls. The saved corner remains the preference
-  used on desktop and iPad.
+- On iPhone, the Pet uses the placement rules in [Pet on Mobile](#pet-on-mobile).
+  Neither navigation placement nor toolbar placement changes the saved corner.
 
-Decision: **D034** — Desktop/iPad corner preference with an iPhone active-note-toolbar exception (replaces drag/pin/position memory).
+**D034** keeps the corner preference and gives iPhone navigation priority.
 
 ### Proactive Hints (主动提示) — [NEW]
 
@@ -401,7 +401,8 @@ their current callbacks, routes and provider/data/write boundaries. Share resolv
 Desktop/iPad prefer a compact inward arc toward content. On a non-phone-toolbar surface with a fine
 hover pointer, the buttons show icons by default and reveal the complete label on hover and keyboard
 focus; no-hover touch surfaces keep visible labels. If the complete button targets cannot fit without
-overlap, the whole group falls back to a compact row or column. iPhone uses one horizontal row when all four complete
+overlap, the whole group falls back to a compact row or column. On iPhone the native menu uses the same actions.
+The fallback Action Ring uses one horizontal row when all four complete
 labels fit the available safe width, otherwise the whole group becomes one vertical column with no partial
 wrap. All actions remain at least `44×44px`, inside safe-area/visual viewport bounds;
 visual direction never changes the logical, keyboard or callback order.
@@ -417,7 +418,8 @@ Proactive hints behavior constraints:
 - Proactive hints never open a modal or dialog.
 - Proactive hints never play a sound.
 - Proactive hints never move focus away from the editor.
-- Visual change is subtle (green notification dot + gentle bounce, respects `prefers-reduced-motion`).
+- The DOM Pet shows a green dot with a gentle bounce when motion is allowed.
+  The native iPhone icon uses the system tint and a brief dot animation.
 - Admission and presentation are separate: only a Bubble that actually becomes
   visible acknowledges the exact owning ticket; show failure consumes nothing.
   Passive close adds no feedback/dismiss/queue side effect, but the same ticket
@@ -899,19 +901,26 @@ The Pagelet Panel is **completely redesigned** from the historical design sugges
 
 ### Pet on Mobile
 
-- On iPhone, mounted beside the active note's left toolbar controls so it
-  follows the note leaf when Obsidian opens or closes a workspace drawer.
-- On iPad, retains the configurable-corner model used on desktop.
-- Slightly smaller than desktop (~80% scale).
-- Minimum touch target: 44x44px (iOS HIG / WCAG 2.5.5).
-- Tap follows DEC-025 state routing: unseen delivery or required explanation
-  opens Bubble; an acknowledged Ready Empty or Intentionally Quiet state opens the same Capture /
-  Review / Discover / Share Action Ring as a 520 ms long press. The four actions form a horizontal row
-  when their complete labels fit the available safe width, otherwise the whole group becomes a vertical
-  column. The Ring expands into
-  the safe area and pauses auto-dismiss while focus/touch interaction is active.
-- No hover interactions (mobile has no hover).
-- States and animations same as desktop (4 states) but may use reduced-motion by default on low-power mode.
+- With Pagelet and its Pet enabled on an active Markdown note, iPhone shows one Pet
+  immediately after Search in the native bottom bar. It shares the system surface
+  without changing the user's navigation settings or displacing another button.
+- If native integration is unavailable, Search is absent or the bar is full, use the
+  active note's left toolbar. Keep the saved corner as the fallback when that toolbar
+  is absent. iPad keeps the desktop corner model.
+- The native icon uses a rounded folded page and system tint. It blinks once when
+  waking from rest. On entering working, three dots rise in sequence twice above
+  the task mark. A new nudge bounces its dot twice. Each sequence settles on the
+  corresponding still expression. Staying in a state never repeats the animation.
+  These three brief cues play even when Reduce Motion is enabled. This exception
+  applies only to the iPhone native navigation icon. The DOM Pet keeps its existing
+  artwork and motion preferences.
+- Tap opens the current note's [reading detail](./specs/pagelet-note-detail-tabs-product-spec.md).
+  Hold shows the four localized actions in order (Capture, Review, Discover, Share).
+  The native menu requests two rows of two actions. Each has a rounded monochrome
+  icon and a short title (`Capture / Review / Discover / Share` or `速记 / 审阅 / 关联 / 分享`).
+  Accessibility labels retain the full Action Ring names. If grouping is unavailable,
+  use a standard native list with full titles. iOS controls hold timing, final layout
+  and dismissal. The DOM fallback retains the 520 ms Action Ring and its 44×44px minimum targets.
 
 ### Bubble on Mobile
 
@@ -941,7 +950,8 @@ The Pagelet Panel is **completely redesigned** from the historical design sugges
   Capture / Review / Discover / Share Action Ring; no right-click).
 - Bottom-anchored surfaces (Bubble and Panel slide up from bottom edge).
 - Larger touch targets and text.
-- Respect system-level `prefers-reduced-motion` and low-power mode.
+- Respect low-power mode and system-level `prefers-reduced-motion` with the
+  [native iPhone icon exception](#pet-on-mobile) above.
 
 ---
 
@@ -1531,13 +1541,13 @@ Original decisions remain in [the historical decision record](../archive/review-
 | --- | --- | --- |
 | **D032** | Historical background preparation engine | Timed generic polling/change detection/preload is retired by [DEC-035](./decisions/dec-035-bounded-cleanup-and-pagelet-scope-retirement.md). Current automatic discovery uses note-triggered Deep Discover; see Runtime, Cost and Privacy above. Original D032 remains historical provenance. |
 | **D033** | Pet states (4 states) | 4 states: resting (#d0d0d0 gray), idle (#e8e8e8 gray), working (#7c9eff blue), nudge (#5dd39e green). Replaces earlier 6-state proposal. |
-| **D034** | Pet position | Desktop/iPad use a configurable corner (default bottom-right); iPhone follows the active note toolbar. The corner remains switchable via Settings or Command Palette. No drag, no pin, no double-click. |
+| **D034** | Pet position | Desktop/iPad use a configurable corner (default bottom-right). iPhone prefers native navigation beside Search, then the active note toolbar, then the saved corner. |
 | **D035** | Historical Periodic Summary simplification | Superseded as a current contract. The broader product direction is a separately authorized Recap time-range mode, not an independent Periodic Summary flow. |
 | **D036** | Historical background preparation cost control | The generic preload envelope is retired with its producer; original limits remain in the historical decision record. Current manual/automatic admission follows [DEC-051](./decisions/dec-051-proportionate-confirmation-and-contract-alignment.md) and the source-backed Cost section above. |
 | **D037** | Progressive disclosure layers | Four-layer content model: Pet -> Bubble -> Panel -> Tab. DEC-025's Action Ring is a peer command surface, not a fifth content layer. Bubble and Ring are mutually exclusive and close on their documented outside/Escape/Pet paths. |
 | **D038** | Generic proactive hints (主动提示) design | Generic hints remain opt-in and OFF by default. Historical Quiet Recall/Recap producer defaults do not define current Deep Discover; Agent Insight presentation has its own admission/attention gates. Retain quiet hours and non-intrusive presentation. |
 | **D039** | Proactive hints control placement | Settings (full config) + Panel header (quick toggle) + Command Palette + keyboard shortcut. The separate Pet Action Ring is reserved for Capture / Review / Discover / Share. |
-| **D040** | Action Ring Share and geometry | Fourth action Share uses exact nonblank selection first, otherwise current Markdown note under DEC-026/B-124. On fine-hover non-phone-toolbar surfaces, four icons reveal complete localized labels on hover/focus; no-hover touch surfaces show labels directly. Desktop/iPad prefer a compact inward arc and use a whole-group compact row/column fallback when targets cannot fit without overlap; iPhone uses a complete four-label row when it fits and a whole-column fallback when it does not. The first three actions and all 44px/logical/focus boundaries remain unchanged. |
+| **D040** | Action Ring Share and geometry | Share is fourth and uses the exact nonblank selection first, otherwise the current Markdown note under DEC-026/B-124. iPhone uses the native hold menu when available. The DOM Ring keeps the four-label row or column on iPhone, the inward arc or compact layout on desktop/iPad, full labels on touch or hover/focus, 44px targets and the same logical order. |
 | **D041** | Retrieval recovery and Pagelet insight depth | DEC-027/B-125 describes the predecessor 0–2 implementation. [DEC-065](./decisions/dec-065-pagelet-autonomous-discovery.md) now owns the B-175 target: autonomous discovery, optional complete-text staging and retrieval recovery independent of first/second findings. Run-scoped recovery, explicit temporal intent and source/permission facts remain. Neither B-123 nor B-125 evidence validates this new target. |
 
 [DEC-018](./decisions/dec-018-quality-gated-scope-recap-hints.md) and
@@ -1561,7 +1571,7 @@ current Phase 2 acceptance work; their original decisions remain historical.
 
 ### Phase 2 candidates (Pagelet scope — this document):
 
-- Pet position: configurable desktop/iPad corner and iPhone active-note toolbar. (D034)
+- Pet position follows D034 and [Pet on Mobile](#pet-on-mobile).
 - 4-state Pet with transitions and animations.
 - Bubble design and implementation (including click-outside close behavior).
 - Background preparation engine. (D032)

@@ -1155,8 +1155,11 @@ and the path/policy admits the task.
 
 ## Pagelet panel / Pet a11y
 
-- [ ] Enable OS-level Reduce motion and re-open Pagelet → Pet animations
-      are stopped; CSS `prefers-reduced-motion` short-circuit is honored
+- [ ] With Reduce Motion enabled, verify the DOM Pet remains still, including
+      the iPhone toolbar fallback.
+- [ ] On the iPhone native button, verify one wake blink, two working cycles and
+      two nudge bounces even with Reduce Motion enabled. Check that frames stop
+      at rest and that a long press still gives the paired four-action menu.
 - [ ] Enable a screen reader (VoiceOver on macOS / NVDA on Windows)
 - [ ] For affected current insight/action status UI, observe the exposed status
       labels and `aria-live`/busy state. For an explicit review-note save, inspect

@@ -1926,9 +1926,15 @@ describe("inline AI setup coordinator", () => {
             }),
         } as never;
         const destroyPagelet = jest.fn();
-        internals.pageletOrchestrator = { destroy: destroyPagelet } as never;
+        const releasePageletPet = jest.fn();
+        internals.pageletOrchestrator = {
+            destroy: destroyPagelet,
+            releasePet: releasePageletPet,
+        } as never;
 
         const unloading = (plugin as unknown as { unloadAsync(): Promise<void> }).unloadAsync();
+        expect(releasePageletPet).toHaveBeenCalledTimes(1);
+        expect(destroyPagelet).not.toHaveBeenCalled();
         await Promise.resolve();
         await Promise.resolve();
 

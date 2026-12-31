@@ -9,9 +9,11 @@
  */
 
 import { Platform, setIcon } from "obsidian";
+import type { App } from "obsidian";
 import type {
     ActionRingCloseReason,
     PetCallbacks,
+    PetActionItem,
     PetCorner,
     PetRenderer,
     PetRendererOptions,
@@ -29,6 +31,10 @@ import {
 } from "../../platform-dom";
 import { clamp } from "../../utils";
 import { createHtmlElement } from "../dom-utils";
+import {
+    installPetNativeNavbar,
+    type PetNativeNavbarHandle,
+} from "./PetNativeNavbar";
 import { createPetSvgElement, updatePetSvgState } from "./PetSvg";
 import { PetStateMachine } from "./PetStateMachine";
 
@@ -585,6 +591,7 @@ export class PetView implements PetRenderer {
     private _state: PetState;
     private _taskKind: PetTaskKind;
     private _corner: PetCorner;
+    private readonly _app: App | undefined;
     private readonly _callbacks: PetCallbacks;
     private readonly _stateMachine: PetStateMachine;
 
@@ -611,6 +618,7 @@ export class PetView implements PetRenderer {
     private _actionRingTouchCleanup: (() => void) | null = null;
     private _actionRingLayoutCleanup: (() => void) | null = null;
     private _actionRingActivityCleanup: (() => void) | null = null;
+    private _nativeNavbarAdapter: PetNativeNavbarHandle | null = null;
     private _themeObserver: MutationObserver | null = null;
     private readonly _getLocale: () => PageletLocale;
 
@@ -631,6 +639,7 @@ export class PetView implements PetRenderer {
         this._state = options.initialState ?? "idle";
         this._taskKind = options.initialTaskKind ?? "review";
         this._corner = options.corner ?? "bottom-right";
+        this._app = options.app;
         this._callbacks = options.callbacks;
         this._getLocale = options.getLocale ?? (() => "en");
 
@@ -795,7 +804,7 @@ export class PetView implements PetRenderer {
 
         const mountTarget = resolvePetMountTarget(containerEl);
         const mountEl = mountTarget.mountEl;
-        this._containerEl = mountEl;
+        this._containerEl = containerEl;
 
         // Build DOM structure
         const root = createHtmlElement("div");
@@ -825,7 +834,8 @@ export class PetView implements PetRenderer {
             getPetAriaLabel(this._getLocale(), this._state, this._taskKind),
         );
 
-        const svgEl = createPetSvgElement(this._state, this._taskKind);
+        let isLight = this.detectLightTheme();
+        const svgEl = createPetSvgElement(this._state, this._taskKind, isLight);
 
         svgWrap.appendChild(svgEl);
         trigger.appendChild(notification);
@@ -862,18 +872,35 @@ export class PetView implements PetRenderer {
         this._triggerEl = trigger;
         this._svgWrapEl = svgWrap;
         this._svgEl = svgEl;
+        this.mountNativeNavbar(root);
 
-        // Apply theme-aware colors
-        this.applyThemeColors();
-
-        // Watch for theme changes (light ↔ dark)
+        const body = getPlatformDocument().body;
+        let nativeChrome = body.classList.contains("has-native-chrome");
         this._themeObserver = new MutationObserver(() => {
-            this.applyThemeColors();
+            const nextLight = this.detectLightTheme();
+            if (isLight !== nextLight) {
+                isLight = nextLight;
+                updatePetSvgState(svgEl, this._state, isLight, this._taskKind);
+            }
+
+            const nextNativeChrome = body.classList.contains("has-native-chrome");
+            if (nativeChrome !== nextNativeChrome) {
+                nativeChrome = nextNativeChrome;
+                this._nativeNavbarAdapter?.refreshIcon();
+            }
         });
-        this._themeObserver.observe(getPlatformDocument().body, {
+        this._themeObserver.observe(body, {
             attributes: true,
             attributeFilter: ["class"],
         });
+    }
+
+    /** Return whether the Pet is still connected in this container's actual mount target. */
+    isMountedIn(containerEl: HTMLElement): boolean {
+        const root = this._rootEl;
+        if (!root?.isConnected) return false;
+        return this._containerEl === containerEl
+            && root.parentElement === resolvePetMountTarget(containerEl).mountEl;
     }
 
     /** Unmount from current container. */
@@ -885,6 +912,9 @@ export class PetView implements PetRenderer {
         this._quickCaptureHoldTriggered = false;
         this._suppressNextRootClick = false;
         this._recentTouch = false;
+
+        this._nativeNavbarAdapter?.destroy();
+        this._nativeNavbarAdapter = null;
 
         this._themeObserver?.disconnect();
         this._themeObserver = null;
@@ -943,6 +973,7 @@ export class PetView implements PetRenderer {
         this._taskKind = taskKind;
         this._rootEl?.setAttribute("data-task", taskKind);
         if (this._state === "working") {
+            this._nativeNavbarAdapter?.refreshIcon();
             this._svgWrapEl?.setAttribute(
                 "aria-label",
                 getPetAriaLabel(this._getLocale(), this._state, this._taskKind),
@@ -1042,6 +1073,7 @@ export class PetView implements PetRenderer {
 
         this._rootEl?.setAttribute("data-state", "error");
         this._rootEl?.classList.add("pa-pagelet-pet--error");
+        this._nativeNavbarAdapter?.refreshIcon();
 
         this._errorTimer = setPlatformTimeout(() => {
             this._errorTimer = null;
@@ -1077,6 +1109,25 @@ export class PetView implements PetRenderer {
             getPetAriaLabel(this._getLocale(), this._state, this._taskKind),
         );
         this.applyThemeColors();
+        this._nativeNavbarAdapter?.refreshIcon();
+    }
+
+    private mountNativeNavbar(root: HTMLElement): void {
+        if (!this._app) return;
+        this._nativeNavbarAdapter = installPetNativeNavbar({
+            app: this._app,
+            root,
+            isCurrent: () => this._rootEl === root && !this._destroyed,
+            getTitle: () => getPetAriaLabel(this._getLocale(), this._state, this._taskKind),
+            getVisualState: () => ({
+                state: this._state,
+                taskKind: this._taskKind,
+                isError: this._rootEl === root
+                    && root.classList.contains("pa-pagelet-pet--error"),
+            }),
+            getActions: () => this.getPetActions(),
+            onShortActivation: () => this.handleShortActivation(),
+        });
     }
 
     private clearTouchSuppression(): void {
@@ -1345,38 +1396,7 @@ export class PetView implements PetRenderer {
             this._actionRingTouchCleanup = stopActionTouchTracking;
         };
 
-        const items: Array<{
-            action: "capture" | "review" | "discover" | "shareCard";
-            icon: string;
-            label: string;
-            callback: (() => void) | undefined;
-        }> = [
-            {
-                action: "capture",
-                icon: "notebook-pen",
-                label: labels.capture,
-                callback: this._callbacks.onQuickCaptureOpen,
-            },
-            {
-                action: "review",
-                icon: "sparkles",
-                label: labels.review,
-                callback: this._callbacks.onReviewCurrentNote,
-            },
-            {
-                action: "discover",
-                icon: "git-branch",
-                label: labels.discover,
-                callback: this._callbacks.onDiscoverConnections,
-            },
-            {
-                action: "shareCard",
-                icon: "share-2",
-                label: labels.shareCard,
-                callback: this._callbacks.onShareCard,
-            },
-        ];
-
+        const items = this.getPetActions(labels);
         for (const item of items) {
             const btn = doc.win.createEl("button");
             btn.className = "pa-pagelet-action-ring-item";
@@ -1448,6 +1468,42 @@ export class PetView implements PetRenderer {
         }
 
         return ring;
+    }
+
+    private getPetActions(
+        labels = getPetActionRingLabels(this._getLocale()),
+    ): PetActionItem[] {
+        const locale = this._getLocale();
+        return [
+            {
+                action: "capture",
+                icon: "notebook-pen",
+                label: labels.capture,
+                quickTitle: pageletT("pagelet.pet.hold.capture", locale),
+                callback: this._callbacks.onQuickCaptureOpen,
+            },
+            {
+                action: "review",
+                icon: "sparkles",
+                label: labels.review,
+                quickTitle: pageletT("pagelet.pet.hold.review", locale),
+                callback: this._callbacks.onReviewCurrentNote,
+            },
+            {
+                action: "discover",
+                icon: "git-branch",
+                label: labels.discover,
+                quickTitle: pageletT("pagelet.pet.hold.discover", locale),
+                callback: this._callbacks.onDiscoverConnections,
+            },
+            {
+                action: "shareCard",
+                icon: "share-2",
+                label: labels.shareCard,
+                quickTitle: pageletT("pagelet.pet.hold.shareCard", locale),
+                callback: this._callbacks.onShareCard,
+            },
+        ];
     }
 
     private installActionRingLayout(ring: HTMLElement): void {
@@ -1659,7 +1715,6 @@ export class PetView implements PetRenderer {
     }
 
     private detectLightTheme(): boolean {
-        if (!this._rootEl) return false;
         // Walk up to find a [data-theme="light"] ancestor or check
         // common Obsidian theme classes.
         const doc = getPlatformDocument();

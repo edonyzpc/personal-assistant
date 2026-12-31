@@ -189,7 +189,9 @@ Authority: Share Card 的入口、可分享内容、视觉、分页、导出、�
   document/window；plugin unload/Modal close 清理 render owner、离屏 DOM 与 pending token。
   Action Ring 顺序固定为 `Capture / Review / Discover / Share`，前三项行为不变；Desktop
   与 iPad 优先朝内容区形成内向弧，按钮无法无重叠容纳时整组降级为紧凑横排或
-  竖排；iPhone 在可用宽度能完整容纳四项时横向排列，否则整组纵向排列，不混排。
+  竖排。iPhone [底部原生入口](../pagelet-product-design.md#pet-on-mobile)使用系统长按菜单，
+  优先以 2×2 快捷操作显示图标和短标题，保留完整无障碍名称、操作顺序和行为。
+  分组不可用时显示原生列表。回退到 DOM Action Ring 时，四项能放下就横排，否则整组纵排。
   四项均保持至少 `44×44px`。非 phone-toolbar 且支持精确指针 hover 时默认仅显示图标，
   hover 或键盘 focus-visible 显示当前 UI locale 的完整文字；无 hover 能力的触控设备
   与 iPhone toolbar 保持直接可见的文字标签：英文

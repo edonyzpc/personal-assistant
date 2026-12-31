@@ -11,6 +11,7 @@ const createDependencies = () => {
     const orchestrator = {
         initialize: jest.fn(() => order.push("initialize")),
         syncSettings: jest.fn(() => order.push("sync-settings")),
+        releasePet: jest.fn(() => order.push("release-pet")),
         destroy: jest.fn(() => order.push("destroy-orchestrator")),
     };
     const runtime = { dispose: jest.fn(() => order.push("dispose-runtime")) };
@@ -89,15 +90,34 @@ describe("PageletFeatureIntegration", () => {
         harness.order.length = 0;
 
         owner.beginUnload();
-        expect(harness.order).toEqual(["release-scope", "stop-deep"]);
+        expect(harness.order).toEqual(["release-scope", "release-pet", "stop-deep"]);
         expect(harness.orchestrator.destroy).not.toHaveBeenCalled();
 
         owner.destroyAfterUnloadDrains();
-        expect(harness.order.slice(2)).toEqual([
+        expect(harness.order.slice(3)).toEqual([
             "destroy-orchestrator",
             "dispose-runtime",
             "invalidate-review",
             "dispose-deep",
         ]);
+    });
+
+    it("keeps unload proceeding when synchronous Pet release fails", () => {
+        const harness = createDependencies();
+        const owner = new PageletFeatureIntegration(harness.dependencies);
+        owner.sync(true);
+        harness.order.length = 0;
+        harness.orchestrator.releasePet.mockImplementationOnce(() => {
+            throw new Error("Pet release failed");
+        });
+
+        owner.beginUnload();
+
+        expect(harness.order).toEqual(["release-scope", "stop-deep"]);
+        expect(harness.dependencies.log).toHaveBeenCalledWith(
+            "Failed to release Pagelet Pet during unload",
+            expect.any(Error),
+        );
+        expect(harness.orchestrator.destroy).not.toHaveBeenCalled();
     });
 });

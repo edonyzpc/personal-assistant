@@ -2063,6 +2063,72 @@ describe("PageletOrchestrator pet task visuals", () => {
         orchestrator.destroy();
     });
 
+    it("reuses the mounted Pet for settings sync only on the same connected note", () => {
+        const contentEl = {} as HTMLElement;
+        const leaf = (path: string) => ({
+            view: {
+                getViewType: () => "markdown",
+                file: makeTFile(path),
+                contentEl,
+            },
+        });
+        let scopeCurrent = true;
+        const host = makeHost({ isFeatureScopeCurrent: () => scopeCurrent });
+        host.settings.pagelet.backgroundDiscoveryEnabled = false;
+        (host.app.workspace as unknown as { getMostRecentLeaf: jest.Mock })
+            .getMostRecentLeaf.mockReturnValue(leaf("notes/current.md"));
+        const orchestrator = new PageletOrchestrator(host);
+        const petView = {
+            isMountedIn: jest.fn<(containerEl: HTMLElement) => boolean>(() => true),
+            actionRingOpen: true,
+            closeActionRing: jest.fn(),
+            unmount: jest.fn(),
+            mount: jest.fn(),
+            destroy: jest.fn(),
+            stateMachine: {
+                proactiveHintsEnabled: false,
+                transition: jest.fn(),
+            },
+            setTaskKind: jest.fn(),
+            setCorner: jest.fn(),
+        };
+        const bubbleView = { close: jest.fn(), destroy: jest.fn() };
+        const internals = orchestrator as unknown as {
+            petView: typeof petView;
+            bubbleView: typeof bubbleView;
+            currentMarkdownAnchorPath: string | null;
+        };
+        internals.petView = petView;
+        internals.bubbleView = bubbleView;
+        internals.currentMarkdownAnchorPath = "notes/current.md";
+
+        orchestrator.syncSettings();
+        expect(petView.isMountedIn.mock.calls[0]?.[0] === contentEl).toBe(true);
+        expect(petView.closeActionRing).toHaveBeenCalledWith(false, "passive");
+        expect(bubbleView.close).toHaveBeenCalledTimes(1);
+        expect(petView.unmount).not.toHaveBeenCalled();
+        expect(petView.mount).not.toHaveBeenCalled();
+
+        (host.app.workspace as unknown as { getMostRecentLeaf: jest.Mock })
+            .getMostRecentLeaf.mockReturnValue(leaf("notes/changed.md"));
+        orchestrator.syncSettings();
+        expect(petView.unmount).toHaveBeenCalledTimes(1);
+        expect(petView.mount).toHaveBeenCalledTimes(1);
+        expect(internals.currentMarkdownAnchorPath).toBe("notes/changed.md");
+
+        petView.isMountedIn.mockReturnValue(false);
+        orchestrator.syncSettings();
+        expect(petView.unmount).toHaveBeenCalledTimes(2);
+        expect(petView.mount).toHaveBeenCalledTimes(2);
+
+        scopeCurrent = false;
+        orchestrator.releasePet();
+        orchestrator.syncSettings();
+        expect(internals.petView).toBeNull();
+        expect(petView.mount).toHaveBeenCalledTimes(2);
+        orchestrator.destroy();
+    });
+
     it("keeps a Canvas file out of automatic discovery and leaves the Pet unmounted", () => {
         const file = makeTFile("boards/ideas.canvas");
         const runDeepDiscover = jest.fn<NonNullable<PageletHost["runDeepDiscover"]>>(

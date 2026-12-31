@@ -1,5 +1,6 @@
 /* Copyright 2023 edonyzpc */
 
+import type { App } from "obsidian";
 import type { PageletLocale } from "../../locales/pagelet";
 
 /** Pet states — system-driven, user cannot manually control */
@@ -13,6 +14,24 @@ export type PetCorner = "bottom-right" | "bottom-left" | "top-right" | "top-left
 
 /** Why the Action Ring closed. Passive closes return focus to Pet; actions hand focus off. */
 export type ActionRingCloseReason = "passive" | "action";
+
+export type PetActionId = "capture" | "review" | "discover" | "shareCard";
+
+/** The four localized actions shared by the DOM Action Ring and native hold menu. */
+export interface PetActionItem {
+    action: PetActionId;
+    icon: string;
+    label: string;
+    quickTitle: string;
+    callback: (() => void) | undefined;
+}
+
+/** Visual state used by the iPhone native navbar bitmap. */
+export interface PetNativeNavbarVisualState {
+    state: PetState;
+    taskKind: PetTaskKind;
+    isError: boolean;
+}
 
 /** Callback interface for Pet interactions */
 export interface PetCallbacks {
@@ -33,6 +52,7 @@ export interface PetRendererOptions {
     callbacks: PetCallbacks;
     prefersReducedMotion?: () => boolean;
     getLocale?: () => PageletLocale;
+    app?: App;
 }
 
 /** Public renderer contract */

@@ -429,6 +429,11 @@ busy结束后仍按真实preview可用性决定导出按钮，外观选择可在
 
 ## Action Ring Layout Contract
 
+iPhone 底部原生拾页入口使用系统长按菜单，与 Action Ring 共用四项操作的顺序、
+完整名称和回调。原生快捷操作每两项一组，显示短标题，无障碍名称保持完整。
+不支持分组时使用完整标题的原生列表。系统控制最终布局、长按时机和取消。
+以下几何与焦点规则适用于 DOM Action Ring。
+
 Ring 的逻辑、DOM 与 focus 顺序固定为 `Capture / Review / Discover / Share`，完整名称随
 当前 locale 切换；所有按钮至少 `44×44px`。几何只改变视觉位置，不改变 callback 或
 键盘顺序。

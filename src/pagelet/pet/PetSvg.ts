@@ -132,7 +132,11 @@ function replaceSvgChildren(svgEl: SVGElement, children: SVGElement[]): void {
     }
 }
 
-export function createPetSvgElement(state: PetState, taskKind: PetTaskKind = "review"): SVGSVGElement {
+export function createPetSvgElement(
+    state: PetState,
+    taskKind: PetTaskKind = "review",
+    isLightTheme = false,
+): SVGSVGElement {
     const svg = createSvgElement("svg");
     svg.setAttribute("xmlns", SVG_NS);
     svg.setAttribute("viewBox", VIEWBOX);
@@ -140,7 +144,7 @@ export function createPetSvgElement(state: PetState, taskKind: PetTaskKind = "re
     svg.setAttribute("height", "52");
     svg.setAttribute("aria-hidden", "true");
     svg.setAttribute("focusable", "false");
-    replaceSvgChildren(svg, buildInnerNodes(state, strokeColor(state, false, taskKind)));
+    replaceSvgChildren(svg, buildInnerNodes(state, strokeColor(state, isLightTheme, taskKind)));
     return svg;
 }
 

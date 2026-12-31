@@ -6831,6 +6831,10 @@ body.is-mobile .pa-pagelet-pet--mobile-toolbar {
 	z-index: auto;
 }
 
+body.is-mobile.has-native-chrome .pa-pagelet-pet--native-navbar {
+	display: none;
+}
+
 body.is-mobile .pa-pagelet-pet--mobile-toolbar[data-corner] {
 	top: auto;
 	left: auto;
@@ -6853,7 +6857,7 @@ body.is-mobile .pa-pagelet-pet--mobile-toolbar .pa-pagelet-pet-wrapper {
 body.is-mobile.is-phone.is-floating-nav
 .view-header-left:has(
 	> .sidebar-toggle-button.mod-left.mod-raised
-	+ .pa-pagelet-pet--mobile-toolbar
+	+ .pa-pagelet-pet--mobile-toolbar:not(.pa-pagelet-pet--native-navbar)
 ) {
 	gap: var(--size-2-1);
 	background: var(--raised, var(--raised-background));
@@ -6868,7 +6872,7 @@ body.is-mobile.is-phone.is-floating-nav
 body.is-mobile.is-phone.is-floating-nav
 .view-header-left:has(
 	> .sidebar-toggle-button.mod-left.mod-raised
-	+ .pa-pagelet-pet--mobile-toolbar
+	+ .pa-pagelet-pet--mobile-toolbar:not(.pa-pagelet-pet--native-navbar)
 )
 > .sidebar-toggle-button.mod-left.mod-raised {
 	--raised: none;
@@ -6877,7 +6881,7 @@ body.is-mobile.is-phone.is-floating-nav
 body.is-mobile.is-phone.is-floating-nav
 .view-header-left:has(
 	> .sidebar-toggle-button.mod-left.mod-raised
-	+ .pa-pagelet-pet--mobile-toolbar
+	+ .pa-pagelet-pet--mobile-toolbar:not(.pa-pagelet-pet--native-navbar)
 )
 > .pa-pagelet-pet--mobile-toolbar .pa-pagelet-pet-wrapper {
 	background: transparent;

@@ -67,7 +67,7 @@ Pagelet is a **note-review feature** inside an existing Obsidian plugin called *
 | --- | --- |
 | D032 | Background preparation engine introduction — timed polling + change detection + AI + cache |
 | D033 | Pet states: 4 states (resting, idle, working, nudge) |
-| D034 | Pet position: configurable desktop/iPad corner; active-note toolbar on iPhone |
+| D034 | Configurable desktop/iPad corner. iPhone prefers native navigation beside Search with a toolbar fallback. |
 | D035 | Periodic summary simplified flow (one-click generate) |
 | D036 | Separate background preparation/foreground cost control pools |
 | D037 | Progressive disclosure: Pet → Bubble → Panel → Tab |
@@ -97,9 +97,8 @@ Implementation milestones (alpha releases):
 
 ### 3.1 Pet
 
-**What it is**: A 48×56px floating SVG element scoped to the active markdown
-leaf: fixed to a configurable corner on desktop/iPad and attached to the active
-note toolbar on iPhone.
+The Pet belongs to the active Markdown leaf. Its DOM renderer uses SVG. The
+iPhone native renderer follows [Pet on Mobile](#pet-on-mobile).
 
 **Mounting rules (D029/R1)**:
 - ONLY mount on views where `view.getViewType() === 'markdown'`.
@@ -108,8 +107,8 @@ note toolbar on iPhone.
 **Position**:
 - Fixed to one of 4 corners: `bottom-right` (default), `bottom-left`, `top-right`, `top-left`.
 - Persisted per vault in `settings.pagelet.petCorner`.
-- On iPhone, rendered beside the active note's left toolbar controls; the saved
-  corner remains the desktop/iPad preference.
+- On iPhone, prefer the native navigation bar, then the current note's left
+  toolbar, then the saved corner.
 - Avoids overlapping scrollbars, the status bar, and Obsidian workspace chrome.
 - NOT draggable. No pin, no double-click reposition.
 
@@ -134,7 +133,7 @@ note toolbar on iPhone.
 </div>
 ```
 
-**Visual spec**:
+**DOM visual spec**:
 - Shape: folded paper sheet (折角纸张), minimal hand-drawn lines.
 - Stroke: 1.6px with slight jitter (手绘感), rounded line caps and joins.
 - Eyes: arc curves (`Q` bezier), stroke-width 1.4px.
@@ -142,10 +141,8 @@ note toolbar on iPhone.
 - Style anchor: Tldraw-like 手绘人文 (D005).
 
 **Interaction**:
-- Single gesture only: **click** (desktop) / **tap** (mobile).
-- No right-click menu. No long-press context menu.
-- Click → toggle Bubble.
-- Keyboard: `Enter` or `Space` when focused → toggle Bubble.
+- Click, tap or keyboard activation opens the current note's reading detail.
+- Hold offers Capture, Review, Discover and Share in that order.
 
 ### 3.2 Pet State Machine
 
@@ -188,7 +185,8 @@ return to `idle` with non-destructive feedback. DEC-019 Scope Recap background
 failures stay quiet: no flash, badge, ready, or nudge; details remain in
 diagnostics, while explicit Recap open uses the honest local explanation state.
 
-**`prefers-reduced-motion`**: Keep color changes, remove all float/jitter/animation.
+The DOM Pet keeps color changes and disables animation under `prefers-reduced-motion`.
+See [Pet on Mobile](#pet-on-mobile) for the native iPhone exception.
 
 ### 3.3 Bubble
 
@@ -648,13 +646,26 @@ State-specific light-theme glow:
 
 ### Pet on Mobile
 
-- iPhone: follows the active note toolbar and therefore moves with the note leaf
-  when a workspace drawer opens.
-- iPad: keeps the configurable-corner model used on desktop.
-- Scale: 80% (`transform: scale(0.8)`).
-- Minimum touch target: 44×44px (iOS HIG / WCAG 2.5.5).
-- Tap = show Bubble. Single gesture only.
-- No hover. No long-press context menu.
+- Follow [D034 and the iPhone presentation rules](../../product/pagelet-product-design.md#pet-on-mobile).
+  Adapt the native button list only for the lifetime of the mounted Pet. Insert a
+  single item after Search when there is room. Never write navigation settings.
+- Obsidian's native navigation interface is internal. Keep the DOM Pet available
+  as fallback and hide it only when the native button can be produced. On unmount,
+  release the adapter and invalidate menu actions tied to the previous note.
+- Only the native iPhone icon plays the wake blink, two working cycles and two
+  nudge bounces regardless of Reduce Motion. Use cached frames and one finite
+  sequence per transition, with at least 200 ms between animation steps. Leave
+  no idle timer. Mounting, rebuilding the bar and refreshing the same state
+  must not replay cues. Stop on a superseding state, loss of the button or
+  teardown. A tap or menu preparation can cut a sequence short. Never infer a
+  gesture from preloading. Fall back to the still icon if a frame fails.
+- Use system-tinted icons derived from the existing Pet state and task, with a
+  temporary error expression. The host handles long press and menu dismissal.
+  Menu preparation must not trigger an action. Share full labels and callbacks with
+  the DOM Action Ring. Group the four native shortcuts into pairs after host sorting,
+  only on the current Pet menu. Keep the separator in the item list for selection
+  so the second pair maps to the correct callbacks. If grouping is unsupported,
+  show a standard native list. iPad keeps the desktop corner model.
 
 ### Bubble on Mobile
 
@@ -784,8 +795,9 @@ interface PageletSettings {
 - Keyboard: Enter/Space on Pet → toggle Bubble.
 - Escape → close overlays (Tab > Panel > Bubble priority).
 - All interactive elements must be keyboard-reachable.
-- `prefers-reduced-motion`: disable all animations, keep color state changes.
-- Notification dot for nudge: ensure color is not the only indicator (also has gentle bounce for motion-ok users; for reduced-motion, the dot's presence alone is sufficient since it's a bonus feature).
+- Under `prefers-reduced-motion`, retain state colors and disable animations
+  except for the [three native iPhone icon cues](#pet-on-mobile).
+- Keep the nudge dot visible after motion stops so color alone never conveys the hint.
 
 ---
 
@@ -868,7 +880,7 @@ Voice: warm, specific, careful, research-assistant-like. No exaggeration.
 
 ### Pet & Bubble
 - [ ] Pet correctly renders all 4 states with correct colors, animations, and SVG features.
-- [ ] Pet persists its desktop/iPad corner choice and follows the active note toolbar on iPhone.
+- [ ] Pet preserves the saved corner and uses the native bar or the appropriate fallback on iPhone.
 - [ ] Bubble opens in <200ms when cached results exist.
 - [ ] Click-outside closes Bubble; Click Pet reopens it.
 - [ ] Escape / × closes Bubble.

@@ -434,6 +434,14 @@ export class PageletOrchestrator {
         this.panelView = null;
     }
 
+    /** Synchronously unmount Pet and hide the shared Bubble UI. */
+    releasePet(): void {
+        if (this.destroyed) return;
+        this.petView?.destroy();
+        this.petView = null;
+        this.bubbleView?.close();
+    }
+
     private isFeatureEventCurrent(featureScope: object): boolean {
         return !this.destroyed && this.host.isFeatureScopeCurrent(featureScope);
     }
@@ -2066,6 +2074,7 @@ export class PageletOrchestrator {
 
     /** Re-mount Pet on leaf change. */
     private handleLeafChange(leaf: WorkspaceLeaf | null): void {
+        if (!this.isFeatureEventCurrent(this.host.pageletFeatureScope)) return;
         const previousPath = this.currentMarkdownAnchorPath;
         const detailAnchorPath = leaf ? this.host.getPageletDetailLeafAnchorPath?.(leaf) ?? null : null;
         const nextPath = leaf?.view?.getViewType() === "markdown"
@@ -2095,6 +2104,7 @@ export class PageletOrchestrator {
         // Lazy-create Pet on first eligible leaf
         if (!this.petView) {
             this.petView = new PetView({
+                app: this.host.app,
                 corner: this.host.settings.pagelet.petCorner,
                 getLocale: getPageletUiLanguage,
                 callbacks: {
@@ -2166,17 +2176,28 @@ export class PageletOrchestrator {
 
     private syncPetVisibility(): void {
         if (!this.host.settings.pagelet.petVisible) {
-            this.petView?.destroy();
-            this.petView = null;
-            this.bubbleView?.close();
-            this.reconcilePetNudge();
+            this.releasePet();
             return;
         }
 
         const activeLeaf = this.getCurrentWorkspaceLeaf();
-        if (activeLeaf) {
-            this.handleLeafChange(activeLeaf);
+        if (!activeLeaf) return;
+        if (this.shouldReuseMountedPet(activeLeaf)) {
+            if (this.petView?.actionRingOpen) {
+                this.petView.closeActionRing(false, "passive");
+            }
+            this.bubbleView?.close();
+            return;
         }
+        this.handleLeafChange(activeLeaf);
+    }
+
+    private shouldReuseMountedPet(leaf: WorkspaceLeaf): boolean {
+        if (leaf.view?.getViewType() !== "markdown") return false;
+        const view = leaf.view as MarkdownView;
+        const path = view.file?.path;
+        if (!path || path !== this.currentMarkdownAnchorPath || !view.contentEl) return false;
+        return this.petView?.isMountedIn(view.contentEl) ?? false;
     }
 
     // ======================================================================
@@ -2269,9 +2290,7 @@ export class PageletOrchestrator {
     /** Toggle Pet visibility (persisted). */
     private togglePetVisibility(): void {
         if (this.host.settings.pagelet.petVisible) {
-            this.petView?.destroy();
-            this.petView = null;
-            this.bubbleView?.close();
+            this.releasePet();
             this.host.updatePageletSetting("petVisible", false);
             this.reconcilePetNudge();
         } else {

@@ -81,6 +81,11 @@ export class PageletFeatureIntegration {
 
     beginUnload(): void {
         this.dependencies.releaseFeatureScope();
+        try {
+            this.orchestrator?.releasePet();
+        } catch (error) {
+            this.dependencies.log("Failed to release Pagelet Pet during unload", error);
+        }
         this.dependencies.stopDeepDiscover();
     }
 
