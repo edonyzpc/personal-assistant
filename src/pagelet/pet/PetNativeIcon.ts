@@ -1,6 +1,7 @@
 /* Copyright 2023 edonyzpc */
 
 import type { PetNativeNavbarVisualState } from "./types";
+import { FACES, PAGE_PATH, TASK_MARKS } from "./PetArtwork";
 
 export type PetNativeFrame =
     | "blink"
@@ -11,19 +12,6 @@ export type PetNativeFrame =
     | "rise"
     | "rebound";
 
-const PAGE_PATH = "M 6.4 1.7 H 12.5 Q 13.75 1.7 14.6 2.55 L 18.05 6 Q 18.9 6.85 18.9 8.1 V 17 Q 18.9 20.3 15.6 20.3 H 6.4 Q 3.1 20.3 3.1 17 V 5 Q 3.1 1.7 6.4 1.7 Z M 13.4 2 V 5.55 Q 13.4 7.2 15.05 7.2 H 18.55";
-const FACES = {
-    idle: "M 8.35 11.25 v 1.65 M 13.65 11.25 v 1.65",
-    resting: "M 7 12.55 q 1.4 1.45 2.8 0 M 12.2 12.55 q 1.4 1.45 2.8 0 M 6.9 6.3 h 2.85 l -2.85 2.8 h 2.85",
-    nudge: "M 8.25 10.55 v 1.45 M 13.75 10.55 v 1.45 M 8.6 14.8 q 2.4 2.2 4.8 0",
-    error: "M 11 9.1 V 13.4 M 11 16.25 v .08",
-} as const;
-const TASK_MARKS = {
-    review: "M 8.5 15 l 1.75 1.65 3.4 -3.4",
-    connection: "M 8 14.85 H 14 M 8 14.4 v .9 M 14 14.4 v .9",
-    summary: "M 8.15 13.7 h 5.7 M 8.15 16.4 h 3.8",
-    background: "M 13.5 15.6 A 2.75 2.75 0 1 1 10.5 12.6 Q 10.65 15.45 13.5 15.6 Z",
-} as const;
 const NUDGE_BADGES = {
     static: [3.3, 2.13],
     dip: [4.68, 1.94],

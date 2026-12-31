@@ -119,14 +119,8 @@ iPhone native renderer follows [Pet on Mobile](#pet-on-mobile).
     <div class="pet-notification"></div>  <!-- green dot for nudge -->
     <div class="pet-svg-wrap">
       <svg width="52" height="52" viewBox="0 0 44 44">
-        <!-- Paper body: folded sheet -->
-        <path class="pet-body" d="M10.2 8.3 L30 8 L36.1 14.2 L36 37.8 L10 38.1 Z" ... />
-        <!-- Dog-ear fold -->
-        <path class="pet-fold" d="M30 8.1 L29.9 14.2 L36 14" ... />
-        <!-- Eyes (normal: arc curves, resting: horizontal lines) -->
-        <!-- Working dots (3 pulsing circles) -->
-        <!-- Nudge mouth (smile curve) -->
-        <!-- Resting zzz text -->
+        <!-- Rounded page and state-specific paths, or the phone fallback drawing -->
+        <!-- Existing blink, three-dot and sleep animation targets -->
       </svg>
     </div>
   </div>
@@ -134,11 +128,16 @@ iPhone native renderer follows [Pet on Mobile](#pet-on-mobile).
 ```
 
 **DOM visual spec**:
-- Shape: folded paper sheet (折角纸张), minimal hand-drawn lines.
-- Stroke: 1.6px with slight jitter (手绘感), rounded line caps and joins.
-- Eyes: arc curves (`Q` bezier), stroke-width 1.4px.
-- Base color: neutral gray `#e8e8e8`.
-- Style anchor: Tldraw-like 手绘人文 (D005).
+- Desktop and iPad share the native iPhone page, expressions, task marks and
+  four shortcut drawings from `src/pagelet/pet/PetArtwork.ts`. Scale the 22-unit
+  artwork within the existing SVG. Keep the notification dot separate.
+- Use the existing theme and task colors. A check denotes review, a link
+  denotes connection, two lines denote summary and a moon denotes background work.
+- Use the same action glyphs in the Action Ring and native quick menu. The
+  desktop pointer layout and iPad use 24 px icons in 44 × 44 px buttons.
+  Hide inline labels on iPad touch so the arc fits the 44 px targets.
+  Keep full accessible names, focus behavior and keyboard order.
+- The phone DOM fallback retains the original hand-drawn page and host icons.
 
 **Interaction**:
 - Click, tap or keyboard activation opens the current note's reading detail.
@@ -150,10 +149,10 @@ iPhone native renderer follows [Pet on Mobile](#pet-on-mobile).
 
 | State | Color | SVG features | Animation | Trigger |
 | --- | --- | --- | --- | --- |
-| `resting` | `#d0d0d0` gray, opacity 0.55 | Closed eyes (horizontal lines), zzz text | `pet-breathe` 5s, zzz float | No note activity for extended period |
-| `idle` | `#e8e8e8` neutral gray, opacity 1 | Normal arc eyes with blink | `pet-float` 2.8s, blink every 5s | Standby, awake |
-| `working` | `#7c9eff` blue, opacity 1 | 3 pulsing dots in mouth area | `pet-pulse` 1.4s, dots pulse staggered | AI background preparation OR user-triggered analysis in progress |
-| `nudge` | `#5dd39e` green, opacity 1 | Smile mouth, notification dot | `pet-bounce` 1.6s, dot glow 1.8s | Insights ready + proactive hints ON |
+| `resting` | Muted theme gray | Closed eyes, Zs | `pet-breathe`, Zs float | No note activity for extended period |
+| `idle` | Theme foreground | Two short strokes | `pet-float` 2.8s, blink every 5s | Standby, awake |
+| `working` | Task accent | Three dots above the task mark | Task animation with staggered pulses | AI background preparation OR user-triggered analysis in progress |
+| `nudge` | Theme green, opacity 1 | Smile, notification dot | `pet-bounce` 1.6s, dot glow 1.8s | Insights ready + proactive hints ON |
 
 **State transitions**:
 ```
@@ -180,8 +179,9 @@ iPhone native renderer follows [Pet on Mobile](#pet-on-mobile).
                     └──── background preparation/analysis starts ──► working
 ```
 
-**Error handling**: Foreground interaction errors may show a 1.5s Pet flash, then
-return to `idle` with non-destructive feedback. DEC-019 Scope Recap background
+**Error handling**: Foreground interaction errors may show a 1.5s Pet flash
+with an exclamation mark on desktop and iPad, then resume the current state.
+DEC-019 Scope Recap background
 failures stay quiet: no flash, badge, ready, or nudge; details remain in
 diagnostics, while explicit Recap open uses the honest local explanation state.
 

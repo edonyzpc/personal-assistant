@@ -287,17 +287,18 @@ The Pet is Pagelet's always-present, context-aware companion:
 
 It is NOT a full pet-care product, complex notification system, or autonomous agent surface.
 
-### Visual Direction — [PRESERVED from D004, D005]
+### Visual Direction
 
-The Pet follows visual direction **A - 极简线稿** (D004) and is anchored on **④ - Tldraw-like 手绘人文** (D005):
+The Pet keeps the minimal line drawing from D004. The original hand-drawn
+style (D005) remains visible in the phone toolbar fallback.
 
-- A folded paper sheet (折角纸张) with minimal hand-drawn lines for facial expression.
-- 1.6px strokes with slight jitter for handcraft feel.
-- Rounded line caps and joins, no sharp corners.
-- Neutral gray base (`#e8e8e8`), with state-driven accent colors.
-- Slight float idle animation (2.4s ease-in-out) and occasional blink — only when motion is permitted.
+- Desktop, iPad and the native iPhone button share a rounded folded page,
+  simple expressions and task marks. The phone toolbar fallback keeps the original line drawing.
+- Desktop and iPad keep the floating Pet's size, theme colors and animations.
+  The native iPhone button uses the system tint and [brief cues](#pet-on-mobile).
+- On desktop and iPad the Pet floats slightly and blinks when idle if motion is permitted.
 
-Visual spec: `docs/archive/assets/pagelet-visual-spec.html` (D004 + D005 merged execution reference).
+The [original visual study](../archive/assets/pagelet-visual-spec.html) documents the earlier drawings.
 
 Avoid (preserved from historical design):
 
@@ -310,15 +311,16 @@ Avoid (preserved from historical design):
 
 | State | Stroke / Fill | Animation | Meaning | historical design mapping |
 | --- | --- | --- | --- | --- |
-| `resting` | `#d0d0d0` gray, low opacity | Eyes closed, no float | Long idle, no note activity | NEW (merges historical design concept of deep idle) |
-| `idle` | `#e8e8e8` neutral gray | Slight float + occasional blink | Standby, awake | = historical design `idle` |
-| `working` | `#7c9eff` blue | Pulsing dots in mouth area | AI background preparation or user-triggered analysis in progress | = historical design `thinking` (merges background + foreground analysis) |
-| `nudge` | `#5dd39e` green, notification dot | Gentle bounce + small dot indicator | A quality-gated hint is ready: generic/Quiet Recall only when explicitly enabled, or the separate DEC-018 Recap exception | NEW |
+| `resting` | Muted theme gray | Closed eyes, gentle breathing and drifting Zs | Long idle, no note activity | NEW (merges historical design concept of deep idle) |
+| `idle` | Theme foreground | Slight float + occasional blink | Standby, awake | = historical design `idle` |
+| `working` | Task accent | Three pulsing dots above a task mark on desktop and iPad | AI background preparation or user-triggered analysis in progress | = historical design `thinking` (merges background + foreground analysis) |
+| `nudge` | Theme green, notification dot | Gentle bounce + small dot indicator | A quality-gated hint is ready: generic/Quiet Recall only when explicitly enabled, or the separate DEC-018 Recap exception | NEW |
+
+A foreground error can briefly show an exclamation mark in error red (`#ff6b6b`) on desktop and iPad. The Pet then shows its current state again.
 
 State not preserved from historical design:
 
 - historical design `done` (`#5dd39e` success green) — in Pagelet, review completion is signaled by the Bubble/Panel closing, not by a Pet state. The Pet returns to `idle` after the user finishes interacting.
-- historical design `error` (`#ff6b6b` error red) — in Pagelet, errors are shown as a brief `error` flash on the Pet (1.5s) then the Pet returns to `idle` with a small error badge. The error details appear in the Bubble if the user clicks.
 
 States removed from earlier Pagelet draft:
 
@@ -398,9 +400,12 @@ their current callbacks, routes and provider/data/write boundaries. Share resolv
 - no active Markdown note or empty projected body opens no Share Card Modal and yields a local recoverable
   notice. Ring Share itself makes no provider call、upload or automatic Vault write.
 
-Desktop/iPad prefer a compact inward arc toward content. On a non-phone-toolbar surface with a fine
-hover pointer, the buttons show icons by default and reveal the complete label on hover and keyboard
-focus; no-hover touch surfaces keep visible labels. If the complete button targets cannot fit without
+Desktop and iPad use the same four glyphs as the iPhone quick menu (pencil in a square,
+sparkles, connected nodes and share arrow) in a compact inward arc toward content.
+The desktop pointer layout and iPad use 24 px icons in 44 × 44 px buttons.
+On iPad, touch users see icons alone. Each button keeps its full accessible name.
+With a fine hover pointer, the complete label appears on hover or keyboard focus.
+If the complete button targets cannot fit without
 overlap, the whole group falls back to a compact row or column. On iPhone the native menu uses the same actions.
 The fallback Action Ring uses one horizontal row when all four complete
 labels fit the available safe width, otherwise the whole group becomes one vertical column with no partial
@@ -912,8 +917,8 @@ The Pagelet Panel is **completely redesigned** from the historical design sugges
   the task mark. A new nudge bounces its dot twice. Each sequence settles on the
   corresponding still expression. Staying in a state never repeats the animation.
   These three brief cues play even when Reduce Motion is enabled. This exception
-  applies only to the iPhone native navigation icon. The DOM Pet keeps its existing
-  artwork and motion preferences.
+  applies only to the iPhone native navigation icon. The DOM Pet continues to
+  respect the system motion preference.
 - Tap opens the current note's [reading detail](./specs/pagelet-note-detail-tabs-product-spec.md).
   Hold shows the four localized actions in order (Capture, Review, Discover, Share).
   The native menu requests two rows of two actions. Each has a rounded monochrome
@@ -1495,7 +1500,7 @@ evidence retains its own scope.
 | D002 | Copy tone (允许少量人设) | Preserved |
 | D003 | No LLM-free insight fallback | Preserved; DEC-019 local scope orientation is B-type explanation only and must never become Recap Delivery or nudge |
 | D004 | Mascot/Pet visual direction (极简线稿) | Preserved |
-| D005 | Visual anchor (Tldraw-like 手绘) | Preserved |
+| D005 | Visual anchor (Tldraw-like 手绘) | Preserved in the phone toolbar fallback. Desktop, iPad and native iPhone share the rounded drawing. |
 | D006 | Differentiation positioning | Preserved |
 | D007 | a11y + keyboard interaction | Preserved |
 | D008 | Review output folder (`.pagelet/`) | Preserved |
@@ -1547,7 +1552,7 @@ Original decisions remain in [the historical decision record](../archive/review-
 | **D037** | Progressive disclosure layers | Four-layer content model: Pet -> Bubble -> Panel -> Tab. DEC-025's Action Ring is a peer command surface, not a fifth content layer. Bubble and Ring are mutually exclusive and close on their documented outside/Escape/Pet paths. |
 | **D038** | Generic proactive hints (主动提示) design | Generic hints remain opt-in and OFF by default. Historical Quiet Recall/Recap producer defaults do not define current Deep Discover; Agent Insight presentation has its own admission/attention gates. Retain quiet hours and non-intrusive presentation. |
 | **D039** | Proactive hints control placement | Settings (full config) + Panel header (quick toggle) + Command Palette + keyboard shortcut. The separate Pet Action Ring is reserved for Capture / Review / Discover / Share. |
-| **D040** | Action Ring Share and geometry | Share is fourth and uses the exact nonblank selection first, otherwise the current Markdown note under DEC-026/B-124. iPhone uses the native hold menu when available. The DOM Ring keeps the four-label row or column on iPhone, the inward arc or compact layout on desktop/iPad, full labels on touch or hover/focus, 44px targets and the same logical order. |
+| **D040** | Action Ring Share and geometry | Share is fourth and uses the exact nonblank selection first, otherwise the current Markdown note under DEC-026/B-124. iPhone uses the native hold menu when available and a labeled row or column as fallback. Desktop and iPad keep the inward arc or compact layout with 44 px targets and full accessible names in the same order. iPad touch shows icons alone. |
 | **D041** | Retrieval recovery and Pagelet insight depth | DEC-027/B-125 describes the predecessor 0–2 implementation. [DEC-065](./decisions/dec-065-pagelet-autonomous-discovery.md) now owns the B-175 target: autonomous discovery, optional complete-text staging and retrieval recovery independent of first/second findings. Run-scoped recovery, explicit temporal intent and source/permission facts remain. Neither B-123 nor B-125 evidence validates this new target. |
 
 [DEC-018](./decisions/dec-018-quality-gated-scope-recap-hints.md) and

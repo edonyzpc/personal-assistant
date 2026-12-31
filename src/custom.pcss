@@ -7083,6 +7083,10 @@ body.is-mobile .pa-pagelet-pet--mobile-toolbar[data-state=resting] .pa-pagelet-p
 	transform-origin: center;
 }
 
+.pa-pagelet-pet-svg-wrap g > .pa-pagelet-pet-blink-group {
+	transform-box: fill-box;
+}
+
 .pa-pagelet-pet[data-state=working] .pa-pagelet-pet-dot-1 {
 	animation: pa-pagelet-pet-dot-pulse 1.4s 0s infinite;
 }
@@ -7366,8 +7370,23 @@ body.is-mobile .pa-pagelet-action-ring-item {
 	padding: 0 12px;
 }
 
+body.is-tablet:not(.is-android) .pa-pagelet-action-ring-item {
+	--icon-size: 24px;
+	padding: 0;
+}
+
+@media (hover: none), (pointer: coarse) {
+	body.is-tablet:not(.is-android) .pa-pagelet-action-ring-label {
+		display: none;
+	}
+}
+
 /* Keep the corner arc close to the Pet when a pointer can reveal labels. */
 @media (hover: hover) and (pointer: fine) {
+	body:not(.is-mobile) .pa-pagelet-action-ring-item {
+		--icon-size: 24px;
+	}
+
 	.pa-pagelet-pet:not(.pa-pagelet-pet--mobile-toolbar) .pa-pagelet-action-ring-item {
 		width: 44px;
 		height: 44px;

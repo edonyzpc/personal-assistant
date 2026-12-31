@@ -145,6 +145,10 @@ class FakeDocument {
         return new FakeElement(this);
     }
 
+    createElementNS(_namespaceURI: string, _qualifiedName: string): FakeElement {
+        return new FakeElement(this);
+    }
+
     addEventListener(type: string, listener: Listener): void {
         const listeners = this.listeners.get(type) ?? [];
         listeners.push(listener);
@@ -339,6 +343,21 @@ describe("Pet Action Ring public lifecycle", () => {
                 item.children.find((child) => child.className === "pa-pagelet-action-ring-label")
                     ?.textContent
             ))).toEqual(["随手记下", "审阅", "发现关联", "分享为卡片"]);
+            const icons = ring.children.map((item) =>
+                item.children.find((child) => child.getAttribute("class") === "svg-icon")
+            );
+            const paths = icons.map((icon) => {
+                const path = icon?.children.find((child) => child.getAttribute("d") !== null);
+                return path?.getAttribute("d") ?? "";
+            });
+            expect(paths.every((path) => path.length > 0)).toBe(true);
+            expect(new Set(paths).size).toBe(4);
+            expect(icons.map((icon) => icon?.getAttribute("aria-hidden"))).toEqual([
+                "true",
+                "true",
+                "true",
+                "true",
+            ]);
             expect(ring.children).toHaveLength(4);
             expect(doc.activeElement).toBe(ring.children[0]);
             expect(root.getAttribute("aria-expanded")).toBe("true");

@@ -31,6 +31,7 @@ import {
 } from "../../platform-dom";
 import { clamp } from "../../utils";
 import { createHtmlElement } from "../dom-utils";
+import { createPetActionIcon } from "./PetArtwork";
 import {
     installPetNativeNavbar,
     type PetNativeNavbarHandle,
@@ -600,6 +601,7 @@ export class PetView implements PetRenderer {
     private _svgWrapEl: HTMLElement | null = null;
     private _svgEl: SVGElement | null = null;
     private _containerEl: HTMLElement | null = null;
+    private _phoneArtwork = false;
     private _destroyed = false;
     private _recentTouch = false;
     private _quickCaptureHoldTriggered = false;
@@ -805,6 +807,9 @@ export class PetView implements PetRenderer {
         const mountTarget = resolvePetMountTarget(containerEl);
         const mountEl = mountTarget.mountEl;
         this._containerEl = containerEl;
+        this._phoneArtwork = usesPhoneActionRingLayout(
+            containerEl.ownerDocument ?? getPlatformDocument(),
+        );
 
         // Build DOM structure
         const root = createHtmlElement("div");
@@ -835,7 +840,12 @@ export class PetView implements PetRenderer {
         );
 
         let isLight = this.detectLightTheme();
-        const svgEl = createPetSvgElement(this._state, this._taskKind, isLight);
+        const svgEl = createPetSvgElement(
+            this._state,
+            this._taskKind,
+            isLight,
+            this._phoneArtwork,
+        );
 
         svgWrap.appendChild(svgEl);
         trigger.appendChild(notification);
@@ -880,7 +890,7 @@ export class PetView implements PetRenderer {
             const nextLight = this.detectLightTheme();
             if (isLight !== nextLight) {
                 isLight = nextLight;
-                updatePetSvgState(svgEl, this._state, isLight, this._taskKind);
+                this.applyThemeColors(nextLight);
             }
 
             const nextNativeChrome = body.classList.contains("has-native-chrome");
@@ -1074,6 +1084,7 @@ export class PetView implements PetRenderer {
         this._rootEl?.setAttribute("data-state", "error");
         this._rootEl?.classList.add("pa-pagelet-pet--error");
         this._nativeNavbarAdapter?.refreshIcon();
+        if (!this._phoneArtwork) this.applyThemeColors();
 
         this._errorTimer = setPlatformTimeout(() => {
             this._errorTimer = null;
@@ -1403,7 +1414,13 @@ export class PetView implements PetRenderer {
             btn.setAttribute("type", "button");
             btn.setAttribute("data-action", item.action);
             btn.setAttribute("aria-label", item.label);
-            setIcon(btn, item.icon);
+            if (this._phoneArtwork) {
+                setIcon(btn, item.icon);
+            } else {
+                const icon = createPetActionIcon(btn.ownerDocument, item.action);
+                icon.setAttribute("class", "svg-icon");
+                btn.appendChild(icon);
+            }
             const visibleLabel = doc.win.createSpan();
             visibleLabel.className = "pa-pagelet-action-ring-label";
             visibleLabel.textContent = item.label;
@@ -1708,10 +1725,20 @@ export class PetView implements PetRenderer {
         this._callbacks.onQuickCaptureOpen?.();
     }
 
-    private applyThemeColors(): void {
+    private applyThemeColors(isLight?: boolean): void {
         if (!this._svgEl) return;
-        const isLight = this.detectLightTheme();
-        updatePetSvgState(this._svgEl, this._state, isLight, this._taskKind);
+        const state =
+            !this._phoneArtwork &&
+            this._rootEl?.getAttribute("data-state") === "error"
+                ? "error"
+                : this._state;
+        updatePetSvgState(
+            this._svgEl,
+            state,
+            isLight ?? this.detectLightTheme(),
+            this._taskKind,
+            this._phoneArtwork,
+        );
     }
 
     private detectLightTheme(): boolean {
