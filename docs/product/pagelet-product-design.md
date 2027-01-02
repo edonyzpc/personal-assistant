@@ -1,5 +1,10 @@
 # Pagelet Product Design
 
+> 2027-01-01 起，[DEC-090](./decisions/dec-090-pagelet-detail.md) 与
+> [统一详情契约](./specs/pagelet-detail-product-spec.md) 取代下文的旧面板和气泡路径。
+> 桌面和移动端共用 Obsidian Detail。短点阅读已有成果，长按依次提供速记、发现、分享。
+> 发现可以审视当前笔记，也可以揭示跨笔记关联。两者均无单独的操作入口。
+
 > 2026-10-25 局部清理契约：[DEC-075](./decisions/dec-075-legacy-surface-cleanup.md) /
 > [Bounded Cleanup Spec](./specs/pa-bounded-code-cleanup-product-spec.md) 退役指定的七个旧命令、
 > 两个回顾设置 UI、无效每周扫描设置跳转及 Pagelet 专用自动关联链；保留发现、阅读、
@@ -39,9 +44,9 @@
 > chain; they do not retire global source boundaries. The current command section
 > below follows DEC-075: Quick review/review/recall/recap and `Open prepared review`
 > are retired compatibility entries; explicit active-note discovery remains available
-> through `Discover connections`. Their earlier preservation under
+> through `Start discovery`. Their earlier preservation under
 > [DEC-052](./decisions/dec-052-prepared-review-deep-discover-route.md) is historical.
-> `Open Pagelet` remains provider-free; no generic
+> `Open current note discoveries` remains provider-free; no generic
 > raw-preload producer or Prepared Panel remains.
 > Archive discussions are provenance only, never the current baseline.
 
@@ -88,9 +93,7 @@ This document defines the current **Pagelet** product and UX contract. Historica
 >
 > 拾页 —— 笔记写完后的安静审视者。
 
-The core promise is preserved from historical design. Pagelet expands the delivery surface:
-
-Pagelet helps users revisit recent notes, discover connections, receive instant review insights, and optionally turn findings into review notes.
+Pagelet offers three actions. Capture records an idea. Discovery brings back insights and related notes with sources. Share creates a card preview.
 
 Pagelet's deeper value is that the user's own thoughts can return at the right
 moment without creating another thing to manage. A Pagelet hint is allowed to be
@@ -112,43 +115,25 @@ The promise stays intentionally narrow:
 
 ## Positioning — [PRESERVED, EXPANDED]
 
-Pagelet is a **note-review workflow with a context-aware floating Pet and progressive disclosure UI**. It is not a screen pet with growth mechanics, task manager, general write agent, or autonomous executor.
+The floating Pet keeps these actions close to the note. The native Detail tab provides room to read, follow sources and decide what to save.
 
-The product value is a multi-path review loop:
+Pagelet keeps reading separate from asking for a new discovery.
 
 ```mermaid
 flowchart LR
-  subgraph "Always Present"
-    Pet["Fixed-corner Pet<br/>(context-aware)"]
-  end
-
-  subgraph "Quick Path"
-    Pet -->|unseen delivery / explanation| Bubble["Bubble<br/>(one card by default;<br/>qualified 2-3 stack only)"]
-    Pet -->|acknowledged Ready Empty / Intentionally Quiet / long press| Ring["Action Ring<br/>(Capture / Review / Discover / Share)"]
-    Bubble -->|close| Done1["看完就走"]
-    Ring -->|close or choose| Done1
-  end
-
-  subgraph "Deep Path"
-    Bubble -->|"展开"| Panel["Panel<br/>(redesigned workspace)"]
-    Panel -->|complex| Tab["Tab<br/>(full workspace)"]
-  end
-
-  subgraph "Output Path"
-    Panel -->|"create note"| Note["Review note<br/>in .pagelet/"]
-    Tab -->|"create note"| Note
-  end
-
-  subgraph "Background preparation"
-    BG["Background preparation engine"] -->|results cached| Pet
-  end
+  Pet -->|Tap| Detail["Current note discoveries"]
+  Pet -->|Hold| Ring["Capture / Discovery / Share"]
+  Ring -->|Capture| Capture["Record a thought"]
+  Ring -->|Discovery| Run["Start discovery"]
+  Ring -->|Share| Card["Preview share card"]
+  Run -->|Unread, outside Detail| Pet
+  Detail -->|Start discovery| Run
+  Run -->|Verified results| Detail
+  Detail -->|Save discovery| Preview["Confirm new note"]
+  Detail -->|Discuss| Chat["Prepare chat"]
 ```
 
-The memorable UI line (updated for Pagelet):
-
-> A recognizable little paper companion sits quietly in the corner of the workspace. Background review preparation makes valid insights ready instantly when the user asks; when it cannot, an explicit Recap open immediately gives an honest scope/source orientation. A Pet short click opens Bubble for an unseen delivery or required explanation, and opens the Capture / Review / Discover / Share Action Ring after Ready Empty or Intentionally Quiet has been explained; the Quick Review hotkey remains an explicit Bubble entry. Only when every candidate independently clears the quality gate may the user switch through a restrained 2-to-3-card stack. Generic and Quiet Recall proactive hints remain off until enabled; high-value Scope Recap uses the separate DEC-018 default. The user can go deeper into a panel or explore connections.
-
-**[CHANGED from historical design]**: historical design described a linear pipeline (open -> select range -> analyze -> findings -> collect -> confirm -> note). Pagelet replaces this with progressive disclosure across four layers (Pet -> Bubble -> Panel -> Tab) and four usage scenarios.
+The Pet stays quiet while you write. Tap to revisit discoveries or hold to capture a thought, start a discovery or share a card.
 
 ---
 
@@ -375,25 +360,21 @@ not “Nudge mode”.
 
 Proactive hints (主动提示) are controlled through the access points below. The
 Pet has no right-click control for proactive hints; its 520 ms long-press Action Ring
-is reserved for Capture / Review / Discover / Share and does not toggle hint settings.
+is reserved for Capture / Discovery / Share and does not toggle hint settings.
 
 | Control Point | Action | Notes |
 | --- | --- | --- |
 | Settings → Pagelet | Full configuration: enable/disable, cooldown interval, quiet hours | Primary configuration surface |
-| Panel header | Quick toggle: "主动提示 开/关" | Visible when Panel is open, convenient in-context toggle |
+| Detail actions | Toggle proactive hints | Available while reading a discovery |
 | Command Palette | `Pagelet: Toggle proactive hints` | Accessible from anywhere |
 | Keyboard shortcut | Toggle proactive hints (e.g., `Ctrl+Alt+N` / `Ctrl+Alt+Shift+N`) | Follows Obsidian command convention — registered but no default binding |
 
-Decision: **D039** — Proactive hints control placement: Settings (full config) +
-Panel header (quick toggle) + Command Palette + keyboard shortcut. The Pet
-Action Ring remains a separate Capture / Review / Discover / Share command surface.
+Decision **D039** keeps hint controls in Settings, Detail and the Command Palette. The Pet menu stays focused on Capture, Discovery and Share.
+### Action Ring Share — [UPDATED 2027-01-01]
 
-### Action Ring Share — [UPDATED 2026-09-18]
-
-The Ring logical and focus order is `Capture / Review / Discover / Share`. Every action retains a
-full current-locale label: EN `Capture / Review / Discover / Share as card`; ZH `随手记下 / 审阅 /
-发现关联 / 分享为卡片`. The first three actions keep
-their current callbacks, routes and provider/data/write boundaries. Share resolves one snapshot at click:
+The Ring uses the same visual and keyboard order in both languages.
+English shows `Capture / Discovery / Share`. Chinese shows `速记 / 发现 / 分享`.
+Share resolves one snapshot at click.
 
 - a trim-nonempty active-editor selection wins, while its original whitespace、line endings and Markdown
   are preserved and no filename/Vault path is shown;
@@ -402,20 +383,19 @@ their current callbacks, routes and provider/data/write boundaries. Share resolv
 - no active Markdown note or empty projected body opens no Share Card Modal and yields a local recoverable
   notice. Ring Share itself makes no provider call、upload or automatic Vault write.
 
-Desktop and iPad use the same four glyphs as the iPhone quick menu (pencil in a square,
-sparkles, connected nodes and share arrow) in a compact inward arc toward content.
+Desktop and iPad use the same three glyphs as the iPhone quick menu in a compact inward arc toward content.
 The desktop pointer layout and iPad use 24 px icons in 44 × 44 px buttons.
 On iPad, touch users see icons alone. Each button keeps its full accessible name.
 With a fine hover pointer, the complete label appears on hover or keyboard focus.
 If the complete button targets cannot fit without
 overlap, the whole group falls back to a compact row or column. On iPhone the native menu uses the same actions.
-The fallback Action Ring uses one horizontal row when all four complete
+The fallback Action Ring uses one horizontal row when all three complete
 labels fit the available safe width, otherwise the whole group becomes one vertical column with no partial
 wrap. All actions remain at least `44×44px`, inside safe-area/visual viewport bounds;
 visual direction never changes the logical, keyboard or callback order.
 
-Decision: **D040** — Add Share as the fourth Action Ring command with selection-first/current-note
-resolution and the above device geometry. [DEC-026](./decisions/dec-026-local-share-card.md), the
+Decision **D040** keeps selection-first sharing under DEC-090 with the same
+note fallback and device geometry. [DEC-026](./decisions/dec-026-local-share-card.md), the
 [B-124 Product Spec](./specs/pa-share-card-product-spec.md), [Share Card Architecture](../architecture/share-card-architecture.md)
 and the [smoke checklist](../development/validation/pagelet-smoke-checklist.md) own the resulting current
 contract and validation evidence.
@@ -446,50 +426,14 @@ The Pet DOM element MUST only be mounted on markdown views (`view.getViewType() 
 
 ---
 
-## Interaction Model — [NEW MAJOR SECTION]
+## Interaction Model
 
-### Progressive Disclosure
-
-Pagelet introduces a four-layer progressive disclosure model. Each content
-layer is self-contained; the user can stop at any layer. DEC-025 adds an
-Action Ring beside this content chain as a transient command surface, not a
-fifth content layer.
-
-```
-Pet (always present, minimal footprint)
-  |-- unseen delivery or explanation --> Bubble
-  |-- acknowledged Ready Empty / Intentionally Quiet / long press --> Action Ring
-
-Bubble (one card by default; qualified 2-3 stack + quick actions)
-  |
-  | "展开" / deeper action needed
-  v
-Panel (side panel, completely redesigned -- NOT the historical design card system)
-  |
-  | complex scenario
-  v
-Tab (main window tab, full-size workspace)
-```
-
-| Layer | Size | Lifespan | Output | Entry |
-| --- | --- | --- | --- | --- |
-| Pet | ~48x48px | Always present | None | — |
-| Bubble | ~280px wide, one visible card by default; optional qualified 2-3-card stack | Persistent until dismissed | None | Unseen delivery or required explanation via Pet short click; explicit Quick Review / hotkey |
-| Panel | Side panel (~360px) | Session-persistent | Optional (review note) | "展开" from Bubble / command palette |
-| Tab | Full editor tab | Session-persistent | Optional (review note) | "在新标签页打开" from Panel / command palette |
-
-**Bubble dismiss behavior**: Click outside the Bubble closes it, matching Escape
-and the X button. A later Pet short click re-runs DEC-025 routing: unseen delivery
-or a required explanation opens Bubble; an acknowledged Ready Empty or
-Intentionally Quiet state opens Action Ring.
-
-**Note on proactive hints**: Generic hints remain opt-in (OFF by default).
-High-value Scope Recap hints are the DEC-018 exception: for an eligible bounded
-Recap path they are on by default, but only a quality-gated result may enter
-`nudge`. Clicking a nudge-state Pet opens the Bubble as usual. A seen delivery
-cannot reclaim nudge; when no unseen delivery or required explanation remains,
-the acknowledged Ready Empty / Intentionally Quiet short-click path opens
-Action Ring.
+Both platforms use the same native Detail view. A short tap reads the current
+note's discoveries. Press and hold to capture, start discovery or share.
+The icon shows activity and unread results for the current note. Proactive
+animation is optional. A running discovery can deliver multiple results without
+switching the reader's selection. Opening a validated result marks that result
+as read. Stopping keeps the discoveries already delivered.
 
 ### Current And Broader Usage Scenarios
 
@@ -518,11 +462,7 @@ generic background `PreloadFinding[]` remains available through the explicit
 `Open prepared review` command → read-only Prepared Panel route. It cannot be
 saved, expanded to Tab, or treated as current analysis, and never enters Bubble
 or triggers `nudge` without a
-separately approved Review-candidate adapter. If no Bubble candidate exists,
-the first applicable readiness explanation shows one honest next action. After
-Ready Empty or Intentionally Quiet is acknowledged, later Pet short clicks open
-the Capture / Review / Discover / Share Action Ring; explicit Quick Review/hotkey still
-opens Bubble with a terse, non-teaching empty result.
+separately approved Review-candidate adapter. The current short click opens the note’s Detail.
 
 #### Scenario 2: Writing Assistance (写作辅助) — [NEW]
 
@@ -550,17 +490,15 @@ opens Bubble with a terse, non-teaching empty result.
 
 **Intent**: "I want to explore connections between this note and the rest of my vault."
 
-**Current beta flow — B-123 delivered baseline**:
-1. User invokes `Pagelet: Discover connections` or the Pet Discover action；the
-   same Deep Discover path may also start from its approved Pagelet triggers.
-2. Pagelet freezes the target Markdown note and runs its read-only Agent with
-   the configured Chat model and bounded vault tools. The Agent may follow leads
-   across notes, while every source remains subject to Data Boundary.
-3. A source/currentness/novelty gate either accepts one verified insight or
-   returns quiet. Accepted output enters the existing Review delivery path and
-   opens through Bubble → read-only Panel with source links.
-4. This production path does not use the retired single-shot provider flow and
-   does not write a review note.
+**Current flow under DEC-065 and DEC-090**
+
+1. The user selects `Pagelet: Start discovery` or chooses Discovery from the Pet, Bubble or Detail.
+2. Pagelet freezes the source Markdown note and runs its read-only Agent with
+   the configured Chat model. Each source remains subject to Data Boundary.
+3. The Agent may surface an insight about this note, a connection across notes or other findings.
+   It may also finish without a new insight. Verified results appear in Detail.
+4. Save discovery opens a preview. Only confirmation creates a new note.
+
 
 Pagelet does not use a static model-name list to admit Deep Discover. If an
 explicit run cannot complete without tool calls, Pagelet queries the configured
@@ -922,11 +860,10 @@ The Pagelet Panel is **completely redesigned** from the historical design sugges
   These three brief cues play even when Reduce Motion is enabled. The phone DOM
   fallback continues to respect the system motion preference.
 - Tap opens the current note's [reading detail](./specs/pagelet-note-detail-tabs-product-spec.md).
-  Hold shows the four localized actions in order (Capture, Review, Discover, Share).
-  The native menu requests two rows of two actions. Each has a rounded monochrome
-  icon and a short title (`Capture / Review / Discover / Share` or `速记 / 审阅 / 关联 / 分享`).
-  Accessibility labels retain the full Action Ring names. If grouping is unavailable,
-  use a standard native list with full titles. iOS controls hold timing, final layout
+  Hold shows three actions in order, `Capture / Discovery / Share` or `速记 / 发现 / 分享`.
+  Each has a monochrome icon and a localized accessible name.
+  If native quick actions are unavailable, use a standard native list.
+  iOS controls hold timing, final layout
   and dismissal. The DOM fallback retains the 520 ms Action Ring and its 44×44px minimum targets.
 
 ### Bubble on Mobile
@@ -953,9 +890,8 @@ The Pagelet Panel is **completely redesigned** from the historical design sugges
 
 - Same current Pagelet feature parity as desktop; future time-range Recap is not
   implied.
-- Adapted interaction patterns (state-resolved tap; 520 ms long press for the
-  Capture / Review / Discover / Share Action Ring; no right-click).
-- Bottom-anchored surfaces (Bubble and Panel slide up from bottom edge).
+- Tap opens the current note's Detail. Hold offers Capture / Discovery / Share.
+  A native menu or the 520 ms DOM fallback handles the hold.
 - Larger touch targets and text.
 - Respect low-power mode and system-level `prefers-reduced-motion` outside
   the brief Pet cues on iPad and the [native iPhone icon](#pet-on-mobile).
@@ -1264,17 +1200,18 @@ Implementation sources: [Deep Discover integration](../../src/pagelet/plugin-dee
 
 | Entry | historical design | Pagelet |
 | --- | --- | --- |
-| Pet click / tap | Mascot click opens side panel | Unseen delivery or required explanation opens Bubble; acknowledged Ready Empty or Intentionally Quiet opens Capture / Review / Discover / Share Action Ring |
-| Pet long press | N/A | A 520 ms hold opens the same Capture / Review / Discover / Share Action Ring without consuming a pending nudge |
-| Hotkey | User-configurable, opens panel | User-configurable, opens Bubble |
+| Pet click / tap | Mascot click opens side panel | Open existing discoveries for the current note in Detail |
+| Pet long press | N/A | A 520 ms hold opens the Capture / Discovery / Share Action Ring without consuming a pending nudge |
+| Hotkey | User-configurable, opens panel | Opening Detail and starting discovery are distinct commands |
 | Command palette | `Pagelet: Review current note`, `Pagelet: Open Pagelet`, `Pagelet: Toggle mascot visibility` | Current retained commands and the scoped DEC-075 retirements below |
 | Proactive hints | N/A | Generic/Quiet Recall hints default off and can enter `nudge` only after opt-in; DEC-018 separately governs high-value Recap hints |
 
 Retained Pagelet commands (command palette, registered with `Pagelet:` prefix per D029):
 
-- `Pagelet: Discover connections` — explicit Deep Discover using the active Markdown
+- `Pagelet: Start discovery` — explicit Deep Discover using the active Markdown
   anchor and existing admission/cache behavior; allowed cross-note evidence remains available.
-- `Pagelet: Open Pagelet` — opens existing reading without triggering provider analysis.
+- `Pagelet: Open current note discoveries` — opens existing reading without triggering provider analysis.
+- `Pagelet: Review note maintenance` and `Pagelet: Review graph suggestions` — local checks and suggestions.
 - `Pagelet: Toggle proactive hints` — toggles 主动提示 on/off.
 - `Pagelet: Show background preparation status` — retired by DEC-075 third batch; current usage remains visible in Settings and actual invocation budgets remain enforced.
 - `Pagelet: Move Pet to corner` — switches Pet corner position.
@@ -1404,7 +1341,7 @@ app/device validation or performance measurement has passed; original historical
 evidence retains its own scope.
 
 **Current discovery and entry contracts**:
-- Discover connections uses explicit active-note Deep Discover. DEC-075 retires the
+- Start discovery uses explicit active-note Deep Discover. DEC-075 retires the
   five duplicate discovery aliases; Open Pagelet only opens existing reading.
 - Automatic discovery follows eligible note activity and respects its independent
   enable/disable setting. The current entry uses the 12/hour, 36/local-day
@@ -1477,10 +1414,8 @@ evidence retains its own scope.
 - **Standalone Periodic Summary retired**: it is no longer a current Pagelet
   success/command contract; future time-range Recap is a separate direction.
 - **Pet states**: historical design's `done` and `error` states are replaced. Users familiar with the green "done" state will see the Pet return to `idle` instead. The 4 states are resting/idle/working/nudge.
-- **Pet Action Ring is new**: Pagelet adds a 520 ms long-press Ring for Capture /
-  Review / Discover / Share; DEC-025 also reuses it for an acknowledged Ready Empty /
-  Intentionally Quiet short click. It is not a proactive-hints settings surface,
-  and no right-click menu is added.
+- **Pet Action Ring** offers Capture / Discovery / Share on hold. A short click opens Detail.
+  Hint settings remain separate.
 
 ### Migration Path
 
@@ -1553,8 +1488,8 @@ Original decisions remain in [the historical decision record](../archive/review-
 | **D036** | Historical background preparation cost control | The generic preload envelope is retired with its producer; original limits remain in the historical decision record. Current manual/automatic admission follows [DEC-051](./decisions/dec-051-proportionate-confirmation-and-contract-alignment.md) and the source-backed Cost section above. |
 | **D037** | Progressive disclosure layers | Four-layer content model: Pet -> Bubble -> Panel -> Tab. DEC-025's Action Ring is a peer command surface, not a fifth content layer. Bubble and Ring are mutually exclusive and close on their documented outside/Escape/Pet paths. |
 | **D038** | Generic proactive hints (主动提示) design | Generic hints remain opt-in and OFF by default. Historical Quiet Recall/Recap producer defaults do not define current Deep Discover; Agent Insight presentation has its own admission/attention gates. Retain quiet hours and non-intrusive presentation. |
-| **D039** | Proactive hints control placement | Settings (full config) + Panel header (quick toggle) + Command Palette + keyboard shortcut. The separate Pet Action Ring is reserved for Capture / Review / Discover / Share. |
-| **D040** | Action Ring Share and geometry | Share is fourth and uses the exact nonblank selection first, otherwise the current Markdown note under DEC-026/B-124. iPhone uses the native hold menu when available and a labeled row or column as fallback. Desktop and iPad keep the inward arc or compact layout with 44 px targets and full accessible names in the same order. iPad touch shows icons alone. |
+| **D039** | Proactive hints control placement | Settings (full config) + Detail actions (quick toggle) + Command Palette + keyboard shortcut. The separate Pet Action Ring is reserved for Capture / Discovery / Share. |
+| **D040** | Action Ring Share and geometry | Share is third and uses the exact nonblank selection first, otherwise the current Markdown note under DEC-026/B-124. iPhone uses the native hold menu when available and a labeled row or column as fallback. Desktop and iPad keep the inward arc or compact layout with 44 px targets and full accessible names in the same order. iPad touch shows icons alone. |
 | **D041** | Retrieval recovery and Pagelet insight depth | DEC-027/B-125 describes the predecessor 0–2 implementation. [DEC-065](./decisions/dec-065-pagelet-autonomous-discovery.md) now owns the B-175 target: autonomous discovery, optional complete-text staging and retrieval recovery independent of first/second findings. Run-scoped recovery, explicit temporal intent and source/permission facts remain. Neither B-123 nor B-125 evidence validates this new target. |
 
 [DEC-018](./decisions/dec-018-quality-gated-scope-recap-hints.md) and
@@ -1626,7 +1561,7 @@ Future product definition: [Pagelet Maintenance Review Product Spec](../archive/
 | Context awareness | Manual scope selection | Pet auto-senses current note context |
 | Output form | Single: independent review note | Multi-level (Bubble -> Panel -> optional note) |
 | Interaction depth | Linear pipeline | Progressive: Pet -> Bubble -> Panel -> Tab |
-| Pet gesture | Click opens panel | Short click/tap is state-resolved between Bubble and Action Ring; 520 ms long press always opens Capture / Review / Discover / Share Ring; no right-click menu |
+| Pet gesture | Click opens panel | Tap for Detail, hold for Capture / Discovery / Share |
 | Mascot/Pet states | 4 (idle, thinking, done, error) | 4 (resting, idle, working, nudge) |
 | Pet position | N/A | Fixed corner (configurable), no drag |
 | Generic proactive hints | Rule-based reminders (badge only) | AI-driven hints remain opt-in and OFF by default; DEC-018 separately makes only quality-gated Scope Recap hints default on for an eligible bounded Recap path. |

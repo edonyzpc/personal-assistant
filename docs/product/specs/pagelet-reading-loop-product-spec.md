@@ -1,10 +1,12 @@
 # Pagelet 入口与阅读闭环 Product Spec
 
 Document status: Approved
-Updated: 2026-10-24
+Updated: 2027-01-02
 Work item: B-176
 Decision: [DEC-066](../decisions/dec-066-pagelet-reading-loop.md)
 Authority: 用户认可的第二轮入口、复访、阅读连续性及 PA Agent 交接行为；历史验证范围见下方记录。
+
+> 2027-01-02 [B-209](./pagelet-detail-product-spec.md) 接续阅读和交付。原 Panel 转场、仅会话内复访和整轮结束后展示只描述 B-176 当时的范围。当前双端统一使用 Detail，逐份接收成果。
 
 ## Problem And Product Outcome
 
@@ -63,15 +65,15 @@ Authority: 用户认可的第二轮入口、复访、阅读连续性及 PA Agent
 
 ## Trust, Data And Authority
 
-Pagelet 复访与最近阅读状态只保留在现有插件会话内，seen 沿用设备本地记录。
+Pagelet 在设备本地按库和笔记保留最近一轮有效交付、选中项和阅读位置，seen 沿用设备本地记录。
 已接纳的 Chat 材料随对应消息保存在现有 vault-scoped 本机聊天存储中，不自动保存源笔记全文、同步或建立后台恢复。
-新集合不会仅因“更新”使旧阅读成果失效；来源、权限、pipeline、已有时效等真实边界继续适用。
+复访核对成果完整性、实际来源版本与权限。搜索零命中、切换模型或重启不使正文失效。
 
 交接只含可见完整文本及必要来源依据，不发送隐藏推理、工具日志或自动附带全部源笔记正文。
 只读查看不会发送 provider 请求；显式发现及用户发送 Chat 仍按现有 provider 信任、告知和费用边界处理。
 我的笔记/网络资料/综合模式与独立来源权限共同准入；不通过删引用、摘要或自动切换模式绕过混合来源限制。
 
-Pagelet 成果复访及交接前沿用 current-evidence 校验。材料进入 Chat 后，按现有
+Pagelet 交接前仍需通过 current-evidence 校验。材料进入 Chat 后，按现有
 [快照执行契约](./pa-agent-snapshot-execution-product-spec.md)处理当前生成、重试和下一 loop；
 不因普通文件后续编辑撤销已接受响应。实际修改仍由 Operations 检查当前权限与目标冲突。
 “与 PA Agent 继续”不自动修改；用户明确请求修改也不被额外强制成仅讨论或重复确认。

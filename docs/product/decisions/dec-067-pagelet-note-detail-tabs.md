@@ -47,6 +47,8 @@ Work item: B-177
 
 ## Consequences And Supersession
 
+2027-01-01 起，[DEC-090](./dec-090-pagelet-detail.md) 接续以下涉及保留 Panel 的约定。所有入口使用 Detail，保留底层能力。
+
 本决定仅局部接续 DEC-066 的默认阅读载体及 Panel → Detail 路由：Pet 不再先开 Panel；
 仍有明确用途的 Panel、Bubble、非笔记级 Detail、保存、Memory、维护、来源、Agent 交接入口不删除。
 这些入口显式打开同笔记新内容时可更新对应 Detail，不能复用另一笔记的 leaf。

@@ -639,9 +639,7 @@ graph TB
 
     subgraph UI["交互界面"]
         PET[Pet<br/>4 状态 FSM]
-        BUBBLE[Bubble]
-        PANEL[Panel<br/>4 种布局]
-        TAB[Tab]
+        TAB[原生 Detail]
     end
 
     subgraph Output["输出"]
@@ -653,12 +651,10 @@ graph TB
     ORCH --> INTEGRATION --> SCHED --> CTRL --> RUNTIME
     RUNTIME --> MODEL & TOOLS
     CTRL --> RESULT --> ORCH
-    ORCH --> PET & BUBBLE & PANEL & TAB
-    PET -->|click| BUBBLE
-    BUBBLE -->|expand| PANEL
-    PANEL -->|expand to tab| TAB
-    PANEL -->|save| RNOTE
-    PANEL -->|discuss| RESEARCH
+    ORCH --> PET & TAB
+    PET -->|短点| TAB
+    TAB -->|保存| RNOTE
+    TAB -->|讨论| RESEARCH
 
     style Entry fill:#fff3e0,stroke:#ff9800
     style Engine fill:#fce4ec,stroke:#e91e63
@@ -672,7 +668,7 @@ graph TB
 [scheduler](../../src/pagelet/agent/pagelet-deep-discover-scheduler.ts)、
 [controller](../../src/pagelet/agent/pagelet-deep-discover-controller.ts) 与
 [领域 runtime](../../src/pagelet/agent/pagelet-agent-runtime.ts) 负责。
-单独的 Open Panel 命令只打开界面，不进入上述 provider 调用链。
+短点图标或打开详情命令只读已有成果。进度和未读按笔记归属，主动提示只在真实播放时开始冷却。
 
 ### 6.3 Pet 状态机
 
@@ -718,30 +714,25 @@ stateDiagram-v2
 sequenceDiagram
     participant U as 用户
     participant Pet as 🐾 Pet
-    participant Bub as 💬 Bubble
-    participant Pan as 📋 Panel
-    participant Tab as 📄 Tab
-    participant LLM as 🧠 LLM
-    participant Vault as 📂 Vault
+    participant Tab as 拾页详情
+    participant Agent as PA Agent
+    participant Vault as 笔记库
 
-    U->>Pet: 点击 Pet
-    Pet->>Bub: 按当前交付状态显示 Bubble 或操作菜单
-    U->>Pet: 显式 Discover / 兼容命令
-    Pet->>LLM: 以活动 Markdown 为 anchor<br/>经现有来源准入执行 Deep Discover
-    Note over LLM: 允许边界内的跨笔记证据
-    LLM-->>Pan: 展示来源支持的发现
-
-    U->>Pan: 点击 "Save as Review Note"
-    Pan->>U: 预览并确认
-    U->>Pan: 确认保存
-    Pan->>Vault: 按现有写入边界创建审阅笔记
-
-    U->>Pan: 点击 "Expand to Tab"
-    Pan->>Tab: Panel 关闭, Tab 打开
-    Tab-->>U: 完整探索视图
+    U->>Pet: 轻点阅读已有成果
+    Pet->>Tab: 打开笔记对应的原生标签
+    U->>Tab: 开始发现
+    Tab->>Agent: 发起或接续同版本探索
+    loop 每份已核验成果
+        Agent-->>Tab: 交付并保留阅读位置
+        opt 同笔记详情不可见
+            Agent-->>Pet: 在所属笔记提示未读
+        end
+    end
+    U->>Tab: 预览并确认保存
+    Tab->>Vault: 来源与写入目标仍有效时创建笔记
 ```
 
-### 6.5 Panel 四种布局
+### 6.5 详情内容布局
 
 | 布局 | 用途 | 内容 |
 |------|------|------|
@@ -792,9 +783,9 @@ Operations 的当前工具与执行边界见 [Agent Architecture](./pa-agent-arc
 
 | 入口 | 当前路由 | Provider 行为 |
 |------|----------|---------------|
-| Discover connections；五个旧发现别名按 DEC-075 退役 | 活动 Markdown 为 anchor；符合当前策略的已有 insight 可直接复用，否则执行显式 Deep Discover | 经配置、来源和 provider 准入后可能调用 AI |
-| 笔记打开、离开、编辑后空闲 | 启用后台发现且来源获准时，经 scheduler 合并自动触发 | 经自动预算和 provider 准入运行；关闭或失效后不交付旧结果 |
-| Open Panel | 打开面板 | 不启动 provider 调用 |
+| 开始发现 | 当前 Markdown 为锚点，接续同版本的有效探索或发起新探索 | 经过配置、来源和服务商准入 |
+| 笔记打开、离开、编辑后空闲 | 启用后台发现且来源获准时，合并自动触发 | 启动前先检查频率和已有成果 |
+| 打开当前笔记的发现 | 阅读原生详情 | 只读已有成果 |
 
 命令绑定与路由以 [commands](../../src/pagelet/commands.ts) 和
 [Orchestrator](../../src/pagelet/orchestrator.ts) 为准。

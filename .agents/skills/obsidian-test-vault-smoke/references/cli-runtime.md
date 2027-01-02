@@ -48,9 +48,9 @@ and check plugin status. The remaining commands are a Pagelet example.
 obsidian vault=test plugin:reload id=personal-assistant
 obsidian vault=test plugin id=personal-assistant
 obsidian vault=test open path=pagelet-smoke-golden.md
-obsidian vault=test command id=personal-assistant:pa-pagelet:open-panel
-obsidian vault=test dev:dom selector=.pa-pagelet-panel total
-obsidian vault=test dev:dom selector=.pa-pagelet-panel text
+obsidian vault=test command id=personal-assistant:pa-pagelet:open-detail
+obsidian vault=test dev:dom selector=.pa-pagelet-tab total
+obsidian vault=test dev:dom selector=.pa-pagelet-tab text
 ```
 
 Useful inventory and file evidence:
@@ -72,10 +72,10 @@ Use CLI developer commands for instrumentation and debugging, not as a substitut
 DOM assertions:
 
 ```bash
-obsidian vault=test dev:dom selector=.pa-pagelet-panel total
-obsidian vault=test dev:dom selector=.pa-pagelet-panel text
-obsidian vault=test dev:dom selector=.pa-pagelet-panel attr=aria-label
-obsidian vault=test dev:dom selector=.pa-pagelet-panel css=display
+obsidian vault=test dev:dom selector=.pa-pagelet-tab total
+obsidian vault=test dev:dom selector=.pa-pagelet-tab text
+obsidian vault=test dev:dom selector=.pa-pagelet-tab attr=aria-label
+obsidian vault=test dev:dom selector=.pa-pagelet-tab css=display
 ```
 
 Runtime evaluation:
@@ -128,13 +128,13 @@ Obsidian/app noise separately from plugin errors.
 When visible inspection, screenshots, accessibility state, and DOM disagree, measure the actual element before judging it:
 
 ```bash
-obsidian vault=test eval code="(()=>{const el=document.querySelector('.pa-pagelet-panel'); if(!el) return null; const r=el.getBoundingClientRect(); const s=getComputedStyle(el); return {x:r.x,y:r.y,width:r.width,height:r.height,display:s.display,visibility:s.visibility,opacity:s.opacity,zIndex:s.zIndex,text:el.textContent?.slice(0,160)}})()"
+obsidian vault=test eval code="(()=>{const el=document.querySelector('.pa-pagelet-tab'); if(!el) return null; const r=el.getBoundingClientRect(); const s=getComputedStyle(el); return {x:r.x,y:r.y,width:r.width,height:r.height,display:s.display,visibility:s.visibility,opacity:s.opacity,zIndex:s.zIndex,text:el.textContent?.slice(0,160)}})()"
 ```
 
 For hit testing, derive coordinates from that rect rather than reusing fixed pixels:
 
 ```bash
-obsidian vault=test eval code="(()=>{const el=document.querySelector('.pa-pagelet-panel');if(!el)return null;const r=el.getBoundingClientRect();const pts=[[r.left+r.width*.25,r.top+40],[r.left+r.width*.5,r.top+80],[r.right-20,r.top+80]];return pts.map(([x,y])=>{const hit=document.elementFromPoint(x,y);return{x,y,tag:hit?.tagName,cls:hit?.className,text:hit?.textContent?.slice(0,80)}})})()"
+obsidian vault=test eval code="(()=>{const el=document.querySelector('.pa-pagelet-tab');if(!el)return null;const r=el.getBoundingClientRect();const pts=[[r.left+r.width*.25,r.top+40],[r.left+r.width*.5,r.top+80],[r.right-20,r.top+80]];return pts.map(([x,y])=>{const hit=document.elementFromPoint(x,y);return{x,y,tag:hit?.tagName,cls:hit?.className,text:hit?.textContent?.slice(0,80)}})})()"
 ```
 
 Use these probes as supporting evidence. A visible UI PASS still needs settled-window observation.

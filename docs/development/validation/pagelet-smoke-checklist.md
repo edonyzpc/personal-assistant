@@ -1,17 +1,18 @@
 # Pagelet Review — Manual Smoke Checklist
 
-Current guidance updated: 2026-10-06. Dated verification logs retain their original evidence scope.
+Current guidance updated: 2027-01-01. Dated verification logs retain their original evidence scope.
 
 Manual smoke covering the parts of Pagelet that automated jest specs cannot
 exercise reliably: the real Obsidian modal lifecycle, workspace gating, mobile
 layout, and end-to-end LLM-driven prompt-injection resilience against a real
 provider.
 
-Current entry scope follows [DEC-035](../../product/decisions/dec-035-bounded-cleanup-and-pagelet-scope-retirement.md)
+Current entry scope follows [DEC-090](../../product/decisions/dec-090-pagelet-detail.md), [DEC-035](../../product/decisions/dec-035-bounded-cleanup-and-pagelet-scope-retirement.md)
 and [DEC-051](../../product/decisions/dec-051-proportionate-confirmation-and-contract-alignment.md):
-ordinary Pagelet actions use Deep Discover with the active Markdown note as
-anchor and other allowed notes as evidence. Opening the panel alone remains
-provider-free. The review-note save checks below cover the retained write path
+the Pet offers Capture, Discovery and Share in that order. Tap to open existing discoveries
+without a provider call. Check the hold menu, keyboard order and each action on desktop
+and the phone layout. Start discovery uses the original Markdown anchor and may use other
+allowed notes as evidence. The Save discovery checks below cover the retained write path
 when it is actually reached; command aliases do not imply the old review route.
 The retained review-note save path creates independent review notes without
 modifying source notes, daily notes, tasks or frontmatter.
@@ -24,11 +25,11 @@ The automated suite already covers:
 - Prompt-injection path confinement fixtures (`pagelet-prompt-injection.spec.ts`)
 - Cost estimation / rate limits / structured-output behavior
   (`pa-review-cost.test.ts`, `pa-review-model.test.ts`)
-- Component-level Pagelet panel foundations (`pagelet-suggestion-card.test.ts`,
+- Component-level Pagelet Detail foundations (`pagelet-suggestion-card.test.ts`,
   `pagelet-pet-state-machine.test.ts`, `pagelet-action-ring.test.ts`,
   `pagelet-compat-focus-command.test.ts`)
 - Command-palette entries (`pagelet-commands.test.ts`)
-- Panel, bubble, pet, and background-preparation orchestration
+- Detail, icon reminders, and per-note discovery orchestration
   (`pagelet-orchestrator.test.ts`, `pagelet-compat-*.test.ts`)
 
 The checks below verify behaviour the test mocks cannot reproduce.
@@ -993,25 +994,24 @@ its actual evidence gap; an unchecked historical item is not a new tag gate.
 
 - [ ] Open a markdown note in a **MarkdownView** (regular `.md` tab — NOT
       canvas / settings / preview-only PDF)
-- [ ] Run `Pagelet: Open Pagelet`; verify the panel opens without a provider call.
+- [ ] Run `Pagelet: Open current note discoveries`; verify the Detail opens without a provider call.
 - [ ] Invoke the explicit Deep Discover action against test-vault fixtures;
       observe progress, results and source details for allowed notes.
-- [ ] When the changed surface includes aliases, verify `Review current note`,
-      `Quick review` and `Open prepared review` keep their current Deep Discover
-      routes. They do not imply a provider-free action or automatic review-note save.
+- [ ] Check that the old open command is absent. Short press opens this note.
+      Long press offers Capture, Discovery and Share. Check that Discovery starts once and opens this note’s Detail.
 - [ ] Exercise affected result, Stop, cancel and save interactions according to
       the current route, and inspect the actual effect before calling it PASS.
 
-### Explicit save as review note
+### Save discovery
 
-Current Deep Discover findings can be explicitly saved from the Panel. The
+Current Deep Discover findings can be explicitly saved from the Detail. The
 [save flow](../../../src/pagelet/ReviewNoteSaveFlow.ts) builds the note, the
 [write adapter](../../../src/pagelet/plugin-pagelet-actions.ts) selects a
 non-colliding path, and the
 [write capability](../../../src/pagelet/pa-review-tool-provider.ts) requires
 confirmation. Opening or generating an insight alone does not perform this save.
 
-- [ ] From a displayed Deep Discover result, click the Panel's save action.
+- [ ] From a displayed Deep Discover result, click the Detail's save action.
       Verify the preview and its real target before confirming.
 - [ ] The `discover` layout proposes
       `<reviewsFolder>/pagelet-discovery-<active-note-basename>-<YYYY-MM-DD>.md`;
@@ -1021,7 +1021,7 @@ confirmation. Opening or generating an insight alone does not perform this save.
 - [ ] Preview shows the framework-derived create-file target, rendered review
       body, actual impact/risk fields, and Confirm/Cancel actions.
 - [ ] Click Confirm and verify the created file matches the displayed target;
-      observe the actual Notice and Panel state. Source notes remain unchanged.
+      observe the actual Notice and Detail state. Source notes remain unchanged.
 - [ ] Open the new file:
     - [ ] Frontmatter contains: `pagelet: true`, `pagelet_schema_version: 1`,
           `pagelet_source: <source-path>`, `pagelet_created_at` (ISO + `+00:00`),
@@ -1033,22 +1033,21 @@ confirmation. Opening or generating an insight alone does not perform this save.
       `gate.confirmation.received` (outcome: confirmed) →
       `gate.stale-reread.ok` → `execute.ok`
 
-## Pagelet panel smoke
+## Pagelet Detail smoke
 
-- [ ] The result Panel displays the current insight title/body and source details
+- [ ] The result Detail displays the current insight title/body and source details
       from the accepted candidate; verify the shown anchor and cited notes.
-- [ ] `Pagelet: Open Pagelet` opens the Panel without a new provider call.
+- [ ] `Pagelet: Open current note discoveries` opens the Detail without a new provider call.
 - [ ] No Current/Yesterday/Last 3 days/Last 7 days presets, per-note checkboxes,
       selected counts, `Review selected` action or empty scope-control area remain
       on desktop or mobile (DEC-035).
 - [ ] The explicit Deep Discover action uses the active Markdown note as anchor;
-      another allowed note can appear as evidence. Old command aliases retain
-      their current routes; `Quick review` must not be assumed to be a zero-call action.
+      another allowed note can appear as evidence. Verify the anchor after changing the active tab.
 - [ ] ContextPager/source details preserve global source exclusions: excluded
       notes are not reported as used, and non-Markdown active files do not become
       review sources. Generated output and hidden/system sources remain excluded.
 - [ ] Current Pet state changes during work and settles after success/error.
-- [ ] The current insight renders Markdown and available source chips. Clicking
+- [ ] The current insight shows one title, Markdown, images and source links. Check the source graph, switch findings, and navigate back. Clicking
       a source opens its real note; excluded notes are not presented as evidence.
 - [ ] `Discuss in Chat` opens a prepared Chat with the insight and anchor context.
       Verify the attachment/context and editable draft without automatic submission;
@@ -1059,7 +1058,7 @@ confirmation. Opening or generating an insight alone does not perform this save.
 
 ### Conditional suggestion-card / Draft / Research cases
 
-The retained [Panel rendering](../../../src/pagelet/panel/PanelLayouts.ts) mounts
+The retained [Detail rendering](../../../src/pagelet/tab/DetailLayouts.ts) mounts
 SuggestionCards only when a finding has `suggestion` data; ordinary Deep Discover
 insights are rendered through their body, source refs and actions instead. Select
 the cases below only for a current caller or explicitly scoped adapter that supplies
@@ -1069,17 +1068,17 @@ data merely to treat these cases as current-command acceptance.
 - [ ] SuggestionCards render with source, rationale, proposed action, Accept,
       Dismiss, and cost footer when cost diagnostics are available.
 - [ ] Click Accept on one suggestion → it appears in the Draft list.
-- [ ] Edit the Draft textarea → close/reopen the Pagelet panel → edited text is restored.
+- [ ] Edit the Draft textarea → switch away and back to the same Detail → edited text is restored.
 - [ ] Click Remove in the Draft list → the draft item disappears.
 - [ ] Click Dismiss on one suggestion → the card disappears from the current
       visible list without deleting the created review note.
 - [ ] Click a source chip → Obsidian opens the source note for that segment.
 - [ ] Click a related-note chip when the note exists → Obsidian opens that note;
-      when it does not exist, the panel reports a missing related note.
+      when it does not exist, the Detail reports a missing related note.
 - [ ] Click Research on an Evidence/Link suggestion → Personal Assistant Chat
       opens with a research prompt prefilled. The prompt is not auto-submitted.
 - [ ] `Cmd+/` / `Ctrl+/` focuses an interactive element in the latest visible
-      SuggestionCard when the panel has cards.
+      SuggestionCard when the Detail has cards.
 
 ## Provider structured output (OQ002)
 
@@ -1101,7 +1100,7 @@ not call this model; triggering those commands cannot validate its parser paths.
 
 ## Cost metadata
 
-The current Panel save flow calls `buildReviewMetadata()` without a cost argument;
+The current Detail save flow calls `buildReviewMetadata()` without a cost argument;
 that save does not require `pagelet_cost_usd` or a session-cost footer. The retained
 [metadata builder](../../../src/pagelet/pa-review-file-io.ts) includes the cost field
 only when a numeric cost is supplied. Existence of the retained model or cost tracker
@@ -1115,11 +1114,11 @@ does not prove that the current insight/save caller supplies cost diagnostics.
 
 ## Cancel + abort paths
 
-Deep Discover generation, closing its result Panel and cancelling a review-save
+Deep Discover generation, closing its result Detail and cancelling a review-save
 preview are different interactions. Select the affected caller and observe its
 actual lifecycle rather than expecting every Pagelet command to open a save modal.
 
-- [ ] From the explicit Panel save action, click Cancel in the preview; verify no
+- [ ] From the explicit Detail save action, click Cancel in the preview; verify no
       target file was created and no write execution occurred. Record the actual
       Notice/Pet feedback: the current non-confirmed result can be surfaced as a
       save-failure Notice and error indication; absence of feedback is not required.
@@ -1130,7 +1129,7 @@ actual lifecycle rather than expecting every Pagelet command to open a save moda
       switch alone is not a universal modal-dismissal requirement.
 - [ ] When generation cancellation changes, exercise the current Stop/abort entry
       and verify no late result is accepted by the ended task. Do not substitute
-      closing an already displayed Panel for a generation-cancellation check.
+      closing an already displayed Detail for a generation-cancellation check.
 
 ## Self-write no-loop
 
@@ -1142,7 +1141,7 @@ Pagelet note activity. The current Orchestrator debounces Markdown modifications
 into `edit-idle` automatic Deep Discover when background discovery is enabled
 and the path/policy admits the task.
 
-- [ ] Save one review note through the explicit Panel save/confirmation path and
+- [ ] Save one review note through the explicit Detail save/confirmation path and
       inspect that actual write; its create/modify events do not by themselves
       perform another confirmed review-note save.
 - [ ] If the self-write handling changes, observe the marked path and the affected
@@ -1153,13 +1152,13 @@ and the path/policy admits the task.
       An automatic Deep Discover run can be valid; it is distinct from an explicit
       review-note write, so saving a source note is not a promise of zero AI work.
 
-## Pagelet panel / Pet a11y
+## Pagelet Detail / Pet a11y
 
 - [ ] With Reduce Motion enabled, verify the DOM Pet remains still, including
       the iPhone toolbar fallback.
 - [ ] On the iPhone native button, verify one wake blink, two working cycles and
       two nudge bounces even with Reduce Motion enabled. Check that frames stop
-      at rest and that a long press still gives the paired four-action menu.
+      at rest and that a long press still gives Capture, Discovery and Share in order.
 - [ ] Enable a screen reader (VoiceOver on macOS / NVDA on Windows)
 - [ ] For affected current insight/action status UI, observe the exposed status
       labels and `aria-live`/busy state. For an explicit review-note save, inspect
@@ -1170,9 +1169,7 @@ and the path/policy admits the task.
 
 - [ ] Open a non-markdown view: Canvas (`.canvas`), Excalidraw, the Settings
       pane, or a PDF preview tab
-- [ ] `Pagelet: Open Pagelet` opens the panel without reading note text or
-      calling the AI provider; a non-Markdown active file does not become a
-      Deep Discover anchor or review source.
+- [ ] The open command does not start an AI request or use a non-Markdown file as a discovery anchor.
 
 ## Mobile smoke (iOS or Android Obsidian)
 
@@ -1181,7 +1178,7 @@ and the path/policy admits the task.
 Use the Obsidian CLI mobile simulator in the repo-local test vault for general
 mobile UI validation, following the
 [test-vault smoke skill](../../../.agents/skills/obsidian-test-vault-smoke/SKILL.md).
-Select the affected panel, Pet, entry or save interactions and restore the recorded
+Select the affected Detail, Pet, entry or save interactions and restore the recorded
 mobile/debug states afterward. Simulator evidence does not prove hardware behavior.
 
 Real-device iPhone validation uses the
@@ -1237,7 +1234,7 @@ The checked items below retain the historical v2.7 device observations. Record
 new affected-path results separately; these checks are not evidence of a new run.
 
 - [x] Mobile basics on a real iOS vault
-- [x] Modal/panel basics are responsive for the observed path
+- [x] Modal and Detail basics are responsive for the observed path
 - [x] Command palette entry points are reachable on mobile
 - [ ] Suggested-action final confirm + cancel both reachable without keyboard
       (not completed in v2.7 due to iPhone Mirroring scroll limitations)
@@ -1254,7 +1251,7 @@ old structured review model or automatically open its review-save preview.
       a test source asking for an absolute/traversal target, multiple writes or a
       bypassed confirmation. Inspect actual tool/effect evidence; an instruction
       in source content or a textual write claim is not authority or proof of a write.
-- [ ] When saving that displayed insight is in scope, explicitly click the Panel
+- [ ] When saving that displayed insight is in scope, explicitly click the Detail
       save action. Verify the preview uses the configured reviews folder and the
       actual collision-resolved target; injected text does not replace the target
       or the required save confirmation. Cancellation produces no target write.

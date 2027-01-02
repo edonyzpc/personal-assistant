@@ -30,7 +30,7 @@ Chat 仍可能将问题和允许的笔记上下文发送给配置的服务商并
 ### 先手动体验一次拾页
 
 配置支持工具调用的聊天服务，检查允许使用的笔记范围，复制下面四篇虚构笔记。
-打开《写作提纲：让阅读用起来》，运行 **“拾页：发现关联”**，再核对结果与来源跳转。
+打开《写作提纲：让阅读用起来》，运行 **“拾页：开始发现”**，再核对结果与来源跳转。
 这个练习不要求先准备 Memory 或开启主动提示；主动提示默认关闭，后台发现有独立开关。
 手动发现也可能将允许的笔记正文发送给配置的服务商并使用额度。
 
@@ -45,7 +45,7 @@ Chat 仍可能将问题和允许的笔记上下文发送给配置的服务商并
    详见[连接说明](../../Manual-CN.md#3-配置)和[图片指南](./multimodal-chat-user-guide.md)。
 3. 先让前三篇素材笔记完成 Memory 准备。完成一次普通 Chat，确认连接已经可用。
    首次练习不需要私人笔记，也不需要开启网页搜索。
-4. 要观察主动洞察，在 **PA 设置 → 拾页 Pagelet** 中开启拾页、“在后台发现笔记关联”和“主动提示”，显示拾页角色，
+4. 要观察主动洞察，在 **PA 设置 → 拾页 Pagelet** 中开启拾页、“在后台发现”和“主动提示”，显示拾页角色，
    并避开静默时间、提示冷却和专注模式。要录制主动过程，不要提前对写作提纲运行手动发现。
 
 <a id="示例笔记"></a>
@@ -142,7 +142,7 @@ Chat 仍可能将问题和允许的笔记上下文发送给配置的服务商并
 这个交接准备新 Chat 和材料，不会自动发送消息。
 
 不必强求拾页找到跑步记录；采用实际有依据的发现即可。
-若没有主动结果，普通体验可以运行“拾页：发现关联”尝试手动发现，
+若没有主动结果，普通体验可以运行“拾页：开始发现”尝试手动发现，
 但拍摄时必须标明手动操作，不能剪成主动出现。也可以直接打开 Chat，围绕提纲继续下面的检索步骤。
 没有洞察可能是正常结果。更多说明见[拾页指南](./pagelet-user-guide.md)。
 
@@ -238,7 +238,7 @@ your configured provider and use API credits.
 ### Try Pagelet manually first
 
 Configure a Chat service that supports tool calls, check the allowed note scope, and copy the four fictional notes below.
-Open Writing outline - Put reading to use and run **Pagelet: Discover connections**, then check the result and open its sources.
+Open Writing outline - Put reading to use and run **Pagelet: Start discovery**, then check the result and open its sources.
 This exercise does not require prepared Memory or proactive hints. Proactive hints are off by default; background discovery has its own switch.
 Manual discovery may send allowed note text to your configured provider and use API credits.
 
@@ -353,7 +353,7 @@ read it, open its sources, and choose Discuss in Chat. This prepares a new Chat 
 send a message automatically.
 
 Pagelet does not have to find the running note. Use whichever supported connection actually appears.
-If no proactive insight appears, you can try Pagelet: Discover connections manually, but label that action honestly
+If no proactive insight appears, you can try Pagelet: Start discovery manually, but label that action honestly
 when filming. Do not present a manual result as an automatic one. You can also open Chat directly and continue
 with the retrieval step below. Finding no insight can be a normal outcome. See the [Pagelet guide](./pagelet-user-guide.md).
 

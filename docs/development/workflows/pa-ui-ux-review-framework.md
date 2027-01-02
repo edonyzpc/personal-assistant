@@ -158,7 +158,7 @@ Derived from the PA North Star ("随手记下，需要时自然浮现"), design 
 
 | Score | Description |
 | --- | --- |
-| 5 | Each layer (Pet→Bubble→Panel→Tab) is self-contained; stopping at any layer feels complete |
+| 5 | Pet and Bubble lead directly to the note’s Detail tab. Users can stop after reading a discovery. |
 | 4 | Layer boundaries are clear; minor content that should be deeper leaks to a shallower layer |
 | 3 | Some layers feel either too empty (forcing deeper) or too dense (overwhelming at entry) |
 | 2 | Layer boundaries are blurred; user must go deeper to get basic information |
@@ -174,8 +174,8 @@ Derived from the PA North Star ("随手记下，需要时自然浮现"), design 
 | --- | --- | --- | --- | --- |
 | S1 | Pet | Pagelet L1 | Always visible | `pagelet/pet/PetView.ts`, `custom.pcss` |
 | S2 | Bubble | Pagelet L2 | On-demand overlay | `pagelet/bubble/BubbleView.ts`, `BubbleContent.ts` |
-| S3 | Panel | Pagelet L3 | Side panel | `pagelet/panel/PanelView.ts`, `PanelLayouts.ts` |
-| S4 | Tab | Pagelet L4 | Workspace leaf | `pagelet/tab/TabView.ts` |
+| S3 | Detail | Pagelet | Workspace leaf | `pagelet/tab/PageletDetailView.ts`, `TabView.ts`, `DetailLayouts.ts` |
+| S4 | Discovery sources | Pagelet | In Detail | `pagelet/tab/DetailLayouts.ts` |
 | S5 | Chat | Independent view | Workspace leaf | `chat/chat-view.ts` |
 | S6 | Statistics | Independent view | Workspace leaf | `components/Statistics.tsx` |
 | S7 | Settings + Memory control center | Plugin settings | Settings summary/detail/recovery | `settings.ts`, `pa/memory-control-center.ts`, `pa/memory-governance-view.ts` |

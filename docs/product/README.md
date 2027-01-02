@@ -80,6 +80,7 @@
 
 ## Pagelet Delivery
 
+- [拾页统一详情](./specs/pagelet-detail-product-spec.md) — B-209 将笔记阅读、发现图文与原有操作统一到桌面和手机的原生 Detail。
 - [从 Pagelet 的发现继续思考](./specs/pagelet-chat-continuation-product-spec.md) — B-187：Chat 附件来源直达与继续输入；[历史验收](../archive/2026/b187-pagelet-chat-continuation-validation.md)。
 - [按笔记独立 Detail 与阅读布局](./specs/pagelet-note-detail-tabs-product-spec.md) — B-177：Pet 直达所属笔记 Detail、提示归属、顶部导航及宽窄布局；全部 view 与 Discovery graph 保留，[历史验证](../archive/2026/b177-pagelet-note-detail-tabs-validation.md)。
 - [入口与阅读闭环](./specs/pagelet-reading-loop-product-spec.md) — B-176：独立第二轮的短点内容、已看复访、稳定阅读与完整 Agent 交接；[历史验收](../archive/2026/b176-pagelet-reading-loop-validation.md)，不扩大 B-175。

@@ -26,7 +26,7 @@ Entry and discoverability:
 
 - Start from the expected visible ribbon, command palette, sidebar, settings control, or in-panel action.
 - Confirm labels use understandable product language without requiring documentation.
-- Keep similar entries distinct, such as Pagelet panel open versus current-note review.
+- Keep similar entries distinct, such as opening Pagelet Detail versus starting a discovery.
 
 Real interaction:
 

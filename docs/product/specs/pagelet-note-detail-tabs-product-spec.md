@@ -14,6 +14,8 @@ Authority: 用户批准并已验收的 Detail UI/UX、按笔记入口与提示�
 
 ## Scope
 
+2027-01-01 起，[B-209](./pagelet-detail-product-spec.md) 接续原有 Panel 入口、渲染和阅读布局，下列既有条款只在与新契约一致时适用。
+
 ### In Scope
 
 - B-177/REQ-01：Pet 打开或定位当前笔记唯一的默认 Detail。不同笔记使用不同原生标签；

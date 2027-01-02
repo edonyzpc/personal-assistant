@@ -74,7 +74,7 @@ This is one fictional record, not proof that one learning method is better.
 Memory prompt: “Use Memory to find reading notes and practice records relevant to my learning plan.
 Compare what supports or challenges the plan, and identify the notes you used. Analyze only; do not modify notes.”
 
-For Pagelet, keep Learning plan active and run **Pagelet: Discover connections**.
+For Pagelet, keep Learning plan active and run **Pagelet: Start discovery**.
 If an insight is returned, check its sources and use **Discuss in Chat** to continue.
 It may find no new insight; there is no prescribed output or guaranteed recommendation.
 
@@ -126,5 +126,5 @@ It may find no new insight; there is no prescribed output or guaranteed recommen
 Memory 问题：“使用 Memory 找出与本周学习计划相关的阅读摘记和实践记录，比较它们提供了哪些
 支持或不同意见，并列出你使用的笔记。只分析，不修改笔记。”
 
-拾页示例：保持学习计划活动，运行“拾页：发现关联”。有洞察时核对来源，选择
+拾页示例：保持学习计划活动，运行“拾页：开始发现”。有洞察时核对来源，选择
 “在聊天中讨论”继续。没有新洞察可能是正常结果，不存在预设答案或保证推荐。

@@ -26,7 +26,7 @@ Personal Assistant provides Chat inside your vault. Select note context to ask a
 
 ### 3. Configuration
 
-Open **Settings → Personal Assistant**. Before adding credentials, review **Note access** and **Memory**. For a first try with just the selected note, turn off Memory and disable **Discover connections in the background** under **Pagelet**. Memory is on by default. Your first Chat may prepare eligible notes in the background, sending their text to the embedding provider and using API credits even when the index is local.
+Open **Settings → Personal Assistant**. Before adding credentials, review **Note access** and **Memory**. For a first try with just the selected note, turn off Memory and disable **Discover in the background** under **Pagelet**. Memory is on by default. Your first Chat may prepare eligible notes in the background, sending their text to the embedding provider and using API credits even when the index is local.
 
 1. Open **AI services & models → Add default service**, choose OpenAI, DashScope China/International, or Custom, and enter your API Key. Presets fill the relevant models and addresses. For Custom, supply compatible addresses and models for the functions you need. Credentials use Obsidian's secret storage.
 2. Check the models and API addresses, then select **Save and set as default**. New OpenAI connections default to `gpt-6.1-terra`. Existing connections keep their models. Your account needs access to the selected model.
@@ -90,7 +90,8 @@ In **PA settings → Sync & publishing → Membase**, enter a Full developer key
 ### 8. Images, Pagelet, and Ghost
 
 - Add images to Chat to ask about them with a vision-capable Chat model. Processed image copies are sent to that provider. Image generation/editing uses the **Images** purpose's compatible connection: OpenAI at its official endpoint, or Wan at recognized DashScope endpoints. A custom Chat URL does not gain image-generation support. Adding an image or discussing a prompt alone does not submit a generation. See [image chat and storage](./docs/guides/multimodal-chat-user-guide.md).
-- Pagelet discovers connections with visible note sources. Its **Discuss in Chat** action prepares a new conversation for you to inspect and send; discovery itself does not modify notes. See the [Pagelet guide](./docs/guides/pagelet-user-guide.md).
+- Tap Pagelet to read existing insights. Hold for **Capture**, **Discovery** or **Share**. Discovery can surface insights within a note and connections across notes. Its **Discuss in Chat** action prepares a new conversation for you to inspect and send; discovery itself does not modify notes. See the [Pagelet guide](./docs/guides/pagelet-user-guide.md).
+- Read completed insights while exploration continues. The toolbar indicates new arrivals. Pagelet keeps the latest results for each note on this device, including insights delivered before you stopped exploration.
 - Explicit `@blog2ghost` prepares the selected note for Ghost on desktop. Preparation may save a Ghost draft or upload required media; first publication is completed in Ghost by you. Updates/restoration retain confirmation for the exact checked candidate. See the [Ghost workflow](./skills/blog2ghost/SKILL.md).
 
 ### 9. FAQ

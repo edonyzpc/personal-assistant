@@ -1,6 +1,6 @@
 # PA Agent Current Architecture
 
-Updated: 2026-12-06
+Updated: 2027-01-02
 
 Status: Current runtime contract. The pre-v2 migration plan is archived at [pa-agent-architecture-plan-pre-v2-closeout.md](../archive/pa-agent-architecture-plan-pre-v2-closeout.md).
 
@@ -1107,35 +1107,62 @@ actual authoring-input ancestry and rejects predecessor caches.
 Controlled error/incomplete runs may deliver validated completed staged texts
 with the unfinished state visible, without caching the incomplete run or using
 unfinished final streams. Cancel, permission revocation and invalid run/commit
-identities retain their discard boundaries. Explicit discovery always runs;
-viewing remains provider-free. All delivered texts and sources are reachable,
+identities retain their discard boundaries. Explicit discovery starts or joins a matching live run.
+Viewing remains provider-free. All delivered texts and sources are reachable,
 and source ordering does not create a Link action. No-findings, no-new-results,
 failure, incomplete, cancellation and stale outcomes remain distinguishable;
 consumed calls retain their usage even if results are rejected.
 
-[DEC-066](../product/decisions/dec-066-pagelet-reading-loop.md) defines the
-reading loop: short click reads without starting discovery, long press retains
-the Action Ring, and each anchor keeps its most recent session-only reading.
-Activity updates and later results preserve the selected body, scroll and source
-expansion; only the originating request may fill its empty waiting reader.
-Panel-to-Detail transfer binds to the target's independent lifetime.
+[DEC-090](../product/decisions/dec-090-pagelet-detail.md) extends the
+[reading loop](../product/decisions/dec-066-pagelet-reading-loop.md). Automatic
+and explicit runs have the same model, tools, resources and result criteria.
+Automatic admission may limit frequency or skip duplicate work. A request
+for the same current note version can reuse a live exploration. A verified
+complete text can be delivered before the next model turn. A user stop ends
+further exploration and retains delivered insights. A late reply cannot
+restart delivery. No incomplete run counts as a successful cache hit for
+automatic scheduling.
 
-Pure reads travel through `PageletHost` / plugin to existing scheduler/controller
-cache reads; they neither initialize AI nor queue, coalesce, cancel or charge for
-discovery. Activity comes from actual scheduler/runtime facts, independently of
-cached content. The orchestrator owns session-only recent reading, selected
-identity, seen state and opening intent; source owners retain admission authority.
+The shared PA Agent distinguishes tool execution, explicit result reuse and
+[overlap in visible evidence](../../src/ai-services/observation-material-facts.ts).
+A location alone cannot substantiate a quotation. Pagelet can fold a repeat
+only while the same evidence and complete content remain available. The model
+chooses whether to pursue another lead, deliver a text or finish. Both entry
+points use Memory only when MemoryManager reports it ready for reading.
+
+Pagelet validates each observation before each physical send and delivery.
+One validation batch may share file reads and hashes. A retry starts a new
+check. When tools share a path, the same source record must match both the
+tool and the dependency. A backlink scan covers only the files actually
+verified in that scan. The scan set stays local to the check.
+[Timing](../../src/pagelet/agent/pagelet-discovery-timing.ts) distinguishes
+model turns, tool executions, reuse, validation and local delivery. The latest
+in-memory snapshot omits paths, text, arguments and credentials. It cannot
+change billing or stop exploration.
+
+Short click reads without generation. Long press exposes Capture, Discovery
+and Share. Each note keeps its latest delivered collection on this device,
+within the vault's scope. The [retained record](../../src/pagelet/agent/pagelet-discovery-retention.ts)
+excludes source note bodies, tool transcripts, reasoning and credentials.
+Reads revalidate before reuse and do not initialize
+AI, schedule work or charge for discovery. The orchestrator owns reading
+selection, seen state and opening intent. Detail preserves scroll, selection
+and source expansion. Only the waiting reader for the originating request
+can display its first result automatically. Working and unread are independent
+facts. A visible Detail receives new results in place, with no redundant Pet cue.
 Background source revalidation has a separate cancellation domain from user
-selection. A valid in-flight cache read may finish after transfer to Detail,
-without reopening Panel or overwriting a newly accepted result collection.
+selection. A late read cannot reopen a closed view or overwrite newer results.
 
-Reading revalidates complete authoring ancestry, not merely displayed citations.
-Ordinary source changes or existing web expiry preserve the session's body and
-position with a stale indication and disabled handoff; permission revocation hides
-the affected material. Each text receives only the web sources actually present
-when it was authored, not sources read later in the run. Source events and existing
-expiry timing drive revalidation without a new polling loop. Closing, switching or
-unloading releases the corresponding subscriptions and invalidates late UI intent.
+Reading checks the vault, retained body integrity, permissions and versions of the
+actual note inputs, including uncited sources. It does not replay searches or
+depend on a prior process epoch, model, platform or web cache lifetime. Ordinary
+source changes preserve the open body and position with a stale indication.
+Permission revocation hides affected material. Source events drive revalidation.
+Closing, switching or unloading releases subscriptions and invalidates late UI intent.
+
+Discovery, automatic cache reuse, Chat handoff, save and share still require current
+evidence. A readable delivery alone cannot authorize these actions. Each text
+retains only the web sources present when it was authored.
 
 Chat handoff carries the selected full body and its actual authoring ancestry.
 Preparation and first acceptance verify the original anchor, current source

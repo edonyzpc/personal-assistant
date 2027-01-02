@@ -84,7 +84,7 @@ https://github.com/user-attachments/assets/11a5d3c3-9081-44d8-8682-5db7a97c9549
 
 ## Find connections worth following while you read
 
-**Pagelet** starts from the note you are using and looks for connections supported by your material. With background discovery and proactive hints enabled, useful findings can surface while you read. You can also run **Pagelet: Discover connections** to look for them yourself.
+**Pagelet** starts from the note you are using and looks for connections supported by your material. With background discovery and proactive hints enabled, useful findings can surface while you read. You can also run **Pagelet: Start discovery** to look for them yourself.
 
 Open an insight, read its sources, then select **Discuss in Chat** to explore it with PA. You review the prepared material and send the question. Discovery itself does not change your notes, and a new finding is not guaranteed every time.
 
@@ -150,7 +150,7 @@ Publish on Ghost? The desktop **`@blog2ghost`** workflow can prepare article dra
 
 **Before your first request, review PA settings → Note access.** These rules cannot automatically identify sensitive content. Depending on the task, Chat sends your question and permitted note, image, or tool context to your chosen provider. Even with a local index, providers may process note text remotely.
 
-Memory is on by default. Your first Chat after setup may prepare eligible notes in the background. Preparation, later updates and Pagelet automatic discovery may use AI credits. To try Chat alone, switch off **Memory** and disable **Discover connections in the background** under **Pagelet**.
+Memory is on by default. Your first Chat after setup may prepare eligible notes in the background. Preparation, later updates and Pagelet automatic discovery may use AI credits. To try Chat alone, switch off **Memory** and disable **Discover in the background** under **Pagelet**.
 
 1. **Install PA.** In Obsidian, open **Settings → Community plugins → Browse** and search for **Personal Assistant** by **edonyzpc**, then install and enable it. [Open the plugin directory](https://obsidian.md/plugins?id=personal-assistant) · [View releases](https://github.com/edonyzpc/personal-assistant/releases).
 2. **Connect an AI service.** Before trying Chat or Pagelet, open **PA settings → AI services & models → Add default service**, choose a service, enter its API Key, and select **Save and set as default**. Pagelet needs a Chat model that supports tool calls. Configure note retrieval or image generation when you want those capabilities.
@@ -158,7 +158,7 @@ Memory is on by default. Your first Chat after setup may prepare eligible notes 
 
 > Which idea in this note is most worth developing? Suggest one small experiment I can try today and explain what in the note supports it. Discuss first; do not edit the note.
 
-To try Pagelet, open a note and run **Pagelet: Discover connections**. Start with this manual action; proactive hints are off by default. Background discovery has its own switch and is on by default.
+To try Pagelet, open a note and run **Pagelet: Start discovery**. Start with this manual action; proactive hints are off by default. Background discovery has its own switch and is on by default.
 
 Need something to try? Use the [fictional example notes](./docs/guides/reading-to-sharing-demo.md#english). Check that the answer draws on the original, then decide whether to follow up, use Memory, or explore creative tasks.
 

@@ -2,9 +2,15 @@
 
 Decision ID: DEC-066
 Status: Accepted
-Updated: 2026-10-25
+Updated: 2027-01-02
 Authority: 用户认可第二轮行为并于 2026-10-16 要求独立方案与 SDD，随后授权开发测试、评审修复及本地 master 提交；2026-10-24 明确授权已完成记录收尾和归档。历史授权不授予新的 Git/release 操作。
 Work item: B-176
+
+## 2027-01-02 Scoped Successor
+
+[DEC-090](./dec-090-pagelet-detail.md) 接续本文的四项菜单、阅读容器和会话限制。
+双端统一在 Detail 逐份阅读，长按提供速记、发现、分享。本机按笔记保留最近一轮交付及阅读位置。
+复访与交接分别校验，已接纳的 Chat 材料仍沿用本文的保存和权限边界。
 
 ## 2026-10-25 Scoped Successor
 

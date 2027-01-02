@@ -1,6 +1,6 @@
 # Project Backlog
 
-Updated: 2026-12-24
+Updated: 2027-01-02
 
 这里只保留用户要求记录或涉及产品决策、版本候选、跨会话研究与执行的未完成事项。随口想法留在对话，历史依据见 [Archive](./archive/README.md)。跨会话研究先建 [Discovery Brief](./development/discovery/README.md)，获批开发后按 [Documentation Workflow](./development/documentation-workflow.md#lane) 判断是否建包。
 
@@ -17,8 +17,8 @@ Updated: 2026-12-24
 
 | ID | 事项 | 重新启动条件 / 决策边界 | 依据 |
 | --- | --- | --- | --- |
-| B-202 | Pagelet 冷却提示跨窗后按时展示 | 提示在独窗等待冷却时，Pet 移至主窗并关闭原窗，会失去原定唤醒。维护者将此项排入 Pagelet 修复时，只处理重挂后的计时器归属，并按原截止时刻核对提示。 | [B-201 验收](./archive/2026/b201-community-warning-compatibility-validation.md) · [提示调度](../src/pagelet/BubbleCoordinator.ts) |
-| B-182 | Pagelet 跨关闭/重启的阅读恢复范围 | 承接 B-181/F-12（审查 P2-1）；目前仅保留实例内阅读状态。Owner 2026-10-20 明确先不改；后续选择恢复该方向时先确认列表/详情的持久范围、身份及最小上下文，不将现状记为已实现原恢复目标 | [DEC-071](./product/decisions/dec-071-pa-ui-state-rendering.md#deferred-scope)、[B-181 验证](./archive/2026/b181-ui-state-rendering-validation.md) |
+| B-202 | Pagelet 冷却提示跨窗后按时展示 | 旧提示调度依赖原窗。B-209 已由插件运行时持有冷却计时器，跨窗重挂的实际唤醒仍待独立核对。 | [B-201 验收](./archive/2026/b201-community-warning-compatibility-validation.md) · [提示调度](../src/pagelet/orchestrator.ts) |
+| B-182 | Pagelet 其余列表与详情的跨关闭/重启恢复 | 承接 B-181/F-12。B-209 已覆盖按笔记恢复最近一轮发现的正文、选择和位置。其余范围仍延期，重新启动时先确认持久化范围、身份及最小上下文 | [DEC-071](./product/decisions/dec-071-pa-ui-state-rendering.md#deferred-scope)、[B-181 验证](./archive/2026/b181-ui-state-rendering-validation.md)、[B-209](./product/specs/pagelet-detail-product-spec.md) |
 | B-183 | Chat 异步恢复期间新滚动的优先策略 | 承接 B-181/F-13（审查 P2-2）；附件/父版本核验等待期间的新滚动仍可能被随后旧快照覆盖。Owner 2026-10-20 明确先不改；重启时先决定阅读与草稿恢复各自的取消/优先规则，再补真实等待窗口回归，不扩大恢复框架 | [DEC-071](./product/decisions/dec-071-pa-ui-state-rendering.md#deferred-scope)、[B-181 验证](./archive/2026/b181-ui-state-rendering-validation.md) |
 | B-126 | First-run 后续宽方向 | 已交付 silent Memory、bounded inline setup 与 first-Settings focus 见最终验证；仅 Fresh Custom、wizard、Test Connection、progressive build、provider/model 性能、PA Cloud 与更宽 rollout 尚未批准。Owner 选择具体后续方向后再定义范围，不重开已合入 PR #378 的验证 | [Discovery](./development/discovery/first-run-and-platform-robustness.md), [B-126 最终验证](./archive/2026/b126-first-run-memory-validation.md) |
 | B-159 | 未决操作的状态刷新与重新提交提示 | 承接 B-158/F-24；先刷新或查询原操作状态，确认确实失败后再重新提交，不能把状态未知或暂未看到结果当成确定失败。Owner 后续已授权更广的 harness 重构，实施与验收校正统一见[本次收尾](./architecture/pa-agent-harness/pa-agent-harness-optimization-plan-2026-10-04.md#15-owner-校正与本地收尾)；原 F-24 证据不因后续工程改进被改记为模型通过。M3 合成未知状态场景的两次答复缺口保留，不据此认定实际同步故障或 B-171 回归；后续真实使用中确实遇到时再讨论解决，本轮不修复、不追加模型采样 | User request 2026-10-04；User decision 2026-10-11 M3；[B-158 F-24 延期证据](archive/2026/b158-agent-command-contract-validation.md#f-24-deferred-not-fixed)、[B-171 M3 证据](archive/2026/b171-agent-prompt-disclosure-validation.md) |

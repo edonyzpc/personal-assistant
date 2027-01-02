@@ -1,5 +1,8 @@
 # Pagelet — Software Design & Development Guide
 
+> 2027-01-01 起，按 [DEC-090](../../product/decisions/dec-090-pagelet-detail.md) 和
+> [B-209](../../product/specs/pagelet-detail-product-spec.md) 使用统一 Detail。下文提到的旧 Panel、Bubble、打开命令和转场只作历史背景。
+
 > 2026-10-17 当前 Detail UI/UX 由 [DEC-067](../../product/decisions/dec-067-pagelet-note-detail-tabs.md) 与
 > [B-177 Spec](../../product/specs/pagelet-note-detail-tabs-product-spec.md) 接续：Pet 直达当前笔记独立 Detail，
 > 保留全部 view/Discovery graph 并改善阅读、导航和窄分屏；[历史验证及限制](../../archive/2026/b177-pagelet-note-detail-tabs-validation.md) 单独保留。
@@ -129,10 +132,10 @@ iPhone native renderer follows [Pet on Mobile](#pet-on-mobile).
 
 **DOM visual spec**:
 - Desktop and iPad share the native iPhone page, expressions, task marks and
-  four shortcut drawings from `src/pagelet/pet/PetArtwork.ts`. Scale the 22-unit
+  three shortcut drawings from `src/pagelet/pet/PetArtwork.ts`. Scale the 22-unit
   artwork within the existing SVG. Keep the notification dot separate.
 - Use the existing theme and task colors. A check denotes review, a link
-  denotes connection, two lines denote summary and a moon denotes background work.
+  denotes discovery, two lines denote summary and a moon denotes background work.
 - Use the same action glyphs in the Action Ring and native quick menu. The
   desktop pointer layout and iPad use 24 px icons in 44 × 44 px buttons.
   Hide inline labels on iPad touch so the arc fits the 44 px targets.
@@ -141,7 +144,7 @@ iPhone native renderer follows [Pet on Mobile](#pet-on-mobile).
 
 **Interaction**:
 - Click, tap or keyboard activation opens the current note's reading detail.
-- Hold offers Capture, Review, Discover and Share in that order.
+- Hold offers Capture, Discovery and Share in that order.
 
 ### 3.2 Pet State Machine
 
@@ -669,10 +672,9 @@ recovery only render the current expression. Do not poll or refresh the toolbar.
 - Use system-tinted icons derived from the existing Pet state and task, with a
   temporary error expression. The host handles long press and menu dismissal.
   Menu preparation must not trigger an action. Share full labels and callbacks with
-  the DOM Action Ring. Group the four native shortcuts into pairs after host sorting,
-  only on the current Pet menu. Keep the separator in the item list for selection
-  so the second pair maps to the correct callbacks. If grouping is unsupported,
-  show a standard native list. iPad keeps the desktop corner model.
+  the DOM Action Ring. Present three native shortcuts in order and keep each callback
+  bound to its own item. Use the standard native list when quick actions are unavailable.
+  iPad keeps the desktop corner model.
 
 ### Bubble on Mobile
 
@@ -730,9 +732,10 @@ All commands registered with `Pagelet:` prefix (D029).
 **New Pagelet commands**:
 | Command | Action |
 | --- | --- |
-| `Pagelet: Quick review` | Open existing prepared findings in the Bubble without triggering a provider call; falls back to Panel when the Pet/Bubble anchor is unavailable |
-| `Pagelet: Discover connections` | Current beta: run current-note analysis and open the discovery Panel layout; dedicated cross-note discovery is future work |
-| `Pagelet: Generate periodic summary` | Trigger Scenario 4 |
+| `Pagelet: Open current note discoveries` | Open Detail without asking the provider |
+| `Pagelet: Start discovery` | Start Deep Discover for the current note in Detail. Retain the command ID for existing shortcuts |
+| `Pagelet: Review note maintenance` | Preview maintenance suggestions |
+| `Pagelet: Review graph suggestions` | Inspect graph suggestions |
 | `Pagelet: Toggle proactive hints` | Toggle generic 主动提示 on/off |
 | `Pagelet: Show background preparation status` | Retired by DEC-075 third batch; current usage remains in Settings |
 | `Pagelet: Move Pet to corner` | Switch the saved desktop/iPad corner preference |

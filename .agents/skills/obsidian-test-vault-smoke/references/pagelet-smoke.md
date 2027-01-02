@@ -62,9 +62,9 @@ NODE
 Use the real Obsidian window where practical:
 
 - Open Pagelet from the visible pet/ribbon or command path.
-- Verify `open-panel` remains distinct from `review-current`.
+- Verify `open-detail` opens the native Detail tab. Reopening the same note preserves its reading position and selection.
 - Verify the retired Current/Yesterday/Last 3 days/Last 7 days presets, per-note checkboxes, selected counts and `Review selected` action are absent, including narrow/mobile layouts (DEC-035).
-- Exercise the current explicit Deep Discover action only against test-vault fixture notes: the active Markdown note is the anchor and other allowed notes may be evidence. Existing aliases, including Quick review, retain their current Deep Discover routes; only open-panel is the zero-provider-call opening contract.
+- Exercise the current explicit Deep Discover action only against test-vault fixture notes: the active Markdown note is the anchor and other allowed notes may be evidence. Opening Detail alone must not request generation. Check Capture, Discovery and Share in order on hold. Exercise Discovery and `Pagelet: Start discovery` separately. Each should route once to the correct note.
 - Verify ContextPager/source details remain honest for allowed, excluded and non-Markdown active files; removing range controls must not remove global source exclusions or mislabel excluded notes as used.
 - Verify loading/progress, result cards, related notes, source actions, `Research`, `Add to draft`, `Dismiss`, and `Remove` when present.
 - Edit the draft textarea and verify `Expand to tab`.

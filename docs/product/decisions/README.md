@@ -1,13 +1,14 @@
 # Product Decision Index
 
 Document status: Current
-Updated: 2026-12-28
+Updated: 2027-01-02
 Authority: 需要完整 rationale 的 repo-local PA Decision Record 索引。
 
 [Active Decision Register](../active-decisions.md) 提供跨 feature 摘要；本目录保存重要决定的 Context、Options、Decision、Consequences 与 Revisit trigger。新建记录使用 [Decision template](../../development/templates/decision.md)。
 
 | ID | Decision | Status | Scope | Record |
 | --- | --- | --- | --- | --- |
+| DEC-090 | 拾页统一详情 | Accepted | 桌面和手机共用 Detail、三项操作与未读提醒。逐份交付，本机按笔记恢复最近成果 | [Record](./dec-090-pagelet-detail.md) |
 | DEC-089 | PA 设置按功能导航 | Accepted | 固定分区，Memory 与拾页一级摘要入口，Debug 直接操作，接续四组导航 | [Record](./dec-089-settings-by-feature.md) |
 | DEC-088 | 从当前笔记共享和管理 Membase 副本 | Accepted | Share、Find、Remove，路径身份和目录持续授权，无独立管理页 | [Record](./dec-088-membase-note-sharing.md) |
 | DEC-087 | Chat 通知跟随发起视图 | Accepted | 桌面与移动 Chat 内短通知、诊断及准备进度，其他入口保持原样 | [Record](./dec-087-chat-notifications.md) |
@@ -79,7 +80,7 @@ Authority: 需要完整 rationale 的 repo-local PA Decision Record 索引。
 | DEC-022 | Bounded, source-backed Insight Enhancement Layer | Accepted | Graph、Pattern、Maintenance AI scope, provider budget and write boundary | [Record](./dec-022-bounded-insight-enhancement-layer.md) |
 | DEC-023 | Shared non-blocking first-use notice for bounded Pagelet provider paths | Accepted | Pagelet provider trust, foreground Review actual-source classification, narrow background preload envelope, high-risk-first-call disclosure, and capability opt-out boundary | [Record](./dec-023-shared-pagelet-provider-first-use.md) |
 | DEC-024 | Count cold Quiet Recall semantic retrieval in its existing actual-call budget | Accepted | Pure-semantic candidate discovery, zero-call boundary, and metadata fallback semantics | [Record](./dec-024-quiet-recall-cold-semantic-retrieval.md) |
-| DEC-025 | Consumption-aware Pagelet delivery and empty-state Action Ring | Accepted | Device-local seen suppression；four-action Ring with visible EN/ZH localized labels；Desktop/iPad inward-arc-first with whole-group compact fallback；iPhone full-row/whole-column responsive layout | [Record](./dec-025-consumption-aware-pagelet-delivery.md) |
+| DEC-025 | Pagelet 已读去重 | Accepted | 设备本地去重。入口和菜单由 DEC-066、DEC-090 接续 | [Record](./dec-025-consumption-aware-pagelet-delivery.md) |
 | DEC-026 | Local, explicit full-fidelity Share Card export | Accepted | 选区与笔记分享，含 Action Ring 和笔记菜单。深浅色优先系统楷体，回退随包思源宋体。短单页自动放大，多页保持 24px。SnapDOM 2.23.2 本地导出，禁用代理 | [Record](./dec-026-local-share-card.md) |
 | DEC-027 | Bounded, convergence-aware retrieval recovery | Accepted | Owner-selected `CHAR-PHRASE` profile；bounded rerank/PPR/retry；B-125 software proxy、Win32 scoped exclusion、independent evidence slices and 3–4 targeted current-iPhone canaries；implementation/validation and per-flag rollout disposition closed；DEC-031 now extends B-125 with the shipping default；33/47、p95/profiler certification remains in B-127 | [Record](./dec-027-bounded-retrieval-recovery.md) |
 | DEC-028 | Silent Memory auto-prepare for first-use | Accepted | Owner-approved 2026-08-11 first-Chat exception plus same-day option 1: unknown IndexedDB marker truth blocks destructive reset/provider work; failed/cancelled rebuilds retain their original reason, failed admission rolls back to non-ready, and recovery/manual paths still block | [Record](./dec-028-silent-memory-auto-prepare.md) |

@@ -1,7 +1,7 @@
 # PA UI 状态、原生正文与设备本地恢复
 
 Document status: Current
-Updated: 2026-12-21
+Updated: 2027-01-02
 Work item: B-181
 Authority: 已交付 UI 状态、正文、恢复和宿主生命周期的职责与兼容约束。
 Product authority: [DEC-071](../product/decisions/dec-071-pa-ui-state-rendering.md)、[Product Spec](../product/specs/pa-ui-state-rendering-product-spec.md)
@@ -63,9 +63,10 @@ workspace getState/setState 只携带 slot/conversation 路由，实际内容保
 
 [Reading controller](../../src/ui/reading-position.ts) 对每个真实 scrollport 管理稳定锚点、
 相对 offset、有界 fallback 和最小 disclosure 上下文；只在可见有效布局采样/恢复。隐藏、关闭
-及销毁前采集最后有效布局，不能用零尺寸覆盖。Chat 的关闭/正常重启恢复已交付；Pagelet 阅读
-目前只保留实例内状态。Chat 附件/父版本异步核验期间的新滚动与旧快照优先级尚未补齐，
-两项按 Owner 决定分别后置到 [B-182/B-183](../backlog.md#已延期的产品与工程工作)。
+及销毁前采集最后有效布局，不能用零尺寸覆盖。Chat 已支持关闭及正常重启后的恢复。
+Pagelet 按 [B-209](../product/specs/pagelet-detail-product-spec.md) 在本机按库和笔记恢复最近一轮有效交付、选中项和阅读位置。
+其余列表与详情的恢复范围、Chat 附件或父版本异步核验期间新滚动与旧快照的优先级，
+分别见 [B-182/B-183](../backlog.md#已延期的产品与工程工作)。
 防抖/flush 前系统强杀仍可能丢失最后一次按键，不承诺异常退出下零损失。
 
 ## Pagelet 测量与宿主生命周期
@@ -80,7 +81,7 @@ TanStack public measureElement/ResizeObserver 是单一活动测量者。隐藏�
 临时纳入范围，恢复期间暂停虚拟器补偿，结束后凭当前有效范围释放。行提交后的 onLayout
 沿 reading controller 原准入补采语义位置，不增加第二套恢复 loop。
 
-Panel 原生正文按 candidate.id 复用；无 ID 摘要仅在同一 summarySaveNote 实体及 targetPath 下
+Detail 原生正文按 candidate.id 复用；无 ID 摘要仅在同一 summarySaveNote 实体及 targetPath 下
 复用，不凭正文 hash 合成实体。来源撤销或实体更换释放旧 owner，阅读再验证与用户选择的
 取消责任保持独立。
 
@@ -110,7 +111,7 @@ Panel 原生正文按 candidate.id 复用；无 ID 摘要仅在同一 summarySav
 ## 验证与回退
 
 当前回归分布在 Chat、native bridge、image mount、Operations diff/model、composer/local recovery、
-reading、Pagelet list/panel suites；独有实际交互、完整/差量检查和限制见
+reading、Pagelet list/detail suites；独有实际交互、完整/差量检查和限制见
 [B-181 验证](../archive/2026/b181-ui-state-rendering-validation.md)。
 回退按完整 surface 入口执行，不能让旧/新 renderer 同写 host。设备本地 schema 记录可被旧实现
 忽略，不回滚业务任务/历史、不覆盖旧业务数据。没有新增设置、埋点、同步服务或窗口协调框架；
