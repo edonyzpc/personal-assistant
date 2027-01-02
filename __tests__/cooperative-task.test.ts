@@ -1,4 +1,5 @@
 import { createCooperativeTask } from '../src/ai-services/cooperative-task';
+import * as platform from '../src/platform-dom';
 
 describe('cooperative task', () => {
     it('yields on the elapsed budget before reaching the item limit', async () => {
@@ -26,6 +27,21 @@ describe('cooperative task', () => {
         }
         expect(handledDuringLoop).toBe(true);
         await input;
+    });
+
+    it('lets an already queued revocation run before resuming a hidden vault slice', async () => {
+        const doc = jest.spyOn(platform, 'getOptionalPlatformDocument').mockReturnValue({ hidden: true } as Document);
+        let current = true;
+        const task = createCooperativeTask(undefined, () => {
+            if (!current) throw new Error('Source revoked');
+        });
+        const timer = setTimeout(() => { current = false; }, 0);
+        try {
+            await expect(task.checkpoint(true)).rejects.toThrow('Source revoked');
+        } finally {
+            clearTimeout(timer);
+            doc.mockRestore();
+        }
     });
 
     it('rejects a cancelled slice before work resumes', async () => {

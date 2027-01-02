@@ -486,6 +486,7 @@ describe("inspect_obsidian_note public cache-first structure", () => {
         for (let index = 0; index < 61; index++) {
             resolvedLinks[`notes/source-${String(index).padStart(2, "0")}.md`] = { [path]: 1 };
         }
+        resolvedLinks["notes/missed-source.md"] = { "notes/other.md": 1 };
         const { host } = createHost({}, "", resolvedLinks);
         const result = await createInspectObsidianNoteTool({ isPathAllowed: () => true })
             .execute({ path } as never, { host });
@@ -495,12 +496,17 @@ describe("inspect_obsidian_note public cache-first structure", () => {
 
         expect(result.content.backlinks).toHaveLength(60);
         expect(result.content.backlinks).not.toContain("notes/source-60.md");
+        expect(result.content.backlinks).not.toContain("notes/missed-source.md");
         const unchanged = await revalidateVaultObservationFromApp(host, result.vaultObservationEvidence);
         expect(unchanged.aggregateCurrent).toBe(true);
+        expect(unchanged).toEqual(expect.objectContaining({
+            verifiedInspectSources: expect.arrayContaining(["notes/missed-source.md"]),
+        }));
 
         resolvedLinks["notes/source-60.md"] = {};
         const changed = await revalidateVaultObservationFromApp(host, result.vaultObservationEvidence);
         expect(changed.aggregateCurrent).toBe(false);
+        expect(changed).not.toHaveProperty("verifiedInspectSources");
     });
 
     it("reads only bounded permitted backlink facts with and without a task-source guard", async () => {

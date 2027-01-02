@@ -178,11 +178,157 @@ export interface VaultObservationRevalidation {
     observationId: string;
     validItemIndexes: number[];
     aggregateCurrent: boolean;
+    /**
+      * Host-local gate input only: the exact inspect backlink sources that participated
+      * in the verified `linkFactsDigest` (after scope filtering and scan-cap truncation).
+      * Present only for a fully verified `inspect_obsidian_note` observation.
+      */
+    verifiedInspectSources?: readonly string[];
 }
 
 export interface VaultObservationRevalidationOptions {
     signal?: AbortSignal;
     isPathAllowed?: (path: string) => boolean;
+    /**
+     * Read/hash memo for one stable revalidation batch. `revalidateGroup` creates
+     * it per attempt; never reuse it across batches, retries or source changes.
+     */
+    batch?: VaultObservationRevalidationBatch;
+}
+
+/**
+ * Read/hash memo scoped to one stable revalidation batch. A fresh batch is
+ * created for every `revalidateGroup` attempt, so a retry or a source change
+ * re-reads. Only evidence-referenced note bodies are retained; full-vault
+ * snippet scans keep hashes rather than whole-vault text. Scope enumeration
+ * snapshots and aggregate digests are batch-local and never store authorization.
+ */
+export interface VaultObservationRevalidationBatch {
+    /** Read one note at most once per path; raw text stays inside this batch. */
+    readNote(path: string, read: () => Promise<string>, signal?: AbortSignal): Promise<string>;
+    /** Hash one whole note at most once per path and version. */
+    hashNote(path: string, version: string, compute: () => Promise<string>, signal?: AbortSignal): Promise<string>;
+    /** Hash one note partition at most once per path and part. */
+    hashPartition(
+        path: string,
+        part: "body" | "properties",
+        compute: () => Promise<string>,
+        signal?: AbortSignal,
+    ): Promise<string>;
+    /**
+     * Enumerate one host/scope at most once per stable batch. The returned
+     * snapshot is scope-filtered and sorted but carries no authorization; every
+     * caller re-applies its own dynamic permission check and treats it as
+     * read-only.
+     */
+    enumerateScopedFiles<T>(
+        host: AiServiceHost,
+        scope: string | undefined,
+        enumerate: () => Promise<T[]>,
+        signal?: AbortSignal,
+    ): Promise<T[]>;
+    /**
+     * Hash one aggregate set at most once per stable batch and exact host/set
+     * key. Only the digest is retained; no source text or authorization.
+     */
+    hashAggregate(
+        host: AiServiceHost,
+        key: string,
+        compute: () => Promise<string>,
+        signal?: AbortSignal,
+    ): Promise<string>;
+}
+
+export function createVaultObservationRevalidationBatch(
+    observations: Iterable<VaultObservationEvidence>,
+): VaultObservationRevalidationBatch {
+    const retainPaths = new Set<string>();
+    for (const observation of observations) {
+        if (observation.tool === "query_notes") continue;
+        for (const item of observation.items) retainPaths.add(item.path);
+    }
+    const reads = new Map<string, Promise<string>>();
+    const hashes = new Map<string, Promise<string>>();
+    const enumerations = new WeakMap<AiServiceHost, Map<string, Promise<unknown[]>>>();
+    const aggregateHashes = new WeakMap<AiServiceHost, Map<string, Promise<string>>>();
+    const memo = async (
+        cache: Map<string, Promise<string>>,
+        key: string,
+        compute: () => Promise<string>,
+        signal?: AbortSignal,
+    ): Promise<string> => {
+        throwIfAborted(signal);
+        let cached = cache.get(key);
+        if (!cached) {
+            const pending = Promise.resolve().then(compute).catch(error => {
+                cache.delete(key);
+                throw error;
+            });
+            cache.set(key, pending);
+            cached = pending;
+        }
+        const value = await cached;
+        throwIfAborted(signal);
+        return value;
+    };
+    const enumerateScopedFiles = async <T>(
+        host: AiServiceHost,
+        scope: string | undefined,
+        enumerate: () => Promise<T[]>,
+        signal?: AbortSignal,
+    ): Promise<T[]> => {
+        throwIfAborted(signal);
+        let scopeCache = enumerations.get(host);
+        if (!scopeCache) {
+            scopeCache = new Map();
+            enumerations.set(host, scopeCache);
+        }
+        const cache = scopeCache;
+        const key = scope === undefined ? "\u0000all" : `\u0000scope\u0000${scope}`;
+        let pending = cache.get(key);
+        if (!pending) {
+            const created = Promise.resolve().then(enumerate);
+            cache.set(key, created);
+            pending = created.catch(error => {
+                if (cache.get(key) === created) cache.delete(key);
+                throw error;
+            });
+        }
+        const value = await pending;
+        throwIfAborted(signal);
+        return value as T[];
+    };
+    const hashAggregate = (
+        host: AiServiceHost,
+        key: string,
+        compute: () => Promise<string>,
+        signal?: AbortSignal,
+    ): Promise<string> => {
+        let hostHashes = aggregateHashes.get(host);
+        if (!hostHashes) {
+            hostHashes = new Map();
+            aggregateHashes.set(host, hostHashes);
+        }
+        return memo(hostHashes, key, compute, signal);
+    };
+    const readNote = async (path: string, read: () => Promise<string>, signal?: AbortSignal): Promise<string> => {
+        if (!retainPaths.has(path)) {
+            throwIfAborted(signal);
+            const value = await read();
+            throwIfAborted(signal);
+            return value;
+        }
+        return memo(reads, path, read, signal);
+    };
+    return {
+        readNote,
+        hashNote: (path, version, compute, signal) =>
+            memo(hashes, `${path}\u0000note\u0000${version}`, compute, signal),
+        hashPartition: (path, part, compute, signal) =>
+            memo(hashes, `${path}\u0000partition\u0000${part}`, compute, signal),
+        enumerateScopedFiles,
+        hashAggregate,
+    };
 }
 
 export type VaultObservationEvidenceParseResult =
@@ -733,6 +879,7 @@ export async function revalidateVaultObservationWithHost(
     const result = await host.revalidateVaultObservation(evidence, {
         signal: options.signal,
         isPathAllowed: options.isPathAllowed,
+        ...(options.batch ? { batch: options.batch } : {}),
     });
     if (!result || result.observationId !== evidence.observationId
         || !Array.isArray(result.validItemIndexes)
@@ -933,13 +1080,18 @@ export interface InspectBacklinkEvidenceFacts {
     backlinks: readonly string[];
 }
 
+/** Link-facts projection exposing the scanned sources hashed into `linkFactsDigest`. */
+export type InspectLinkFactsProjection = Record<string, unknown> & {
+    scannedSources: readonly string[];
+};
+
 export async function projectInspectLinkFactsFromBacklinkEvaluationAsync(
     path: string,
     facts: InspectBacklinkEvidenceFacts,
     metadataCache: Parameters<typeof projectInspectLinkFacts>[1],
     isPathAllowed: (path: string) => boolean = () => true,
     signal?: AbortSignal,
-): Promise<Record<string, unknown>> {
+): Promise<InspectLinkFactsProjection> {
     const task = createCooperativeTask(signal);
     const checkpoint = async () => { await task.checkpoint(); };
     const filterTargets = async (targets: Record<string, number> | undefined): Promise<string[]> => {
@@ -963,7 +1115,7 @@ async function projectInspectLinkFactsAsync(
     metadataCache: Parameters<typeof projectInspectLinkFacts>[1],
     isPathAllowed: (path: string) => boolean,
     signal?: AbortSignal,
-): Promise<Record<string, unknown>> {
+): Promise<InspectLinkFactsProjection> {
     const task = createCooperativeTask(signal);
     const sourcePaths: string[] = [];
     const resolved = metadataCache?.resolvedLinks ?? {};
@@ -994,6 +1146,16 @@ export async function revalidateVaultObservationFromApp(
         if (evidence.scope.excludedPaths.includes(path)) return false;
         return options.isPathAllowed?.(path) ?? true;
     };
+    const batch = options.batch;
+    const readNote = (path: string, read: () => Promise<string>): Promise<string> =>
+        batch ? batch.readNote(path, read, options.signal) : read();
+    const hashNote = (path: string, version: string, compute: () => Promise<string>): Promise<string> =>
+        batch ? batch.hashNote(path, version, compute, options.signal) : compute();
+    const hashPartition = (
+        path: string,
+        part: "body" | "properties",
+        compute: () => Promise<string>,
+    ): Promise<string> => batch ? batch.hashPartition(path, part, compute, options.signal) : compute();
     const vault = host.app.vault as unknown as {
         getMarkdownFiles?: () => unknown;
         getAbstractFileByPath?: (path: string) => unknown;
@@ -1052,7 +1214,7 @@ export async function revalidateVaultObservationFromApp(
         return { observationId: evidence.observationId, validItemIndexes, aggregateCurrent };
     }
     if (evidence.tool === "search_vault_snippets") {
-        return revalidateSnippetObservation(host, evidence, scopeAllows, options.signal);
+        return revalidateSnippetObservation(host, evidence, scopeAllows, options.signal, batch);
     }
     if (evidence.tool === "inspect_obsidian_note") {
         const item = evidence.items[0];
@@ -1062,18 +1224,23 @@ export async function revalidateVaultObservationFromApp(
         }
         const cache = metadataCache?.getFileCache?.(file);
         const cacheCurrent = await hashObservationValue(projectInspectCache(cache), options.signal) === item.cacheProjectionDigest;
-        const linksCurrent = await hashObservationValue(await projectInspectLinkFactsAsync(item.path, metadataCache, scopeAllows, options.signal), options.signal)
-            === item.linkFactsDigest;
+        const linkFacts = await projectInspectLinkFactsAsync(item.path, metadataCache, scopeAllows, options.signal);
+        const linksCurrent = await hashObservationValue(linkFacts, options.signal) === item.linkFactsDigest;
         let bodyCurrent = !item.bodyHash;
         if (item.bodyHash) {
-            const content = vault.cachedRead ? await vault.cachedRead(file) : undefined;
-            bodyCurrent = typeof content === "string" && await computeContentHash(content, options.signal) === item.bodyHash;
+            const cachedRead = vault.cachedRead;
+            const content = typeof cachedRead === "function"
+                ? await readNote(item.path, () => cachedRead.call(vault, file))
+                : undefined;
+            bodyCurrent = typeof content === "string"
+                && await hashNote(item.path, "", () => computeContentHash(content, options.signal)) === item.bodyHash;
         }
         const current = cacheCurrent && linksCurrent && bodyCurrent;
         return {
             observationId: evidence.observationId,
             validItemIndexes: current ? [0] : [],
             aggregateCurrent: current,
+            ...(current ? { verifiedInspectSources: linkFacts.scannedSources } : {}),
         };
     }
     const item = evidence.items[0];
@@ -1081,9 +1248,14 @@ export async function revalidateVaultObservationFromApp(
     if (!file || !scopeAllows(item.path) || typeof vault.cachedRead !== "function") {
         return { observationId: evidence.observationId, validItemIndexes: [], aggregateCurrent: false };
     }
-    const content = await vault.cachedRead(file);
+    const cachedRead = vault.cachedRead;
+    const content = await readNote(item.path, () => cachedRead.call(vault, file));
     const partition = getReadNotePartView(content, item.part).text;
-    const current = await computeContentHash(partition, options.signal) === item.contentHash;
+    const current = await hashPartition(
+        item.path,
+        item.part,
+        () => computeContentHash(partition, options.signal),
+    ) === item.contentHash;
     return {
         observationId: evidence.observationId,
         validItemIndexes: current ? [0] : [],
@@ -1096,9 +1268,25 @@ async function revalidateSnippetObservation(
     evidence: Extract<VaultObservationEvidence, { tool: "search_vault_snippets" }>,
     scopeAllows: (path: string) => boolean,
     signal?: AbortSignal,
+    batch?: VaultObservationRevalidationBatch,
 ): Promise<VaultObservationRevalidation> {
     const task = createCooperativeTask(signal);
-    const candidates = await enumerateScopedFilesCooperatively(host, evidence.aggregate.scope, async () => { await task.checkpoint(); });
+    const readNote = (path: string, read: () => Promise<string>): Promise<string> =>
+        batch ? batch.readNote(path, read, signal) : read();
+    const hashNote = (path: string, version: string, compute: () => Promise<string>): Promise<string> =>
+        batch ? batch.hashNote(path, version, compute, signal) : compute();
+    const checkpoint = async () => { await task.checkpoint(); };
+    const scope = evidence.aggregate.scope;
+    // One stable batch shares only the scope snapshot and exact-set digests;
+    // every observation still applies its own dynamic permission and aggregate.
+    const candidates = batch
+        ? await batch.enumerateScopedFiles(
+            host,
+            scope,
+            () => enumerateScopedFilesCooperatively(host, scope, checkpoint),
+            signal,
+        )
+        : await enumerateScopedFilesCooperatively(host, scope, checkpoint);
     const files: typeof candidates = [];
     const candidatePaths: string[] = [];
     for (const file of candidates) {
@@ -1106,7 +1294,7 @@ async function revalidateSnippetObservation(
         if (scopeAllows(file.path)) { files.push(file); candidatePaths.push(file.path); }
     }
     const scannedVersions: Array<{ path: string; state: string; contentHash?: string }> = [];
-    const currentContent = new Map<string, string>();
+    const currentContent = new Map<string, { text: string; digest: string }>();
     const evidencePaths = new Set(evidence.items.map(item => item.path));
     for (const file of files) {
         await task.checkpoint();
@@ -1128,19 +1316,35 @@ async function revalidateSnippetObservation(
             capture("unknown-size");
             continue;
         }
-        const content = await vault.cachedRead(file);
-        if (typeof content !== "string") throw new Error("Vault cachedRead did not return a string.");
-        if (evidencePaths.has(file.path)) currentContent.set(file.path, content);
-        capture("read", await computeContentHash(content, signal));
+        const cachedRead = vault.cachedRead;
+        const version = `${stat.mtime}:${stat.size}`;
+        const readCurrent = () => readNote(file.path, () => cachedRead.call(vault, file));
+        let text: string | undefined;
+        const contentHash = await hashNote(file.path, version, async () => {
+            text = await readCurrent();
+            if (typeof text !== "string") throw new Error("Vault cachedRead did not return a string.");
+            return computeContentHash(text, signal);
+        });
+        if (evidencePaths.has(file.path)) {
+            currentContent.set(file.path, { text: text ?? await readCurrent(), digest: contentHash });
+        }
+        capture("read", contentHash);
     }
-    const aggregateCurrent = await hashObservationValue(candidatePaths, signal) === evidence.aggregate.candidateSetDigest
-        && await hashObservationValue(scannedVersions, signal) === evidence.aggregate.scannedVersionDigest
+    // The same candidate+version set has the same digest. Reuse it per batch
+    // while each observation compares against its own expected aggregate.
+    const candidateSetKey = JSON.stringify([scope ?? null, candidatePaths]);
+    const scannedVersionSetKey = JSON.stringify([scope ?? null, candidatePaths, scannedVersions]);
+    const hashSet = (key: string, value: unknown): Promise<string> => batch
+        ? batch.hashAggregate(host, key, () => hashObservationValue(value, signal), signal)
+        : hashObservationValue(value, signal);
+    const aggregateCurrent = await hashSet(`candidates\u0000${candidateSetKey}`, candidatePaths) === evidence.aggregate.candidateSetDigest
+        && await hashSet(`scanned-versions\u0000${scannedVersionSetKey}`, scannedVersions) === evidence.aggregate.scannedVersionDigest
         && scannedVersions.length === evidence.aggregate.evaluatedCandidates;
     const validItemIndexes: number[] = [];
     for (const [index, item] of evidence.items.entries()) {
         const content = currentContent.get(item.path);
-        if (content === undefined || await computeContentHash(content, signal) !== item.contentHash) continue;
-        if (!snippetMatchIsAtRange(content, evidence.aggregate, item)) continue;
+        if (!content || content.digest !== item.contentHash) continue;
+        if (!snippetMatchIsAtRange(content.text, evidence.aggregate, item)) continue;
         validItemIndexes.push(index);
     }
     return { observationId: evidence.observationId, validItemIndexes, aggregateCurrent };
@@ -1195,6 +1399,13 @@ export interface VaultObservationProjectionOptions {
      * unauthorized.
      */
     validationMode?: "current" | "read_snapshot";
+    /**
+     * Pagelet physical send only: synchronously receives the projected transcript
+     * just before the helper returns, after the retained-result and epoch checks.
+     * The caller compares it against its own fixed transcript and throws a
+     * projection-changed error, which then wins over the generic evidence error.
+     */
+    assertFixedTranscript?: (transcript: readonly PaAgentMessage[]) => void;
 }
 
 export interface VaultObservationProjection {
@@ -1265,6 +1476,18 @@ export async function prepareVaultObservationProjection(options: VaultObservatio
         }
         throwIfAborted(options.signal);
     };
+    // The caller's fixed-transcript comparison runs after the retained-result and
+    // epoch checks so a projection change wins over the generic evidence error.
+    // Reuse this preparation's revalidations; never add a second physical read.
+    if (options.assertFixedTranscript && options.validationMode !== "read_snapshot") {
+        const supported = !hasContractMaterial || await boundResultsStillSupportProjectionAsync(
+            boundToolEntries, boundHistoryEntries, revalidations, options.signal);
+        const epochCurrent = !hasContractMaterial || sealEpoch(options) === boundEpoch;
+        options.assertFixedTranscript(transcript);
+        if (!supported || !epochCurrent) {
+            throw new Error("Vault observation evidence changed before dispatch.");
+        }
+    }
     // Projection/serialization can yield after the first check. Seal the retained
     // snapshot again if an intervening ordinary edit changed the host revision.
     if (hasContractMaterial && options.validationMode === "read_snapshot" && options.getAuthorityEpoch
@@ -1617,12 +1840,14 @@ async function revalidateGroup(
         if (!entry.evidence || unique.has(entry.evidence.observationId)) continue;
         unique.set(entry.evidence.observationId, entry.evidence);
     }
+    const batch = createVaultObservationRevalidationBatch(unique.values());
     const results: VaultObservationRevalidation[] = [];
     for (const evidence of unique.values()) {
         await task.checkpoint();
         results.push(await options.revalidate(evidence, {
             signal: options.signal,
             isPathAllowed: options.isPathAllowed,
+            batch,
         }));
     }
     return results;

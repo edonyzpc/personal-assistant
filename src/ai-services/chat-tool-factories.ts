@@ -1585,6 +1585,9 @@ export function createReadCanvasSummaryTool(): ChatToolDefinition<ReadCanvasSumm
     });
 }
 
+export const VAULT_SNIPPET_RESULT_GUIDANCE =
+    "Results contain note identity and first-match location; quote mode adds verbatim sentence spans. Use read_note for other body text.";
+
 export function createSearchVaultSnippetsTool(
     options: VaultToolPathFilterOptions = {},
 ): ChatToolDefinition<SearchVaultSnippetsInput, VaultSnippetSearchOutput> {
@@ -1597,7 +1600,7 @@ export function createSearchVaultSnippetsTool(
             "Use an optional vault-relative Markdown file or folder scope when supplied by the user.",
             "Omit limit for the complete matching-note list; supply limit only for an explicit user top-N request.",
             "Omit mode for lightweight note locations; set mode to \"quotes\" only when the user's task needs verbatim original sentences.",
-            "Results contain note identity and first-match location; quote mode adds verbatim sentence spans. Use read_note for other body text.",
+            VAULT_SNIPPET_RESULT_GUIDANCE,
         ]),
         inputSchema: {
             type: "object",

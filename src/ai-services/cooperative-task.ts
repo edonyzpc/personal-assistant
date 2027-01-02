@@ -1,5 +1,6 @@
 import { createAbortError, throwIfAborted } from './chat-utils';
-import { getPlatformRuntimeTimerScope } from '../platform-dom';
+import { getOptionalPlatformDocument, getPlatformRuntimeTimerScope } from '../platform-dom';
+import { waitForInterruptibleMacrotask } from '../graph/interruptible-macrotask';
 
 const SLICE_MS = 8;
 const SLICE_ITEMS = 64;
@@ -18,6 +19,12 @@ export function createCooperativeTask(signal?: AbortSignal, assertCurrent?: () =
         async checkpoint(force = false) {
             assertActive();
             if (!force && ++items < maxItems && now() - started < SLICE_MS) return false;
+            // Break hidden-window timer chains, then still yield to the ordinary timer queue.
+            // Pending input, cancellation and source revocation must be able to run before resuming.
+            if (getOptionalPlatformDocument()?.hidden) {
+                await waitForInterruptibleMacrotask({ signal, now });
+                throwIfAborted(signal);
+            }
             await new Promise<void>((resolve, reject) => {
                 const timerScope = getPlatformRuntimeTimerScope();
                 const onAbort = () => {

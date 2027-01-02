@@ -20,7 +20,7 @@ export type InputDependency =
     | { kind: 'attachment'; ownerMessageId: string; ref: ImageRef }
     | { kind: 'vault'; path: string; via: 'note' | 'memory' | 'pagelet'; resourceRef?: string }
     | { kind: 'run-notes-observation'; runId: string; owner: 'vault' | 'memory';
-        sourceEpoch: string; memoryEnabled?: boolean }
+        sourceEpoch: string; observationId?: string; memoryEnabled?: boolean }
     | { kind: 'personal'; source: Extract<GenerationInputPersonalSource, { state: 'identified' }> }
     | { kind: 'insight'; source: Exclude<GenerationInputInsightsSource, { state: 'none' }> }
     | { kind: 'writing-style'; revisionIds: string[] }
@@ -49,7 +49,7 @@ const dependencySchema = z.discriminatedUnion('kind', [
         resourceRef: shortIdentity.optional() }).strict(),
     z.object({ kind: z.literal('run-notes-observation'), runId: shortIdentity,
         owner: z.enum(['vault', 'memory']), sourceEpoch: identity,
-        memoryEnabled: z.boolean().optional() }).strict(),
+        observationId: shortIdentity.optional(), memoryEnabled: z.boolean().optional() }).strict(),
     z.object({ kind: z.literal('personal'), source: z.object({ state: z.literal('identified'),
         mode: z.literal('governed'), revisions: z.array(z.object({ claimId: shortIdentity,
             revisionId: shortIdentity }).strict()).min(1).max(2048) }).strict() }).strict(),

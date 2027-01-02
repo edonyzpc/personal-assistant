@@ -23,6 +23,7 @@ import { validatePageletInputEvidence } from "../pagelet/agent/pagelet-agent-qua
 import { stableHash } from "../pa/helpers";
 import { MemorySearchTool } from "./memory-search-tool";
 import { TaskSourceRun, historyInputLineage } from "./task-source-run";
+import { isExplicitToolResultReuse } from "./observation-material-facts";
 import { hasGhostPreparationRecoveryActions, isGhostOperationFacts, isGhostPreparationMessage,
     isGhostPreparationResult } from "./ghost-tool-receipt";
 import { ImagePreacceptError } from '../chat/image-generation-types';
@@ -1048,7 +1049,8 @@ export function isSafeSourceFreeToolObservation(
                 || observation.retrievalGuidance === UNAVAILABLE_MEMORY_RETRIEVAL_GUIDANCE
                 || observation.retrievalGuidance === PREPARING_MEMORY_RETRIEVAL_GUIDANCE);
     }
-    if (message.isError || message.content.metadata?.outcome !== "success"
+    const reusedWithLineage = isExplicitToolResultReuse(message) && message.inputLineage?.completeness === "complete";
+    if (message.isError || (message.content.metadata?.outcome !== "success" && !reusedWithLineage)
         || fact?.kind !== "no_match" || envelope.status !== "ok"
         || !hasOnlyKeys(envelope, ["tool", "status", "input", "observation"])) return false;
     const observation = asRecord(envelope.observation);
