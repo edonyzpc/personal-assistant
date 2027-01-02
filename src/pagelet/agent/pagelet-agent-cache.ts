@@ -235,21 +235,6 @@ export class PageletAgentCache {
         return (await this.getValidCollection(options))?.insights[0] ?? null;
     }
 
-    hasEquivalent(
-        anchorPath: string,
-        normalizedBody: string,
-        sources: readonly PageletAgentSourceSnapshot[],
-    ): boolean {
-        const entry = this.entries.get(anchorPath);
-        if (!entry) return false;
-        const sourceIdentity = sourceIdentityList(sources);
-        return entry.collection.insights.some((insight) => (
-            insight.cacheIdentity.pipelineVersion === PAGELET_DEEP_DISCOVER_PIPELINE_VERSION
-            && insight.normalizedBody === normalizedBody
-            && sourceIdentityList(insight.cacheIdentity.sources) === sourceIdentity
-        ));
-    }
-
     deleteAnchor(path: string): void {
         this.deleteEntry(path);
     }
@@ -476,7 +461,7 @@ function cloneCollection(
     };
 }
 
-function regroupCollection(
+export function regroupCollection(
     collection: PageletAgentVerifiedInsightCollection,
     insights: readonly PageletAgentVerifiedInsight[],
 ): PageletAgentVerifiedInsightCollection {

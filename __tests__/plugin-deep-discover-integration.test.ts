@@ -4,7 +4,11 @@ import {
     DeepDiscoverPluginIntegration,
     type DeepDiscoverPluginIntegrationDependencies,
 } from "../src/pagelet/plugin-deep-discover";
-import type { PageletDeepDiscoverScheduler } from "../src/pagelet/agent";
+import { PageletDeepDiscoverScheduler } from "../src/pagelet/agent/pagelet-deep-discover-scheduler";
+import type {
+    PageletDeepDiscoverControllerRequest,
+    PageletDeepDiscoverControllerResult,
+} from "../src/pagelet/agent";
 
 jest.mock("../src/pagelet/agent", () => {
     const actual = jest.requireActual<typeof import("../src/pagelet/agent")>("../src/pagelet/agent");
@@ -25,6 +29,7 @@ import {
     normalizePageletInsightClaim,
     PageletDeepDiscoverController,
     type PageletAgentValidationIdentity,
+    type PageletDiscoveryTimingSnapshot,
 } from "../src/pagelet/agent";
 import { completeInputLineage } from "../src/ai-services/input-lineage";
 import { getMemorySearchInvocation } from "../src/ai-services/memory-search-tool";
@@ -32,13 +37,16 @@ import type { AiServiceHost } from "../src/ai-services/AiServiceHost";
 
 type OwnerState = {
     rateLimiter: unknown;
-    attentionStore: unknown;
     smokeEvidence: { clear: jest.Mock };
     scheduler: PageletDeepDiscoverScheduler | null;
     controllerPolicyIdentitySnapshot: string | null;
     initialization: Promise<PageletDeepDiscoverScheduler | null> | null;
     initializationIdentity: string | null;
     controllerEpoch: number;
+};
+
+const settleMicrotasks = async (): Promise<void> => {
+    for (let index = 0; index < 8; index += 1) await Promise.resolve();
 };
 
 const createDependencies = () => {
@@ -100,10 +108,6 @@ const createDependencies = () => {
         })),
         getVaultStorageScope: () => "test-vault",
         getRateLimitStorageKey: jest.fn((scope: string | null) => `deep-discover:${scope}`),
-        createAttentionStorage: jest.fn(() => ({
-            load: () => null,
-            save: () => undefined,
-        })),
         log: jest.fn(),
     };
     return dependencies;
@@ -226,6 +230,7 @@ describe("DeepDiscoverPluginIntegration ownership", () => {
         state.scheduler = { readCachedCollection, dispose } as unknown as PageletDeepDiscoverScheduler;
         state.controllerPolicyIdentitySnapshot = owner.getPolicyIdentityKey();
         const read = owner.readDeepDiscover({ path: 'notes/a.md' });
+        await settleMicrotasks();
         expect(readCachedCollection).toHaveBeenCalledWith('notes/a.md', undefined);
         owner.resetController();
         finish({ status: 'empty' });
@@ -278,7 +283,7 @@ describe("DeepDiscoverPluginIntegration ownership", () => {
                 metadataCache: { getFileCache: () => null },
             },
             memorySearch: {
-                ensureReadyForChat: async () => ({ decision: "use-memory" as const }),
+                ensureReadyForChat: jest.fn(async () => ({ decision: "use-memory" as const })),
                 searchHybrid,
             },
             getMemoryEvidenceEpoch: () => "pagelet-test-epoch",
@@ -301,6 +306,9 @@ describe("DeepDiscoverPluginIntegration ownership", () => {
         );
 
         expect(searchHybrid).toHaveBeenCalledTimes(2);
+        expect(liveHost.memorySearch.ensureReadyForChat).toHaveBeenCalledWith(
+            "project records", omitted.signal, omitted.signal, { existingOnly: true },
+        );
         expect(boundaryInvocations[0]).toMatchObject({
             mode: "standard",
             temporalIntent: "none",
@@ -346,7 +354,7 @@ describe("DeepDiscoverPluginIntegration ownership", () => {
         expect((owner as unknown as OwnerState).scheduler).toBe(newScheduler);
     });
 
-    it("reset synchronously closes the current scheduler and smoke evidence but keeps quota and attention", () => {
+    it("reset synchronously closes the current scheduler and smoke evidence but keeps quota", () => {
         const owner = new DeepDiscoverPluginIntegration(createDependencies());
         const state = owner as unknown as OwnerState;
         const scheduler = { dispose: jest.fn() } as unknown as PageletDeepDiscoverScheduler;
@@ -356,8 +364,6 @@ describe("DeepDiscoverPluginIntegration ownership", () => {
         state.controllerEpoch = 3;
         state.controllerPolicyIdentitySnapshot = owner.getPolicyIdentityKey();
         const limiter = owner.getRateLimiter();
-        const attention = {};
-        state.attentionStore = attention;
 
         owner.resetForFeatureDisable();
 
@@ -367,7 +373,6 @@ describe("DeepDiscoverPluginIntegration ownership", () => {
         expect(state.controllerPolicyIdentitySnapshot).toBeNull();
         expect(state.controllerEpoch).toBe(4);
         expect(state.rateLimiter).toBe(limiter);
-        expect(state.attentionStore).toBe(attention);
     });
 
     it("routes explicit runs to forced runNow and automatic runs to schedule after currentness checks", async () => {
@@ -399,6 +404,166 @@ describe("DeepDiscoverPluginIntegration ownership", () => {
             anchorSnapshot: anchor,
             isAutomaticRequestCurrent: expect.any(Function),
         }));
+    });
+
+    it("keeps an in-flight explicit activity when same-path automatic work prepares and queues", async () => {
+        const owner = new DeepDiscoverPluginIntegration(createDependencies());
+        const state = owner as unknown as OwnerState;
+        let finishExplicit!: (result: PageletDeepDiscoverControllerResult) => void;
+        let explicitRequest: PageletDeepDiscoverControllerRequest | undefined;
+        const scheduler = new PageletDeepDiscoverScheduler({
+            controller: {
+                run: jest.fn((request: PageletDeepDiscoverControllerRequest) => {
+                    explicitRequest = request;
+                    request.onRuntimeStart?.();
+                    request.onProgress?.({ stage: "reading-notes", completedSteps: 2 });
+                    return new Promise<PageletDeepDiscoverControllerResult>((resolve) => {
+                        finishExplicit = resolve;
+                    });
+                }),
+                dispose: jest.fn(),
+            } as unknown as PageletDeepDiscoverController,
+            setTimer: () => 1 as unknown as ReturnType<typeof setTimeout>,
+            clearTimer: jest.fn(),
+        });
+        state.scheduler = scheduler;
+        state.controllerPolicyIdentitySnapshot = owner.getPolicyIdentityKey();
+        let version = 0;
+        owner.captureAnchorSnapshot = jest.fn(async () => ({
+            path: "notes/current.md", content: "A", size: 1, capturedAt: 1,
+            mtime: ++version, contentHash: `snapshot-${version}`,
+        }));
+        owner.getOrCreateScheduler = jest.fn(async () => scheduler);
+
+        const explicitRun = owner.runPageletDeepDiscover({
+            path: "notes/current.md",
+            triggerReason: "explicit",
+            force: true,
+        });
+        await settleMicrotasks();
+        const explicitId = explicitRequest?.requestId;
+        expect(explicitId).toEqual(expect.any(String));
+        const explicitActivity = {
+            phase: "running" as const,
+            requestId: explicitId,
+            kind: "explicit" as const,
+            progress: { stage: "reading-notes" as const, completedSteps: 2 },
+        };
+        expect(owner.getDeepDiscoverActivity("notes/current.md")).toEqual(explicitActivity);
+
+        const schedule = jest.spyOn(scheduler, "schedule");
+        const automaticRun = owner.runPageletDeepDiscover({
+            path: "notes/current.md",
+            triggerReason: "leave-note",
+        });
+        expect(owner.getDeepDiscoverActivity("notes/current.md")).toEqual(explicitActivity);
+        await settleMicrotasks();
+        expect(schedule).toHaveBeenCalledTimes(1);
+        expect(schedule.mock.calls[0][0].requestId).not.toBe(explicitId);
+        expect(owner.getDeepDiscoverActivity("notes/current.md")).toEqual(explicitActivity);
+        expect(scheduler.getActivity("notes/current.md")).toEqual(explicitActivity);
+
+        finishExplicit({ status: "quiet", reason: "no-insight" });
+        await explicitRun;
+        expect(owner.getDeepDiscoverActivity("notes/current.md")).toEqual({
+            phase: "idle",
+            requestId: explicitId,
+            kind: "explicit",
+            terminal: { status: "quiet", reason: "no-insight" },
+        });
+        scheduler.dispose();
+        await automaticRun;
+    });
+
+    it("still lets a later explicit request take over a same-path automatic activity", async () => {
+        const owner = new DeepDiscoverPluginIntegration(createDependencies());
+        const state = owner as unknown as OwnerState;
+        const automaticRequests: PageletDeepDiscoverControllerRequest[] = [];
+        let explicitRequest: PageletDeepDiscoverControllerRequest | undefined;
+        let finishAutomatic!: (result: PageletDeepDiscoverControllerResult) => void;
+        let finishExplicit!: (result: PageletDeepDiscoverControllerResult) => void;
+        const scheduler = new PageletDeepDiscoverScheduler({
+            controller: {
+                run: jest.fn((request: PageletDeepDiscoverControllerRequest) => {
+                    if (request.triggerReason === "explicit") {
+                        explicitRequest = request;
+                        request.onRuntimeStart?.();
+                        request.onProgress?.({ stage: "reading-notes", completedSteps: 1 });
+                        return new Promise<PageletDeepDiscoverControllerResult>((resolve) => {
+                            finishExplicit = resolve;
+                        });
+                    }
+                    automaticRequests.push(request);
+                    request.onRuntimeStart?.();
+                    return new Promise<PageletDeepDiscoverControllerResult>((resolve) => {
+                        finishAutomatic = resolve;
+                    });
+                }),
+                cancel: jest.fn(),
+                dispose: jest.fn(),
+            } as unknown as PageletDeepDiscoverController,
+            setTimer: () => 1 as unknown as ReturnType<typeof setTimeout>,
+            clearTimer: jest.fn(),
+        });
+        state.scheduler = scheduler;
+        state.controllerPolicyIdentitySnapshot = owner.getPolicyIdentityKey();
+        let version = 0;
+        owner.captureAnchorSnapshot = jest.fn(async () => ({
+            path: "notes/current.md", content: "A", size: 1, capturedAt: 1,
+            mtime: ++version, contentHash: `snapshot-${version}`,
+        }));
+        owner.getOrCreateScheduler = jest.fn(async () => scheduler);
+
+        const automaticRun = owner.runPageletDeepDiscover({
+            path: "notes/current.md",
+            triggerReason: "leave-note",
+        });
+        await settleMicrotasks();
+        const automaticId = scheduler.getActivity("notes/current.md").requestId;
+        expect(automaticId).toEqual(expect.any(String));
+        const automaticFlush = scheduler.flush("notes/current.md");
+        await settleMicrotasks();
+        expect(automaticRequests[0]?.requestId).toBe(automaticId);
+        expect(owner.getDeepDiscoverActivity("notes/current.md")).toEqual({
+            phase: "running",
+            requestId: automaticId,
+            kind: "automatic",
+        });
+
+        const explicitRun = owner.runPageletDeepDiscover({
+            path: "notes/current.md",
+            triggerReason: "explicit",
+            force: true,
+        });
+        await settleMicrotasks();
+        const queuedExplicit = owner.getDeepDiscoverActivity("notes/current.md");
+        expect(queuedExplicit).toMatchObject({ phase: "queued", kind: "explicit" });
+        expect(queuedExplicit.requestId).toEqual(expect.any(String));
+        expect(scheduler.getActivity("notes/current.md")).toMatchObject({
+            phase: "queued",
+            requestId: queuedExplicit.requestId,
+            kind: "explicit",
+        });
+
+        finishAutomatic({ status: "quiet", reason: "aborted" });
+        await settleMicrotasks();
+        expect(explicitRequest?.requestId).toBe(queuedExplicit.requestId);
+        expect(owner.getDeepDiscoverActivity("notes/current.md")).toEqual({
+            phase: "running",
+            requestId: queuedExplicit.requestId,
+            kind: "explicit",
+            progress: { stage: "reading-notes", completedSteps: 1 },
+        });
+
+        finishExplicit({ status: "quiet", reason: "no-insight" });
+        await Promise.all([automaticRun, automaticFlush, explicitRun]);
+        expect(owner.getDeepDiscoverActivity("notes/current.md")).toMatchObject({
+            phase: "idle",
+            requestId: queuedExplicit.requestId,
+            kind: "explicit",
+            terminal: { status: "quiet", reason: "no-insight" },
+        });
+        scheduler.dispose();
     });
 
     it("uses one limiter and reports the existing 12/36 usage shape", async () => {
@@ -814,6 +979,48 @@ describe("DeepDiscoverPluginIntegration ownership", () => {
         expect(handlerSpy.mock.invocationCallOrder[0])
             .toBeLessThan(jest.mocked(PageletDeepDiscoverController).mock.invocationCallOrder[0]!);
         expect(controllerOptions.onResult).toBe(handler);
+    });
+
+    it("retains the latest content-free discovery timing from the active runtime", async () => {
+        const dependencies = createDependencies();
+        const owner = new DeepDiscoverPluginIntegration(dependencies);
+        const runtimeHost = {
+            settings: {
+                aiProvider: "openai",
+                chatModelName: "assembly-model",
+                baseURL: "https://api.openai.com/v1",
+                qwenThinkingEnabled: false,
+            },
+        };
+        dependencies.createLiveHost = jest.fn(() => runtimeHost as never);
+        owner.loadWebCapabilities = jest.fn(async () => []);
+        const snapshot = { responseDelivery: "buffered", runtimeEnded: true } as PageletDiscoveryTimingSnapshot;
+        (createPageletAgentRuntime as jest.Mock).mockImplementationOnce(() => ({
+            run: jest.fn(),
+            getLastDiscoveryTiming: jest.fn(() => snapshot),
+        }));
+
+        await owner.createScheduler(owner.getPolicyIdentityKey(), 0);
+        expect(owner.getLastDiscoveryTiming()).toBe(snapshot);
+
+        (owner as unknown as { lastDiscoveryTiming?: PageletDiscoveryTimingSnapshot })
+            .lastDiscoveryTiming = snapshot;
+        owner.resetController();
+        expect(owner.getLastDiscoveryTiming()).toBe(snapshot);
+    });
+
+    it("drops a half-sealed timing snapshot on controller reset", () => {
+        const owner = new DeepDiscoverPluginIntegration(createDependencies());
+        const snapshot = {
+            responseDelivery: "incremental",
+            runtimeEnded: false,
+        } as PageletDiscoveryTimingSnapshot;
+        (owner as unknown as { lastDiscoveryTiming?: PageletDiscoveryTimingSnapshot })
+            .lastDiscoveryTiming = snapshot;
+
+        owner.resetController();
+
+        expect(owner.getLastDiscoveryTiming()).toBeUndefined();
     });
 
     it("feature disposal clears only the Deep Discover limiter", async () => {

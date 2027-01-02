@@ -4,8 +4,10 @@ import {
 } from "./anchor-snapshot";
 import type { SourceRecord } from "../../ai-services/chat-types";
 import type { AiServiceHost } from "../../ai-services/AiServiceHost";
+import { createVaultObservationRevalidationBatch } from "../../ai-services/vault-observation-evidence";
 import type { PageletInputEvidence } from "../../ai-services/pagelet-handoff";
 import { parseInputLineage } from "../../ai-services/input-lineage";
+import { visibleSnippetQuotes } from "../../ai-services/observation-material-facts";
 import { normalizePageletInsightBody } from "./pagelet-agent-cache";
 import {
     isPageletNoInsightTerminal,
@@ -51,19 +53,36 @@ export async function validatePageletInputEvidence(
         if (evidence.vaultObservations.length && !options.isAuthoringPathAllowed) return false;
         const isPathAllowed = (path: string) => options.isPathAllowed(path)
             && options.isAuthoringPathAllowed?.(path) !== false;
+        const verifiedInspectSources = new Set<string>();
+        // One validation call is one stable batch: repeated observations of the
+        // same note share reads/hashes, while each query keeps its own scope check.
+        const batch = createVaultObservationRevalidationBatch(evidence.vaultObservations);
         for (const observation of evidence.vaultObservations) {
             if (!options.revalidateVaultObservation) return false;
             const current = await options.revalidateVaultObservation(observation, {
                 isPathAllowed,
                 signal: options.signal,
+                batch,
             });
             if (!current || current.observationId !== observation.observationId
                 || !current.aggregateCurrent
                 || current.validItemIndexes.length !== observation.items.length
                 || new Set(current.validItemIndexes).size !== observation.items.length
                 || current.validItemIndexes.some(index => index < 0 || index >= observation.items.length)) return false;
+            // Only a fully revalidated inspect observation proves which backlink sources
+            // participated in its hashed scan; it never turns them into body snapshots.
+            if (observation.tool === "inspect_obsidian_note" && current.verifiedInspectSources) {
+                for (const path of current.verifiedInspectSources) verifiedInspectSources.add(path);
+            }
         }
         const snapshots = new Map(evidence.sourceSnapshots.map(source => [source.path, source]));
+        const recordsByPath = new Map<string, SourceRecord[]>();
+        for (const record of evidence.sourceRecords) {
+            if (!record.path) continue;
+            const records = recordsByPath.get(record.path);
+            if (records) records.push(record);
+            else recordsByPath.set(record.path, [record]);
+        }
         for (const snapshot of snapshots.values()) {
             if (!isPathAllowed(snapshot.path)) return false;
             const current = await options.readCurrentSourceSnapshot(snapshot.path, options.signal);
@@ -73,17 +92,34 @@ export async function validatePageletInputEvidence(
             if (dependency.kind === "vault") {
                 if (!isPathAllowed(dependency.path)) return false;
                 if (snapshots.has(dependency.path)) continue;
-                const record = evidence.sourceRecords.find(source => source.path === dependency.path);
-                if (!record || !evidence.vaultObservations.some(observation =>
-                    observation.tool === record.capabilityName
-                    && (observation.items.some(item => item.path === dependency.path)
-                        || "aggregate" in observation && record.metadata?.sourceDependency === true))) return false;
+                const records = recordsByPath.get(dependency.path);
+                // The same path may hold one dependency record per tool; match all of them
+                // instead of whichever record happens to come first.
+                const matched = records?.some(record => {
+                    // Host-hidden inspect dependencies cover scanned backlink sources whose
+                    // content was never read: the path has no snapshot and never appears in
+                    // inspect.items. Only the exact verified scan set may vouch for it.
+                    if (record.capabilityName === "inspect_obsidian_note" && dependency.via === "note"
+                        && record.metadata?.sourceDependency === true && record.statusOnly === true
+                        && record.redacted === true && record.citationEligible === false
+                        && record.sourceBoundary === "read-only-tool"
+                        && verifiedInspectSources.has(dependency.path)) return true;
+                    return evidence.vaultObservations.some(observation =>
+                        observation.tool === record.capabilityName
+                        && (observation.items.some(item => item.path === dependency.path)
+                            || "aggregate" in observation && record.metadata?.sourceDependency === true));
+                });
+                if (!matched) return false;
             } else if (dependency.kind === "web") {
                 if (!evidence.sourceRecords.some(source => source.sourceBoundary === "web"
                     && source.providerId === dependency.providerId && source.dedupKey === dependency.resultKey
                     && typeof source.url === "string" && /^https?:\/\//u.test(source.url))) return false;
             } else if (dependency.kind === "run-notes-observation") {
-                if (dependency.owner !== "vault" || !authoringEpoch || dependency.sourceEpoch !== authoringEpoch) return false;
+                if (dependency.owner !== "vault" || !authoringEpoch) return false;
+                if (dependency.observationId) {
+                    if (!evidence.vaultObservations.some(observation => "aggregate" in observation
+                        && observation.observationId === dependency.observationId)) return false;
+                } else if (dependency.sourceEpoch !== authoringEpoch) return false;
             } else return false;
         }
         return !options.signal?.aborted && options.getEvidenceEpoch?.() === epoch
@@ -105,6 +141,12 @@ export function pageletObservationBodyEvidencePaths(
     const addPath = (path: unknown): void => {
         if (typeof path === "string" && visiblePaths.has(path)) evidencePaths.add(path);
     };
+    if (toolName === "search_vault_snippets") {
+        for (const quote of visibleSnippetQuotes(promptText)) {
+            if (quote.part === "body") addPath(quote.path);
+        }
+        return [...evidencePaths];
+    }
     try {
         const envelope = JSON.parse(promptText) as {
             status?: unknown;
@@ -114,7 +156,6 @@ export function pageletObservationBodyEvidencePaths(
                 text?: unknown;
                 fullText?: unknown;
                 headings?: unknown[];
-                matches?: ReadonlyArray<{ path?: unknown; part?: unknown; snippet?: unknown }>;
             };
         };
         if (envelope.status !== "ok" || !envelope.observation) return [];
@@ -134,15 +175,6 @@ export function pageletObservationBodyEvidencePaths(
                 && observation.text.length > 0
             ) {
                 addPath(observation.path);
-            }
-        } else if (toolName === "search_vault_snippets") {
-            for (const match of observation.matches ?? []) {
-                if (
-                    match
-                    && match.part !== "properties"
-                    && typeof match.snippet === "string"
-                    && match.snippet.length > 0
-                ) addPath(match.path);
             }
         }
         return [...evidencePaths];
@@ -164,15 +196,6 @@ export interface PageletAgentQualityGateOptions {
         signal?: AbortSignal,
     ): Promise<PageletAgentSourceSnapshot | null>;
     isPathAllowed(this: void, path: string): boolean;
-    isDuplicate?: (
-        normalizedBody: string,
-        sources: readonly PageletAgentSourceSnapshot[],
-    ) => boolean;
-    isSeen?: (
-        body: string,
-        normalizedBody: string,
-        sources: readonly PageletAgentSourceSnapshot[],
-    ) => boolean;
     signal?: AbortSignal;
 }
 
@@ -262,8 +285,6 @@ export async function evaluatePageletAgentQuality(
     verifiedSources.sort((left, right) => compareCodePoint(left.path, right.path));
 
     const normalizedBody = normalizePageletInsightBody(body);
-    if (options.isDuplicate?.(normalizedBody, verifiedSources)) return reject("duplicate");
-    if (options.isSeen?.(body, normalizedBody, verifiedSources)) return reject("seen");
 
     return {
         accepted: true,

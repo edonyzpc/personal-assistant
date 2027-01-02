@@ -112,6 +112,96 @@ export interface PageletAgentRunMetrics {
     };
 }
 
+/**
+ * Content-free progress derived from real runtime/controller events. Stage
+ * and count are safe to show in product copy; tool names, arguments and note
+ * text never travel through this channel.
+ */
+export interface PageletAgentRunProgress {
+    readonly stage: "reading-notes" | "organizing" | "verifying-sources";
+    /** Successful tool executions. Deliberately not a note count. */
+    readonly completedSteps: number;
+}
+
+/** Content-free timing for one fixed allowed tool in a discovery run. */
+export interface PageletDiscoveryToolTiming {
+    /** Physical executions; reused results and results without loop timing are not executions. */
+    readonly executions: number;
+    /** Results reused from this run; loop reuse carries no elapsed time. */
+    readonly reused: number;
+    readonly executionElapsedMs: number;
+    readonly failures: number;
+    readonly cancellations: number;
+}
+
+/** Per-turn segmentation; every time is an offset from the run start. */
+export interface PageletDiscoveryTurnTiming {
+    readonly turnIndex: number;
+    readonly startedAtMs: number;
+    readonly endedAtMs: number;
+    readonly elapsedMs: number;
+    /** Loop-reported turn model time; includes local preparation, not pure network time. */
+    readonly modelElapsedMs: number;
+    readonly toolCallCount: number;
+    readonly promptProjectionMs: number;
+    readonly bindingProjectionMs: number;
+    readonly observationRevalidateCount: number;
+}
+
+export type PageletDiscoveryValidationPhase =
+    | "promptProjection"
+    | "bindingProjection";
+
+export interface PageletDiscoveryValidationTiming {
+    readonly count: number;
+    readonly elapsedMs: number;
+    readonly observationRevalidateCount: number;
+}
+
+/**
+ * Device-local, content-free timing for the most recent real discovery run.
+ * Never persisted, model-visible, or included in notes, cost or diagnostics.
+ */
+export interface PageletDiscoveryTimingSnapshot {
+    /** Actual loop delivery mode, not a configured default. */
+    readonly responseDelivery: "incremental" | "buffered";
+    /**
+     * Runtime duration from run start to the runtime seal, including setup,
+     * loop and post-loop work inside the runtime. Controller-side delivery
+     * acceptance may happen later and is measured separately below.
+     */
+    readonly runtimeElapsedMs: number;
+    /** True once the runtime sealed this run, including setup failure before the loop. */
+    readonly runtimeEnded: boolean;
+    readonly loopStatus: string | null;
+    /** Ended turns, not model turns started. */
+    readonly turnCount: number;
+    readonly turns: readonly PageletDiscoveryTurnTiming[];
+    readonly physicalAttemptCount: number;
+    readonly reusedToolResultCount: number;
+    /** Keyed only by fixed allowed tool names; never model or user supplied. */
+    readonly tools: Readonly<Record<string, PageletDiscoveryToolTiming>>;
+    readonly stage: {
+        readonly submissionCount: number;
+        readonly firstSubmissionAtMs: number | null;
+    };
+    readonly delivery: {
+        /**
+         * Offset from run start to the first locally accepted delivery of this
+         * run; may exceed runtimeElapsedMs when acceptance happens after the seal.
+         */
+        readonly firstAcceptedAtMs: number | null;
+        /** Insights newly accepted in that first delivery. */
+        readonly firstAcceptedInsightCount: number | null;
+    };
+    readonly validation: {
+        readonly promptProjection: PageletDiscoveryValidationTiming;
+        readonly bindingProjection: PageletDiscoveryValidationTiming;
+        /** Total observation revalidations across every phase. */
+        readonly observationRevalidateCount: number;
+    };
+}
+
 /** Strictly content-free terminal diagnostics for controller and smoke evidence. */
 export interface PageletAgentRuntimeCompletion {
     readonly loopStatus: PaAgentLoopResult["status"];
@@ -255,10 +345,26 @@ export interface PageletAgentRuntimeRunRequest {
     triggerReason: PageletDeepDiscoverTriggerReason;
     runId?: string;
     signal?: AbortSignal;
+    /** Read-only progress observer; receives no note content or tool names. */
+    onProgress?: (progress: PageletAgentRunProgress) => void;
+    /** A user stop drains only an already-submitted draft's local validation. */
+    beginStageValidation?: () => () => void;
+    onStage?: (stage: PageletAgentStagedInsight) => Promise<void> | void;
+}
+
+export interface PageletAgentStagedInsight extends PageletAgentInsightDraft {
+    readonly toolSignal?: AbortSignal;
+    readonly quality: Extract<PageletAgentQualityGateResult, { accepted: true }>;
+    readonly webObservations: readonly PageletAgentWebObservation[];
+    readonly metrics: PageletAgentRunMetrics;
 }
 
 export interface PageletAgentRuntime {
     run(request: PageletAgentRuntimeRunRequest): Promise<PageletAgentRunResult>;
+    /** Latest content-free run timing; undefined before the first real run. */
+    getLastDiscoveryTiming?(runId?: string): PageletDiscoveryTimingSnapshot | undefined;
+    /** Marks the first locally accepted delivery for the run; later calls return false. */
+    markDiscoveryDeliveryAccepted?(runId: string, insightCount: number): boolean;
 }
 
 export interface PageletAgentVerifiedInsight {
@@ -316,8 +422,7 @@ export type PageletAgentQualityRejectReason =
     | "insufficient-vault-sources"
     | "unsupported-source"
     | "stale-source"
-    | "duplicate"
-    | "seen";
+    | "duplicate";
 
 export type PageletAgentQualityGateResult =
     | {
@@ -336,6 +441,11 @@ export type PageletDeepDiscoverControllerResult =
     {
         /** Session-only identity of the scheduler request that produced this result. */
         requestId?: string;
+        readingState?: {
+            selectedId?: string;
+            positions?: Record<string, import("../tab/detail-types").PageletReadingPosition>;
+            stopped?: boolean;
+        };
     } & (
     | {
         status: "verified";
@@ -354,7 +464,7 @@ export type PageletDeepDiscoverControllerResult =
     }
     | {
         status: "quiet";
-        reason: PageletAgentQualityRejectReason | "aborted" | "runtime-incomplete";
+        reason: PageletAgentQualityRejectReason | "aborted" | "stopped" | "runtime-incomplete";
         metrics?: PageletAgentRunMetrics;
         runtimeCompletion?: PageletAgentRuntimeCompletion;
     }

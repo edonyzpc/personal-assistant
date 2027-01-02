@@ -24,6 +24,7 @@ interface StageValidationResult {
     subreason?: PageletStageValidationSubreason;
     verifiedSourceIds?: readonly string[];
     inputEvidence?: PageletInputEvidence;
+    onStaged?: (draft: PageletAgentInsightDraft, toolSignal?: AbortSignal) => Promise<void> | void;
 }
 
 export interface PageletRecoveryCoordinatorOptions {
@@ -55,6 +56,7 @@ export interface PageletRecoveryCoordinatorOptions {
         signal?: AbortSignal,
     ): Promise<MemorySearchResult>;
     prevalidateStaged(input: StagePageletInsightInput): void;
+    beginStageValidation?: () => () => void;
     validateStaged(
         input: StagePageletInsightInput,
         signal: AbortSignal,
@@ -238,6 +240,20 @@ export class PageletRecoveryCoordinator {
     }
 
     async stage(input: StagePageletInsightInput, context: ChatToolContext): Promise<AgentCapabilityResult> {
+        const finish = context.signal?.aborted ? undefined : this.options.beginStageValidation?.();
+        // A tool timeout releases the dispatcher before the local task can settle.
+        if (finish) context.signal?.addEventListener("abort", finish, { once: true });
+        try {
+            return await this.validateAndStage(input, context);
+        } finally {
+            if (finish) {
+                context.signal?.removeEventListener("abort", finish);
+                if (!context.signal?.aborted) finish();
+            }
+        }
+    }
+
+    private async validateAndStage(input: StagePageletInsightInput, context: ChatToolContext): Promise<AgentCapabilityResult> {
         if (context.signal?.aborted) {
             this.stageValidationSubreason = "aborted";
             this.discardOutput();
@@ -284,15 +300,20 @@ export class PageletRecoveryCoordinator {
             this.stageValidationSubreason = validation.subreason ?? "unsupported-source";
             return unavailable("The completed text is not grounded in current permitted evidence.", "pagelet_stage_first_rejected");
         }
-        this.staged.push({
+        const draft: PageletAgentInsightDraft = {
             body: input.insightMarkdown,
             origin: "staged",
             declaredSourceIds: [...validation.verifiedSourceIds],
             ...(validation.inputEvidence ? { inputEvidence: clonePageletInputEvidence(validation.inputEvidence) } : {}),
-        });
+        };
+        this.staged.push(draft);
+        await validation.onStaged?.(draft, context.signal);
         return {
             status: "ok",
-            observation: { status: "staged" },
+            observation: {
+                status: "staged",
+                message: "Staged for delivery after verification. Do not repeat or rephrase this finding. Return exactly NO_INSIGHT if there is nothing new to add.",
+            },
             sourceRecords: [],
             inputSummary: "Staged complete Pagelet text",
             sources: [],
@@ -307,7 +328,7 @@ export class PageletRecoveryCoordinator {
                 insightMarkdown: {
                     type: "string" as const,
                     minLength: 1,
-                    description: "Complete Markdown text to preserve for this run, unchanged.",
+                    description: "Complete Markdown text for an independent finding, preserved unchanged for this run.",
                 },
                 sourceIds: {
                     type: "array" as const,
@@ -322,9 +343,11 @@ export class PageletRecoveryCoordinator {
         };
         const definition = {
             name,
-            description: "Optionally preserve complete source-backed Markdown during this read-only discovery run. Staging does not end exploration or write notes.",
+            description: "Optionally stage a complete source-backed independent finding; staging does not end exploration or write notes.",
             inputSchema,
-            plannerGuidance: ["Supply the full completed text and its own exact supporting source paths."],
+            plannerGuidance: [
+                "Staging is optional; any later content should add independent value, and whether to continue or finish remains yours.",
+            ],
             permission: "read-only" as const,
             cost: "free" as const,
             outputBudgetChars: 8_000,

@@ -6,12 +6,38 @@ import {
 } from "../../ai-services/pagelet-handoff";
 import { noteTitleFromPath } from "../../pa/helpers";
 import { buildReviewDeliveryReceipt } from "../attention/fingerprint";
-import type { DeliveryCandidate } from "../bubble/types";
+import type { DeliveryReceipt } from "../attention/types";
 import type {
     PageletAgentValidationIdentity,
     PageletAgentVerifiedInsight,
     PageletAgentVerifiedInsightCollection,
 } from "./types";
+
+export interface DeliveryCandidateSourceRef {
+    path: string;
+    title?: string;
+    excerpt?: string;
+}
+
+export interface DeliveryCandidateRoute {
+    surface: "tab";
+    payloadType: string;
+}
+
+export interface PageletAgentDeliveryCandidate {
+    id: string;
+    kind: "review";
+    readonly pageletAgent: PageletAgentDeliveryIntegration;
+    title: string;
+    body: string;
+    sourceRefs: DeliveryCandidateSourceRef[];
+    whyNow: string[];
+    preparedAt: string;
+    staleStatus?: "fresh" | "stale" | "boundary-changed";
+    route: DeliveryCandidateRoute;
+    /** Transient proof that this delivery may be marked seen once visible. */
+    deliveryReceipt?: DeliveryReceipt;
+}
 
 export interface PageletAgentDeliveryIntegration {
     readonly validationIdentity: PageletAgentValidationIdentity;
@@ -19,10 +45,15 @@ export interface PageletAgentDeliveryIntegration {
     readonly runIncomplete?: boolean;
 }
 
-export type PageletAgentDeliveryCandidate = DeliveryCandidate & {
-    kind: "review";
-    readonly pageletAgent: PageletAgentDeliveryIntegration;
-};
+/** Only paths returned to the model belong to the reading, excluding hidden scan candidates. */
+export function pageletReadingSourcePaths({ cacheIdentity, inputEvidence }: PageletAgentValidationIdentity): string[] {
+    return [...new Set([
+        cacheIdentity.anchor.path,
+        ...cacheIdentity.sources.map(source => source.path),
+        ...(inputEvidence?.sourceSnapshots.map(source => source.path) ?? []),
+        ...(inputEvidence?.vaultObservations.flatMap(observation => observation.items.map(item => item.path)) ?? []),
+    ])];
+}
 
 export function pageletAgentInsightToDeliveryCandidate(
     insight: PageletAgentVerifiedInsight,
@@ -62,7 +93,7 @@ export function pageletAgentInsightToDeliveryCandidate(
         preparedAt: new Date(insight.preparedAt).toISOString(),
         staleStatus: "fresh",
         route: {
-            surface: "panel",
+            surface: "tab",
             payloadType: "pagelet-agent-insight-v1",
         },
         deliveryReceipt: buildReviewDeliveryReceipt({
@@ -119,15 +150,15 @@ function localizedWhyNow(
 ): string {
     switch (triggerReason) {
         case "explicit":
-            return pageletT("pagelet.bubble.agentInsight.whyNow.explicit", locale);
+            return pageletT("pagelet.detail.whyNow.explicit", locale);
         case "leave-note":
-            return pageletT("pagelet.bubble.agentInsight.whyNow.leaveNote", locale);
+            return pageletT("pagelet.detail.whyNow.leaveNote", locale);
         case "edit-idle":
-            return pageletT("pagelet.bubble.agentInsight.whyNow.editIdle", locale);
+            return pageletT("pagelet.detail.whyNow.editIdle", locale);
         case "open-changed-note":
-            return pageletT("pagelet.bubble.agentInsight.whyNow.openChangedNote", locale);
+            return pageletT("pagelet.detail.whyNow.openChangedNote", locale);
         default:
-            return pageletT("pagelet.bubble.agentInsight.whyNow.generic", locale);
+            return pageletT("pagelet.detail.whyNow.generic", locale);
     }
 }
 

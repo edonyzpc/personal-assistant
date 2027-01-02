@@ -2,7 +2,7 @@ import { describe, expect, it, jest } from '@jest/globals';
 import type { AiServiceHost } from '../src/ai-services/AiServiceHost';
 import { chatToolResultToPaAgentToolExecutionResult } from '../src/ai-services/pa-agent-host-tools';
 import { createReadNoteTool } from '../src/ai-services/chat-tool-factories';
-import type { PaAgentMessage } from '../src/ai-services/chat-types';
+import type { AgentEvent, PaAgentMessage } from '../src/ai-services/chat-types';
 import { CapabilityRegistry } from '../src/ai-services/capability-registry';
 import { createProviderRequestScope } from '../src/ai-services/obsidian-fetch';
 import { createAnchorBoundCurrentNoteTool } from '../src/pagelet/agent/anchor-note-tool';
@@ -31,10 +31,18 @@ import {
 import {
     PageletDeepDiscoverController,
     pageletDeepDiscoverCommitSealIsCurrent,
+    type PageletDeepDiscoverControllerRequest,
 } from '../src/pagelet/agent/pagelet-deep-discover-controller';
-import { PageletDeepDiscoverScheduler } from '../src/pagelet/agent/pagelet-deep-discover-scheduler';
+import {
+    PageletDeepDiscoverScheduler,
+    type PageletDeepDiscoverActivity,
+} from '../src/pagelet/agent/pagelet-deep-discover-scheduler';
+import { createPageletRunProgressReporter } from '../src/pagelet/agent/pagelet-agent-runtime';
 import { pageletAgentInsightToDeliveryCandidate } from '../src/pagelet/agent/delivery-adapter';
 import type {
+    PageletAgentStagedInsight,
+    PageletAgentRuntimeRunRequest,
+    PageletAgentRunProgress,
     PageletAgentPolicyIdentity,
     PageletAgentRunResult,
     PageletAgentSourceMaterial,
@@ -160,7 +168,9 @@ describe('B-176 provider-free reading and factual activity', () => {
         const secondId = scheduler.getActivity(anchor.path).requestId;
         const secondFlush = scheduler.flush(anchor.path);
         expect(secondId).not.toBe(firstId);
-        expect(scheduler.getActivity(anchor.path)).toEqual({ phase: 'queued', requestId: secondId });
+        expect(scheduler.getActivity(anchor.path)).toEqual({
+            phase: 'queued', requestId: secondId, kind: 'automatic',
+        });
         finishRuntime(makeRun(body));
         const [firstResult, secondResult] = await Promise.all([first, second, firstFlush, secondFlush]);
         expect(firstResult).toMatchObject({ status: 'verified', requestId: firstId });
@@ -192,16 +202,173 @@ describe('B-176 provider-free reading and factual activity', () => {
         const identity = scheduler.getActivity(anchor.path).requestId;
         expect(scheduler.getActivity(anchor.path).phase).toBe('queued');
         const flushed = scheduler.flush(anchor.path);
-        expect(scheduler.getActivity(anchor.path)).toEqual({ phase: 'preparing', requestId: identity });
+        expect(scheduler.getActivity(anchor.path)).toEqual({
+            phase: 'preparing', requestId: identity, kind: 'automatic',
+        });
         releaseSnapshot(anchor);
         await started;
-        expect(scheduler.getActivity(anchor.path)).toEqual({ phase: 'running', requestId: identity });
+        expect(scheduler.getActivity(anchor.path)).toEqual({
+            phase: 'running', requestId: identity, kind: 'automatic',
+        });
         finishRuntime(makeRun('NO_INSIGHT'));
         await Promise.all([scheduled, flushed]);
         expect(scheduler.getActivity(anchor.path)).toEqual({ phase: 'idle', requestId: null });
         expect(phases).toEqual(expect.arrayContaining(['queued', 'preparing', 'running']));
         unsubscribe();
         scheduler.dispose();
+    });
+
+    it('publishes live runtime progress and ignores late notifications after terminal', async () => {
+        let captured: PageletDeepDiscoverControllerRequest | undefined;
+        let finish!: (result: PageletDeepDiscoverControllerResult) => void;
+        const run = jest.fn((request: PageletDeepDiscoverControllerRequest) => {
+            captured = request;
+            request.onRuntimeStart?.();
+            request.onProgress?.({ stage: 'reading-notes', completedSteps: 0 });
+            request.onProgress?.({ stage: 'organizing', completedSteps: 1 });
+            return new Promise<PageletDeepDiscoverControllerResult>((resolve) => {
+                finish = resolve;
+            });
+        });
+        const scheduler = new PageletDeepDiscoverScheduler({
+            controller: { run, dispose: jest.fn() } as unknown as PageletDeepDiscoverController,
+        });
+        const notifications: PageletDeepDiscoverActivity[] = [];
+        const unsubscribe = scheduler.subscribeActivity(path => {
+            notifications.push(scheduler.getActivity(path));
+        });
+
+        const pending = scheduler.runNow({
+            path: anchor.path,
+            triggerReason: 'explicit',
+            force: true,
+        });
+        await Promise.resolve();
+        expect(scheduler.getActivity(anchor.path)).toEqual({
+            phase: 'running',
+            requestId: expect.any(String),
+            kind: 'explicit',
+            progress: { stage: 'organizing', completedSteps: 1 },
+        });
+        // A burst can be followed by a long model turn with no subsequent progress event.
+        captured?.onProgress?.({ stage: 'organizing', completedSteps: 2 });
+        expect(notifications.at(-1)?.progress?.completedSteps).toBe(2);
+        const burstCount = notifications.length;
+        captured?.onProgress?.({ stage: 'organizing', completedSteps: 2 });
+        expect(notifications).toHaveLength(burstCount);
+
+        finish({ status: 'quiet', reason: 'no-insight' });
+        await pending;
+        expect(scheduler.getActivity(anchor.path)).toEqual({ phase: 'idle', requestId: null });
+
+        const beforeLate = notifications.length;
+        captured?.onProgress?.({ stage: 'verifying-sources', completedSteps: 9 });
+        expect(scheduler.getActivity(anchor.path)).toEqual({ phase: 'idle', requestId: null });
+        expect(notifications).toHaveLength(beforeLate);
+        unsubscribe();
+        scheduler.dispose();
+    });
+
+    it('does not publish progress for a cancelled automatic run', async () => {
+        let captured: PageletDeepDiscoverControllerRequest | undefined;
+        let finish!: (result: PageletDeepDiscoverControllerResult) => void;
+        const run = jest.fn((request: PageletDeepDiscoverControllerRequest) => {
+            captured = request;
+            request.onRuntimeStart?.();
+            return new Promise<PageletDeepDiscoverControllerResult>((resolve) => {
+                finish = resolve;
+            });
+        });
+        const scheduler = new PageletDeepDiscoverScheduler({
+            controller: {
+                run,
+                cancel: jest.fn(),
+                dispose: jest.fn(),
+            } as unknown as PageletDeepDiscoverController,
+            delayMs: 5_000,
+            setTimer: () => 1 as unknown as ReturnType<typeof setTimeout>,
+            clearTimer: jest.fn(),
+        });
+        const notifications: PageletDeepDiscoverActivity[] = [];
+        const unsubscribe = scheduler.subscribeActivity(path => {
+            notifications.push(scheduler.getActivity(path));
+        });
+        const scheduled = scheduler.schedule({ path: anchor.path, triggerReason: 'edit-idle' });
+        const flushed = scheduler.flush(anchor.path);
+        await Promise.resolve();
+        expect(scheduler.getActivity(anchor.path).phase).toBe('running');
+
+        scheduler.setAutomaticEnabled(false);
+        expect(scheduler.getActivity(anchor.path)).toEqual({ phase: 'idle', requestId: null });
+        const beforeLate = notifications.length;
+        captured?.onProgress?.({ stage: 'reading-notes', completedSteps: 0 });
+        expect(scheduler.getActivity(anchor.path)).toEqual({ phase: 'idle', requestId: null });
+        expect(notifications).toHaveLength(beforeLate);
+
+        finish({ status: 'quiet', reason: 'aborted' });
+        await Promise.all([scheduled, flushed]);
+        unsubscribe();
+        scheduler.dispose();
+    });
+});
+
+describe('Pagelet runtime progress', () => {
+    it('maps real loop events to content-free stages and successful-step counts', () => {
+        const progress: PageletAgentRunProgress[] = [];
+        const report = createPageletRunProgressReporter(value => progress.push(value));
+        const base = {
+            version: 2 as const,
+            runId: 'run-1',
+            turnId: 'turn-1',
+            scope: 'turn' as const,
+            seq: 0,
+            timestamp: 0,
+        };
+
+        report({ ...base, type: 'turn_start' } as AgentEvent);
+        report({
+            ...base,
+            type: 'tool_execution_start',
+            toolCallId: 'call-1',
+            toolName: 'read_note',
+            input: { path: 'secret/private-note.md', secret: 'never-render-this' },
+        } as AgentEvent);
+        report({
+            ...base,
+            type: 'tool_execution_end',
+            toolCallId: 'call-1',
+            toolName: 'read_note',
+            outcome: 'success',
+        } as AgentEvent);
+        report({
+            ...base,
+            type: 'tool_execution_start',
+            toolCallId: 'call-2',
+            toolName: 'stage_pagelet_insight',
+            input: { insightMarkdown: 'secret draft text', sourceIds: ['secret/private-note.md'] },
+        } as AgentEvent);
+        report({
+            ...base,
+            type: 'tool_execution_end',
+            toolCallId: 'call-2',
+            toolName: 'stage_pagelet_insight',
+            outcome: 'recoverable_error',
+        } as AgentEvent);
+        report({ ...base, type: 'turn_end', status: 'completed' } as AgentEvent);
+
+        expect(progress).toEqual([
+            { stage: 'organizing', completedSteps: 0 },
+            { stage: 'reading-notes', completedSteps: 0 },
+            { stage: 'organizing', completedSteps: 1 },
+            { stage: 'organizing', completedSteps: 1 },
+            { stage: 'organizing', completedSteps: 1 },
+            { stage: 'organizing', completedSteps: 1 },
+        ]);
+        expect(JSON.stringify(progress)).not.toContain('read_note');
+        expect(JSON.stringify(progress)).not.toContain('stage_pagelet_insight');
+        expect(JSON.stringify(progress)).not.toContain('secret/private-note.md');
+        expect(JSON.stringify(progress)).not.toContain('never-render-this');
+        expect(JSON.stringify(progress)).not.toContain('secret draft text');
     });
 });
 
@@ -1385,7 +1552,6 @@ describe('Pagelet agent cache and controller', () => {
             readSourceSnapshot: async path => snapshots().find(source => source.path === path) ?? null,
             isPathAllowed: () => true,
         })).resolves.toBeNull();
-        expect(cache.hasEquivalent(anchor.path, legacy.normalizedBody, legacy.sources)).toBe(false);
     });
 
     it('refuses a cache entry whose verified-looking body ends with standalone NO_INSIGHT', async () => {
@@ -1691,7 +1857,6 @@ describe('Pagelet agent cache and controller', () => {
             getEvidenceEpoch: () => 'evidence-1',
             controllerEpoch: 1,
             isPathAllowed: () => true,
-            isSeen: () => true,
             admitRun,
             now: () => 2_000,
         });
@@ -1716,7 +1881,7 @@ describe('Pagelet agent cache and controller', () => {
         );
         expect(candidate).toMatchObject({
             kind: 'review',
-            route: { surface: 'panel', payloadType: 'pagelet-agent-insight-v1' },
+            route: { surface: 'tab', payloadType: 'pagelet-agent-insight-v1' },
             deliveryReceipt: { kind: 'review' },
         });
     });
@@ -2460,6 +2625,8 @@ describe('Pagelet agent cache and controller', () => {
         expect(verified.insights.map((insight) => insight.body)).toEqual([secondBody]);
         expect(reads.get(relatedMaterial.path)).toBe(4);
         expect(reads.get(third.path)).toBe(4);
+        // Two per-draft checks, then one shared anchor read in each of two commit attempts.
+        expect(reads.get(anchor.path)).toBe(6);
         expect(verified.collection.collectionId).toBe(
             createPageletInsightCollectionId([verified.insight.insightId]),
         );
@@ -3236,10 +3403,10 @@ describe('Pagelet agent cache and controller', () => {
 
     it.each([
         ['explicit', '你刚刚请拾页深入看看。'],
-        ['leave-note', '离开这篇笔记时，一条有用的关联浮现了。'],
-        ['edit-idle', '刚才的编辑告一段落后，一条有用的关联浮现了。'],
-        ['open-changed-note', '重新打开这篇有变化的笔记时，一条有用的关联浮现了。'],
-        ['future-trigger-id', '一条值得留意的关联刚刚浮现了。'],
+        ['leave-note', '离开这篇笔记时，一条有用的洞察浮现了。'],
+        ['edit-idle', '刚才的编辑告一段落后，一条有用的洞察浮现了。'],
+        ['open-changed-note', '重新打开这篇有变化的笔记时，一条有用的洞察浮现了。'],
+        ['future-trigger-id', '一条值得留意的洞察刚刚浮现了。'],
     ])('localizes the %s trigger without exposing its internal ID', (triggerReason, expected) => {
         const candidate = pageletAgentInsightToDeliveryCandidate({
             ...verifiedInsight(),
@@ -3275,19 +3442,12 @@ describe('Pagelet agent cache and controller', () => {
         expect(afterLeave.deliveryReceipt).toEqual(afterEdit.deliveryReceipt);
     });
 
-    it('rejects a seen proactive insight while preserving its Markdown heading for identity', async () => {
+    it('keeps the same verified insight for automatic and explicit discovery, independent of prior delivery', async () => {
         const body = [
             '## 发布策略存在风险缺口',
             '`notes/anchor.md` 要求验证反馈后再发布；',
             '`notes/related.md` 的直接发布会放大风险，因此发布假设发生冲突。',
         ].join('\n');
-        const isSeen = jest.fn((input: {
-            body: string;
-            normalizedBody: string;
-        }) => (
-            input.body === body
-            && input.normalizedBody === normalizePageletInsightBody(body)
-        ));
         const controller = new PageletDeepDiscoverController({
             runtime: { run: async () => makeRun(body) },
             captureSnapshot: async () => anchor,
@@ -3296,22 +3456,23 @@ describe('Pagelet agent cache and controller', () => {
             getEvidenceEpoch: () => 'evidence-1',
             controllerEpoch: 1,
             isPathAllowed: () => true,
-            isSeen,
         });
 
-        const result = await controller.run({
+        const explicit = await controller.run({ path: anchor.path, triggerReason: 'explicit' });
+        const automatic = await controller.run({
             path: anchor.path,
             triggerReason: 'open-changed-note',
+            force: true,
         });
-
-        expect(result).toEqual(expect.objectContaining({
-            status: 'quiet',
-            reason: 'seen',
-        }));
-        expect(isSeen).toHaveBeenCalledWith(expect.objectContaining({
-            body,
-            normalizedBody: normalizePageletInsightBody(body),
-        }));
+        expect(explicit.status).toBe('verified');
+        expect(automatic).toMatchObject({
+            status: 'verified',
+            insight: {
+                insightId: explicit.status === 'verified' && explicit.insight.insightId,
+                body,
+                normalizedBody: normalizePageletInsightBody(body),
+            },
+        });
     });
 
     it('coalesces scheduled triggers for the same path without owning plugin or UI state', async () => {
@@ -3342,6 +3503,7 @@ describe('Pagelet agent cache and controller', () => {
             isAutomaticRequestCurrent: expect.any(Function),
             requestId: expect.any(String),
             onRuntimeStart: expect.any(Function),
+            onProgress: expect.any(Function),
         });
         expect(firstResult).toEqual(secondResult);
     });
@@ -3766,10 +3928,12 @@ describe('Pagelet agent cache and controller', () => {
                 path: 'notes/automatic.md', triggerReason: 'leave-note',
                 isAutomaticRequestCurrent: expect.any(Function),
                 requestId: expect.any(String), onRuntimeStart: expect.any(Function),
+                onProgress: expect.any(Function),
             },
             {
                 path: 'notes/explicit.md', triggerReason: 'explicit', force: true,
                 requestId: expect.any(String), onRuntimeStart: expect.any(Function),
+                onProgress: expect.any(Function),
             },
         ]);
 
@@ -3782,6 +3946,7 @@ describe('Pagelet agent cache and controller', () => {
             isAutomaticRequestCurrent: expect.any(Function),
             requestId: expect.any(String),
             onRuntimeStart: expect.any(Function),
+            onProgress: expect.any(Function),
         });
 
         const resumedResult = { status: 'quiet', reason: 'no-insight' } as const;
@@ -3944,5 +4109,256 @@ describe('Pagelet agent cache and controller', () => {
         });
         expect(cancel).toHaveBeenCalledTimes(1);
         scheduler.dispose();
+    });
+
+    it('forwards runtime progress and reports controller source verification', async () => {
+        const progress: PageletAgentRunProgress[] = [];
+        const controller = new PageletDeepDiscoverController({
+            runtime: {
+                run: jest.fn(async (request: { onProgress?: (value: PageletAgentRunProgress) => void }) => {
+                    request.onProgress?.({ stage: 'reading-notes', completedSteps: 0 });
+                    request.onProgress?.({ stage: 'organizing', completedSteps: 2 });
+                    return makeRun('`notes/anchor.md` 与 `notes/related.md` 的发布策略存在风险冲突。');
+                }),
+            },
+            captureSnapshot: async () => anchor,
+            captureSourceMaterial: async (path) => materials().get(path) ?? null,
+            getPolicyIdentity: () => policyIdentity,
+            getEvidenceEpoch: () => 'evidence-1',
+            controllerEpoch: 1,
+            isPathAllowed: () => true,
+        });
+
+        const result = await controller.run({
+            path: anchor.path,
+            triggerReason: 'explicit',
+            force: true,
+            onProgress: value => progress.push(value),
+        });
+
+        expect(result.status).toBe('verified');
+        expect(progress).toEqual([
+            { stage: 'reading-notes', completedSteps: 0 },
+            { stage: 'organizing', completedSteps: 2 },
+            { stage: 'verifying-sources', completedSteps: 2 },
+        ]);
+    });
+});
+
+describe('B-209 same-version continuation and staged delivery', () => {
+    function stagedPayload(body: string): PageletAgentStagedInsight {
+        return {
+            body,
+            origin: 'staged',
+            declaredSourceIds: [anchor.path],
+            quality: {
+                accepted: true,
+                body,
+                normalizedBody: normalizePageletInsightBody(body),
+                sources: [snapshots()[0]],
+                sourceRefs: [{ path: anchor.path }],
+            },
+            metrics: makeRun('NO_INSIGHT').metrics,
+            webObservations: [],
+        };
+    }
+
+    it('continues a same-version automatic discovery when explicit Discovery is requested for the same note', async () => {
+        const scheduled: Array<() => void> = [];
+        const controlledRuns: Array<{
+            request: PageletDeepDiscoverControllerRequest;
+            finish(result: PageletDeepDiscoverControllerResult): void;
+        }> = [];
+        const run = jest.fn((request: PageletDeepDiscoverControllerRequest) => {
+            request.onRuntimeStart?.();
+            let finish!: (result: PageletDeepDiscoverControllerResult) => void;
+            const promise = new Promise<PageletDeepDiscoverControllerResult>((resolve) => {
+                finish = resolve;
+            });
+            controlledRuns.push({ request, finish });
+            return promise;
+        });
+        const cancel = jest.fn();
+        const scheduler = new PageletDeepDiscoverScheduler({
+            controller: {
+                run,
+                cancel,
+                dispose: jest.fn(),
+            } as unknown as PageletDeepDiscoverController,
+            delayMs: 5_000,
+            setTimer: (callback) => {
+                scheduled.push(callback);
+                return scheduled.length as unknown as ReturnType<typeof setTimeout>;
+            },
+            clearTimer: jest.fn(),
+        });
+
+        const automatic = scheduler.schedule({
+            path: anchor.path,
+            triggerReason: 'leave-note',
+            anchorSnapshot: anchor,
+        });
+        scheduled[0]?.();
+        const automaticResult = { status: 'quiet', reason: 'no-insight' } as const;
+        let explicit: Promise<PageletDeepDiscoverControllerResult> | undefined;
+        try {
+            expect(run).toHaveBeenCalledTimes(1);
+            explicit = scheduler.runNow({
+                path: anchor.path,
+                triggerReason: 'explicit',
+                force: true,
+                anchorSnapshot: anchor,
+            });
+            const cancelCallsAfterJoin = cancel.mock.calls.length;
+            controlledRuns[0]?.finish(automaticResult);
+            let explicitSettled = false;
+            void explicit.then(() => { explicitSettled = true; }, () => { explicitSettled = true; });
+            for (
+                let step = 0;
+                step < 200 && controlledRuns.length < 2 && !explicitSettled;
+                step += 1
+            ) {
+                await new Promise<void>((resolve) => { setImmediate(resolve); });
+            }
+            for (const controlled of controlledRuns) {
+                controlled.finish({ status: 'quiet', reason: 'aborted' });
+            }
+            expect(cancelCallsAfterJoin).toBe(0);
+            expect(run).toHaveBeenCalledTimes(1);
+            expect(controlledRuns).toHaveLength(1);
+            expect(controlledRuns[0]?.request.anchorSnapshot).toEqual(anchor);
+            await expect(automatic).resolves.toEqual(automaticResult);
+            const explicitResult = await explicit;
+            expect(explicitResult).toMatchObject({
+                status: automaticResult.status,
+                reason: automaticResult.reason,
+            });
+        } finally {
+            for (const controlled of controlledRuns) {
+                controlled.finish({ status: 'quiet', reason: 'aborted' });
+            }
+            await Promise.allSettled([automatic, ...(explicit ? [explicit] : [])]);
+            scheduler.dispose();
+        }
+    });
+
+    function liveDiscovery(onVerifying?: () => void) {
+        let start!: (request: PageletAgentRuntimeRunRequest) => void;
+        const started = new Promise<PageletAgentRuntimeRunRequest>(resolve => { start = resolve; });
+        let finish!: (run: PageletAgentRunResult) => void;
+        const terminal = new Promise<PageletAgentRunResult>(resolve => { finish = resolve; });
+        let allowed = true;
+        let now = 10;
+        const deliveries: Array<Extract<PageletDeepDiscoverControllerResult, { status: 'verified' }>> = [];
+        const onRunComplete = jest.fn();
+        const onResult = jest.fn();
+        const controller = new PageletDeepDiscoverController({
+            runtime: { run: request => { start(request); return terminal; } },
+            captureSnapshot: async () => anchor,
+            captureSourceMaterial: async path => materials().get(path) ?? null,
+            getPolicyIdentity: () => policyIdentity,
+            getEvidenceEpoch: () => 'evidence-1',
+            controllerEpoch: 1,
+            isPathAllowed: () => allowed,
+            now: () => ++now,
+            onRunComplete,
+            onResult,
+        });
+        const scheduler = new PageletDeepDiscoverScheduler({ controller });
+        const pending = scheduler.runNow({
+            path: anchor.path,
+            triggerReason: 'explicit',
+            requestId: 'discovery-1',
+            onProgress: progress => {
+                if (progress.stage === 'verifying-sources') onVerifying?.();
+            },
+            onDelivery: result => {
+                if (result.status === 'verified') deliveries.push(result);
+            },
+        });
+        return {
+            controller, scheduler, started, finish, pending, deliveries, onRunComplete, onResult,
+            revoke: () => { allowed = false; },
+        };
+    }
+
+    it('publishes each verified stage before final, preserving identity and a single terminal notification', async () => {
+        const first = stagedPayload('## 第一份完成建议\n`notes/anchor.md` 可以换一种表述。');
+        const second = stagedPayload('## 第二份完成建议\n`notes/anchor.md` 的验证反馈可以更明确。');
+        const live = liveDiscovery();
+        const runtime = await live.started;
+        await runtime.onStage?.(first);
+        await runtime.onStage?.(second);
+        await runtime.onStage?.(first);
+        expect(live.deliveries.map(d => d.insights.map(insight => insight.body)))
+            .toEqual([[first.body], [first.body, second.body]]);
+        expect(live.deliveries[0].requestId).toBe('discovery-1');
+        const { insightId, preparedAt } = live.deliveries[0].insight;
+        expect(live.deliveries[1].insight).toMatchObject({ insightId, preparedAt });
+        expect(live.onRunComplete).not.toHaveBeenCalled();
+        expect(live.onResult).not.toHaveBeenCalled();
+        await expect(live.controller.readCachedCollection(anchor.path)).resolves.toMatchObject({ status: 'empty' });
+
+        live.finish({ ...makeRun('NO_INSIGHT'), insightDrafts: [first, second] });
+        await expect(live.pending).resolves.toMatchObject({
+            status: 'verified',
+            insights: [{ body: first.body, insightId, preparedAt }, { body: second.body }],
+        });
+        expect(live.deliveries).toHaveLength(2);
+        expect(live.onRunComplete).toHaveBeenCalledTimes(1);
+        expect(live.onResult).toHaveBeenCalledTimes(1);
+        await runtime.onStage?.(stagedPayload('late `notes/anchor.md`'));
+        expect(live.deliveries).toHaveLength(2);
+        live.controller.dispose();
+    });
+
+    it('drains a submitted draft on user stop, without accepting late responses or caching an incomplete run', async () => {
+        const live = liveDiscovery();
+        const runtime = await live.started;
+        const submitted = stagedPayload('## 已完成建议\n`notes/anchor.md` 可以换一种表述。');
+        expect(live.controller.stopAfterValidation()).toBe(false);
+        const finishValidation = runtime.beginStageValidation?.();
+        expect(live.scheduler.stop(anchor.path, 'discovery-1')).toBe(true);
+        expect(runtime.signal?.aborted).toBe(false);
+        await runtime.onStage?.(submitted);
+        finishValidation?.();
+        expect(runtime.signal?.aborted).toBe(true);
+        await runtime.onStage?.(stagedPayload('too late `notes/anchor.md`'));
+        live.finish(makeRun('late final `notes/anchor.md`'));
+        await expect(live.pending).resolves.toMatchObject({ status: 'quiet', reason: 'stopped', requestId: 'discovery-1' });
+        expect(live.deliveries).toMatchObject([{ insights: [{ body: submitted.body }] }]);
+        await expect(live.controller.readCachedCollection(anchor.path)).resolves.toMatchObject({ status: 'empty' });
+        live.revoke();
+        await expect(live.controller.readCachedCollection(anchor.path)).resolves.toMatchObject({
+            status: 'unavailable', reason: 'data-boundary',
+        });
+        live.controller.dispose();
+    });
+
+    it('delivers a submitted final when stopped during local verification without committing a success cache', async () => {
+        let draining = false;
+        const live = liveDiscovery(() => { draining = live.scheduler.stop(anchor.path, 'discovery-1'); });
+        await live.started;
+        const body = 'Final `notes/anchor.md`';
+        live.finish(makeRun(body));
+        await expect(live.pending).resolves.toMatchObject({ status: 'quiet', reason: 'stopped', requestId: 'discovery-1' });
+        expect(draining).toBe(true);
+        expect(live.deliveries).toMatchObject([{ insights: [{ body }] }]);
+        await expect(live.controller.readCachedCollection(anchor.path)).resolves.toMatchObject({ status: 'empty' });
+        live.controller.dispose();
+    });
+
+    it('rejects a pending stage when permission is revoked during a user stop', async () => {
+        const live = liveDiscovery();
+        const runtime = await live.started;
+        const finishValidation = runtime.beginStageValidation?.();
+        expect(live.controller.stopAfterValidation()).toBe(true);
+        live.revoke();
+        await runtime.onStage?.(stagedPayload('revoked `notes/anchor.md`'));
+        finishValidation?.();
+        live.finish(makeRun('NO_INSIGHT'));
+        await live.pending;
+        expect(live.deliveries).toHaveLength(0);
+        live.controller.dispose();
     });
 });

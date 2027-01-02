@@ -8,10 +8,14 @@ import type {
     PaAgentMessage,
 } from "../src/ai-services/chat-types";
 import type { SearchMemoryInput } from "../src/ai-services/chat-tool-types";
+import { agentResultToChatToolResult } from "../src/ai-services/capability-types";
 import { createChatToolCapability } from "../src/ai-services/capability-adapter";
 import { CapabilityRegistry } from "../src/ai-services/capability-registry";
 import { createSearchMemoryTool } from "../src/ai-services/chat-tools";
+import { chatToolResultToPaAgentToolExecutionResult } from "../src/ai-services/pa-agent-host-tools";
+import type { PaAgentToolCall } from "../src/ai-services/pa-agent-types";
 import {
+    PAGELET_STAGE_INSIGHT_TOOL_NAME,
     PageletRecoveryCoordinator,
     type PageletRecoveryCoordinatorOptions,
 } from "../src/pagelet/agent/pagelet-recovery-coordinator";
@@ -203,6 +207,29 @@ describe("Pagelet run-scoped retrieval recovery", () => {
         }
         expect(instance.snapshot("final").drafts.map(draft => draft.body)).toEqual([`${fullText}0`, `${fullText}1`, `${fullText}2`, "final"]);
         expect(instance.snapshot("NO_INSIGHT").drafts).toHaveLength(3);
+    });
+
+    it("tells the model in the real stage success receipt that the saved draft is delivered automatically and NO_INSIGHT is acceptable without another deliverable", async () => {
+        const { instance } = coordinator({ enabled: false });
+        const capability = instance.getStageCapability();
+        const prepared = capability.prepareAndValidate?.(stageInput(), { userInput: "" });
+        if (!prepared?.ok) throw new Error("expected a valid staged input");
+
+        const result = await capability.execute(prepared.input, { host });
+
+        expect(result.status).toBe("ok");
+        const toolCall: PaAgentToolCall = {
+            type: "toolCall", id: "stage-success-receipt", index: 0,
+            name: PAGELET_STAGE_INSIGHT_TOOL_NAME, input: prepared.input,
+        };
+        const execution = chatToolResultToPaAgentToolExecutionResult(
+            toolCall,
+            agentResultToChatToolResult(PAGELET_STAGE_INSIGHT_TOOL_NAME, result),
+        );
+        const receipt = execution.promptText;
+        expect(receipt).toMatch(/deliver/i);
+        expect(receipt).toMatch(/NO_INSIGHT/);
+        expect(instance.snapshot("NO_INSIGHT").drafts.map(draft => draft.body)).toEqual([stageInput().insightMarkdown]);
     });
 
     it("revalidates the original partial after failed relaxed recovery instead of reviving revoked evidence", async () => {

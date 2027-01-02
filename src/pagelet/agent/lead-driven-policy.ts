@@ -1,4 +1,5 @@
 import type { PaAgentHostPolicy, PaAgentTurnSummary } from "../../ai-services/pa-agent-loop";
+import { createPaAgentHostPolicy } from "../../ai-services/pa-agent-host-policy";
 import type { PageletInsightSourceSupportFailure } from "./pagelet-agent-quality-gate";
 import { isPageletNoInsightTerminal } from "./types";
 
@@ -20,6 +21,8 @@ export class PageletLeadDrivenPolicy implements PaAgentHostPolicy {
     private protocolFailure: TerminalProtocolFailure | null = null;
     private correctionRequested = false;
     private emptyFinalizationRetryRequested = false;
+    private toolTurns?: PaAgentHostPolicy;
+    private replayOnlyTurns = 0;
 
     constructor(private readonly options: PageletLeadDrivenPolicyOptions) {}
 
@@ -32,14 +35,28 @@ export class PageletLeadDrivenPolicy implements PaAgentHostPolicy {
     }
 
     async afterTurn(summary: PaAgentTurnSummary) {
+        if (summary.status === "tool_results_ready") {
+            // Only the dispatcher knows whether this whole batch reused prior results.
+            this.toolTurns ??= createPaAgentHostPolicy();
+            const decision = await this.toolTurns.afterTurn(summary);
+            if (!summary.replayOnlyBatchKey) {
+                this.replayOnlyTurns = 0;
+                return decision;
+            }
+            this.replayOnlyTurns += 1;
+            if (decision.action !== "continue") return decision;
+            return {
+                ...decision,
+                runtimeInstruction: `No new evidence for ${this.replayOnlyTurns} consecutive turn${this.replayOnlyTurns === 1 ? "" : "s"}. Calls were reused or blocked from replay. You can share a supported finding, finish, or explore a fresh lead if it could add value.`,
+            };
+        }
+        this.toolTurns = undefined;
+        this.replayOnlyTurns = 0;
         if (summary.status === "aborted" || summary.status === "error") {
             return { action: "stop" as const, status: summary.status, reason: summary.status };
         }
         if (summary.status === "completed_with_warning") {
             return { action: "stop" as const, status: "incomplete" as const, reason: "pagelet_terminal_incomplete" };
-        }
-        if (summary.status === "tool_results_ready") {
-            return { action: "continue" as const, reason: "tool_results_ready" as const };
         }
         const terminalText = assistantTerminalText(summary);
         if (terminalText && summary.status === "completed") {
@@ -62,7 +79,7 @@ export class PageletLeadDrivenPolicy implements PaAgentHostPolicy {
                         "The submitted text is not grounded in the current source evidence.",
                         "Cite the exact permitted vault paths whose content actually reached you, including the frozen anchor.",
                         "A tool name, metadata or a path without source content is not content evidence.",
-                        "You may read permitted source content or correct the text; return exactly NO_INSIGHT if you have no completed finding.",
+                        "You may read permitted source content or correct the text with an independent finding not already staged, or return exactly NO_INSIGHT if there is nothing new to add.",
                     ].join(" "),
                 };
             }
@@ -92,7 +109,7 @@ export class PageletLeadDrivenPolicy implements PaAgentHostPolicy {
             return {
                 action: "continue" as const,
                 reason: "corrective_turn" as const,
-                runtimeInstruction: "The final response was empty. Return the completed source-backed Markdown, or exactly NO_INSIGHT if there is no completed finding.",
+                runtimeInstruction: "The final response was empty. Return completed source-backed Markdown for an independent finding not already staged, or exactly NO_INSIGHT if there is nothing new to add.",
             };
         }
         return {

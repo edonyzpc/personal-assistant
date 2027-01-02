@@ -30,17 +30,23 @@ import {
 } from "./types";
 import type {
     PageletAgentPolicyIdentity,
+    PageletAgentQualityGateResult,
     PageletAgentQualityRejectReason,
+    PageletAgentRunMetrics,
     PageletAgentRuntime,
+    PageletAgentRuntimeCompletion,
+    PageletAgentStagedInsight,
     PageletAgentSourceMaterial,
     PageletAgentSourceSnapshot,
     PageletAgentValidationIdentity,
     PageletAgentVerifiedInsight,
     PageletAgentVerifiedInsightCollection,
+    PageletAgentWebObservation,
     PageletAnchorSnapshot,
     PageletDeepDiscoverCommitSeal,
     PageletDeepDiscoverControllerResult,
     PageletDeepDiscoverTriggerReason,
+    PageletAgentRunProgress,
 } from "./types";
 
 export interface PageletDeepDiscoverControllerRequest {
@@ -55,6 +61,10 @@ export interface PageletDeepDiscoverControllerRequest {
     requestId?: string;
     /** Scheduler notification at actual runtime entry, after cache/admission. */
     onRuntimeStart?: () => void;
+    /** Content-free progress from the runtime and controller validation. */
+    onProgress?: (progress: PageletAgentRunProgress) => void;
+    /** A verified collection ready for reading while this request is still live. */
+    onDelivery?: (result: PageletDeepDiscoverControllerResult, signal?: AbortSignal) => Promise<void> | void;
 }
 
 export type PageletDeepDiscoverReadResult =
@@ -100,13 +110,6 @@ export interface PageletDeepDiscoverControllerDependencies {
         explicitLinks?: readonly string[];
         backlinks?: readonly string[];
     };
-    isSeen?(input: {
-        anchor: PageletAnchorSnapshot;
-        body: string;
-        normalizedBody: string;
-        sources: readonly PageletAgentSourceSnapshot[];
-        triggerReason: PageletDeepDiscoverTriggerReason;
-    }): boolean;
     cache?: PageletAgentCache;
     now?: () => number;
     /** Tests may make the otherwise opaque controller-owned identity deterministic. */
@@ -163,8 +166,20 @@ interface ActiveRun {
     path: string;
     force: boolean;
     controller: AbortController;
+    validating: boolean;
+    stopRequested: boolean;
     promise: Promise<PageletDeepDiscoverControllerResult>;
 }
+
+type AcceptedQuality = Extract<PageletAgentQualityGateResult, { accepted: true }>;
+type PreparedQuality = AcceptedQuality & {
+    insightId: string;
+    normalizedClaim: string;
+    bodyContentHash: string;
+    inputEvidence?: PageletInputEvidence;
+    webObservations: PageletAgentWebObservation[];
+    preparedAt: number;
+};
 
 export class PageletDeepDiscoverController {
     private readonly cache: PageletAgentCache;
@@ -205,7 +220,7 @@ export class PageletDeepDiscoverController {
             cacheBefore: this.cache.getMutationSnapshot(),
         });
         safelyNotify(() => this.dependencies.onRunStart?.(runIdentity, normalizedRequest));
-        const promise = this.execute(normalizedRequest, combined.signal, runId)
+        const promise = this.execute(normalizedRequest, combined.signal, runId, controller)
             .catch((error): PageletDeepDiscoverControllerResult => {
                 if (isAbortError(error, combined.signal)) {
                     return { status: "quiet", reason: "aborted" };
@@ -255,6 +270,8 @@ export class PageletDeepDiscoverController {
             path: request.path,
             force: request.force === true,
             controller,
+            validating: false,
+            stopRequested: false,
             promise,
         };
         return promise;
@@ -263,6 +280,13 @@ export class PageletDeepDiscoverController {
     cancel(): void {
         this.active?.controller.abort();
         this.active = undefined;
+    }
+
+    /** A user stop may drain a submitted stage or final. Revocation always uses cancel(). */
+    stopAfterValidation(): boolean {
+        if (!this.active?.validating) return false;
+        this.active.stopRequested = true;
+        return true;
     }
 
     clearCache(): void {
@@ -385,6 +409,7 @@ export class PageletDeepDiscoverController {
         request: PageletDeepDiscoverControllerRequest & { force: boolean },
         signal: AbortSignal,
         runId: string,
+        controller: AbortController,
     ): Promise<PageletDeepDiscoverControllerResult> {
         throwIfRequestAborted(request, signal);
         if (!safeAllowed(this.dependencies.isPathAllowed, request.path)) {
@@ -442,12 +467,58 @@ export class PageletDeepDiscoverController {
         throwIfRequestAborted(request, signal);
 
         safelyNotify(() => request.onRuntimeStart?.());
+        let latestProgress: PageletAgentRunProgress | undefined;
+        let runtimeProgressClosed = false;
+        const onProgress = request.onProgress
+            ? (progress: PageletAgentRunProgress) => {
+                if (runtimeProgressClosed || signal.aborted || !automaticRequestIsCurrent(request)) return;
+                latestProgress = progress;
+                safelyNotify(() => request.onProgress?.(progress));
+            }
+            : undefined;
+        const staged = new Map<string, PreparedQuality>();
+        const onStage = async (draft: PageletAgentStagedInsight): Promise<void> => {
+            const deliverySignal = draft.toolSignal ?? signal;
+            if (runtimeProgressClosed || signal.aborted || deliverySignal.aborted || !automaticRequestIsCurrent(request)) return;
+            try {
+                const prepared = await this.prepareQuality(anchor, draft.quality, draft.webObservations, draft.inputEvidence);
+                if (runtimeProgressClosed || deliverySignal.aborted || staged.has(prepared.insightId)) return;
+                throwIfRequestAborted(request, signal);
+                const qualities = [...staged.values(), prepared];
+                const commit = await this.filterCurrentQualitiesAtStableCommit(anchor, qualities, policyIdentity, deliverySignal);
+                if (runtimeProgressClosed || deliverySignal.aborted || commit.status === "stale" || !commit.qualities.includes(prepared)) return;
+                const result = this.buildVerifiedResult({
+                    request, anchor, policyIdentity, signal, commit, metrics: draft.metrics,
+                });
+                if (result.status !== "verified") return;
+                staged.set(prepared.insightId, prepared);
+                await request.onDelivery?.(result, deliverySignal);
+            } catch (error) {
+                // A view or storage failure cannot invalidate the completed draft.
+                if (isAbortError(error, signal)) throw error;
+            }
+        };
         const run = await this.dependencies.runtime.run({
             anchor,
             triggerReason: request.triggerReason,
             runId,
             signal,
-        });
+            ...(onProgress ? { onProgress } : {}),
+            ...(request.onDelivery ? {
+                onStage,
+                beginStageValidation: () => {
+                    // stage_pagelet_insight runs sequentially. Drain before the next tool or turn.
+                    const active = this.active;
+                    if (active?.controller !== controller) return () => undefined;
+                    active.validating = true;
+                    return () => {
+                        active.validating = false;
+                        if (active.stopRequested) controller.abort();
+                    };
+                },
+            } : {}),
+        }).finally(() => { runtimeProgressClosed = true; });
+        const active = this.active?.controller === controller ? this.active : undefined;
         try {
             throwIfRequestAborted(request, signal);
             if (run.loopResult.status === "aborted") {
@@ -484,7 +555,7 @@ export class PageletDeepDiscoverController {
                 (completed || draft.origin === "staged")
                 && !isPageletNoInsightTerminal(draft.body)
             ));
-            if (drafts.length === 0) {
+            if (drafts.length === 0 && staged.size === 0) {
                 if (run.loopResult.status === "error") {
                     return {
                         status: "error",
@@ -503,14 +574,18 @@ export class PageletDeepDiscoverController {
                 };
             }
 
-            const proactiveDelivery = request.triggerReason !== "explicit";
-            const acceptedQualities: Array<Extract<
-                Awaited<ReturnType<typeof evaluatePageletAgentQuality>>,
-                { accepted: true }
-            > & { inputEvidence?: PageletInputEvidence; bodyContentHash: string }> = [];
-            const acceptedIdentities = new Set<string>();
+            if (active && request.onDelivery) active.validating = true;
+            if (onProgress && automaticRequestIsCurrent(request)) {
+                safelyNotify(() => request.onProgress?.({
+                    stage: "verifying-sources",
+                    completedSteps: latestProgress?.completedSteps ?? 0,
+                }));
+            }
+            const acceptedQualities = new Map(staged);
+            const deliveredBodies = new Set([...staged.values()].map(quality => quality.body));
             let firstRejectReason: PageletAgentQualityRejectReason | undefined;
             for (const draft of drafts) {
+                if (deliveredBodies.has(draft.body)) continue;
                 try {
                     const resolvedSources = resolvePageletInsightSourcePaths(
                         draft.body,
@@ -540,49 +615,23 @@ export class PageletDeepDiscoverController {
                             return material ? sourceSnapshotIdentity(material) : null;
                         },
                         isPathAllowed: this.dependencies.isPathAllowed,
-                        isDuplicate: proactiveDelivery
-                            ? (normalizedBody, sources) => this.cache.hasEquivalent(
-                                anchor.path,
-                                normalizedBody,
-                                sources,
-                            )
-                            : undefined,
-                        isSeen: proactiveDelivery && this.dependencies.isSeen
-                            ? (body, normalizedBody, sources) => this.dependencies.isSeen!({
-                                anchor,
-                                body,
-                                normalizedBody,
-                                sources,
-                                triggerReason: request.triggerReason,
-                            })
-                            : undefined,
                         signal,
                     });
                     if (!quality.accepted) {
                         firstRejectReason ??= quality.reason;
                         continue;
                     }
-                    const insightId = createPageletInsightId({
-                        anchor: anchorSnapshotIdentity(anchor),
-                        normalizedBody: quality.normalizedBody,
-                        normalizedClaim: normalizePageletInsightClaim(quality.body),
-                        sources: quality.sources,
-                    });
-                    if (acceptedIdentities.has(insightId)) continue;
-                    acceptedIdentities.add(insightId);
-                    const bodyContentHash = await hashPageletContent(quality.body);
+                    const prepared = await this.prepareQuality(anchor, quality, run.webObservations, draft.inputEvidence);
                     throwIfRequestAborted(request, signal);
-                    acceptedQualities.push({
-                        ...quality,
-                        bodyContentHash,
-                        ...(draft.inputEvidence ? { inputEvidence: clonePageletInputEvidence(draft.inputEvidence) } : {}),
-                    });
+                    if (!acceptedQualities.has(prepared.insightId)) {
+                        acceptedQualities.set(prepared.insightId, prepared);
+                    }
                 } catch (error) {
                     if (isAbortError(error, signal)) throw error;
                     firstRejectReason ??= "stale-source";
                 }
             }
-            if (acceptedQualities.length === 0) {
+            if (acceptedQualities.size === 0) {
                 return {
                     status: "quiet",
                     reason: firstRejectReason ?? "duplicate",
@@ -592,7 +641,7 @@ export class PageletDeepDiscoverController {
             }
             const commit = await this.filterCurrentQualitiesAtStableCommit(
                 anchor,
-                acceptedQualities,
+                [...acceptedQualities.values()],
                 policyIdentity,
                 signal,
             );
@@ -605,112 +654,18 @@ export class PageletDeepDiscoverController {
                     runtimeCompletion: run.runtimeCompletion,
                 };
             }
-            const commitQualities = commit.qualities;
-            const sealed = this.sealStableCommit(
-                policyIdentity,
-                commit.evidenceEpoch,
-                [
-                    anchor.path,
-                    ...commitQualities.flatMap((quality) => (
-                        quality.sources.map((source) => source.path)
-                    )),
-                ],
-                signal,
-            );
-            if (sealed.status === "stale") {
-                return sealed.reason === "data-boundary-changed"
-                    ? {
-                        status: "quiet",
-                        reason: "stale-source",
-                        metrics: run.metrics,
-                        runtimeCompletion: run.runtimeCompletion,
-                    }
-                    : {
-                        status: "stale",
-                        reason: sealed.reason,
-                        metrics: run.metrics,
-                        runtimeCompletion: run.runtimeCompletion,
-                    };
-            }
-            if (commitQualities.length === 0) {
-                return {
-                    status: "quiet",
-                    reason: firstRejectReason ?? "stale-source",
-                    metrics: run.metrics,
-                    runtimeCompletion: run.runtimeCompletion,
-                };
-            }
-
-            const preparedAt = (this.dependencies.now ?? Date.now)();
-            const anchorIdentity = anchorSnapshotIdentity(anchor);
-            const identityInputs = commitQualities.map((quality) => {
-                const normalizedClaim = normalizePageletInsightClaim(quality.body);
-                return {
-                    quality,
-                    normalizedClaim,
-                    insightId: createPageletInsightId({
-                        anchor: anchorIdentity,
-                        normalizedBody: quality.normalizedBody,
-                        normalizedClaim,
-                        sources: quality.sources,
-                    }),
-                };
+            const result = this.buildVerifiedResult({
+                request, anchor, policyIdentity, signal, commit, firstRejectReason,
+                metrics: run.metrics, runtimeCompletion: run.runtimeCompletion,
             });
-            const collectionId = createPageletInsightCollectionId(
-                identityInputs.map((input) => input.insightId),
-            );
-            const insights: PageletAgentVerifiedInsight[] = identityInputs.map((input) => {
-                const cacheIdentity = createPageletAgentCacheIdentity({
-                    anchor,
-                    sources: input.quality.sources,
-                    policyIdentity,
-                });
-                const inputEvidence = input.quality.inputEvidence;
-                const webSourceUrls = new Set(inputEvidence?.sourceRecords
-                    .filter(source => source.sourceBoundary === "web" && !source.redacted && !source.statusOnly
-                        && inputEvidence.lineage.dependencies.some(dependency => dependency.kind === "web"
-                            && dependency.providerId === source.providerId && dependency.resultKey === source.dedupKey))
-                    .map(source => source.url));
-                return {
-                    insightId: input.insightId,
-                    collectionId,
-                    bodyContentHash: input.quality.bodyContentHash,
-                    ...(input.quality.inputEvidence
-                        ? { inputEvidence: clonePageletInputEvidence(input.quality.inputEvidence) } : {}),
-                    body: input.quality.body,
-                    normalizedBody: input.quality.normalizedBody,
-                    normalizedClaim: input.normalizedClaim,
-                    bodyHash: hashPageletInsightBody(input.quality.normalizedBody),
-                    claimHash: hashPageletInsightClaim(input.normalizedClaim),
-                    anchor: anchorIdentity,
-                    sources: input.quality.sources,
-                    sourceRefs: input.quality.sourceRefs,
-                    cacheIdentity,
-                    cacheIdentityHash: hashPageletAgentCacheIdentity(cacheIdentity),
-                    triggerReason: request.triggerReason,
-                    preparedAt,
-                    metrics: run.metrics,
-                    // Later exploration cannot add sources or a Web lifetime
-                    // to text that was already completed and staged.
-                    webObservations: run.webObservations.filter(observation => webSourceUrls.has(observation.url)),
-                };
-            });
-            const collection: PageletAgentVerifiedInsightCollection = {
-                collectionId,
-                anchor: anchorIdentity,
-                insights,
-                preparedAt,
-            };
-            throwIfRequestAborted(request, signal);
-            if (completed) this.cache.putCollection(collection);
-            return {
-                status: "verified",
-                insight: insights[0],
-                insights,
-                collection,
-                commitSeal: sealed.commitSeal,
-                runtimeCompletion: run.runtimeCompletion,
-            };
+            if (active?.stopRequested) {
+                if (result.status === "verified" && result.insights.some(insight => !staged.has(insight.insightId))) {
+                    await request.onDelivery?.(result, signal);
+                }
+                return { status: "quiet", reason: "aborted", metrics: run.metrics, runtimeCompletion: run.runtimeCompletion };
+            }
+            if (completed && result.status === "verified") this.cache.putCollection(result.collection);
+            return result;
         } catch (error) {
             if (isAbortError(error, signal)) {
                 return {
@@ -728,7 +683,138 @@ export class PageletDeepDiscoverController {
                 metrics: run.metrics,
                 runtimeCompletion: run.runtimeCompletion,
             };
+        } finally {
+            if (active) active.validating = false;
         }
+    }
+
+    private async prepareQuality(
+        anchor: PageletAnchorSnapshot,
+        quality: AcceptedQuality,
+        observations: readonly PageletAgentWebObservation[],
+        inputEvidence?: PageletInputEvidence,
+    ): Promise<PreparedQuality> {
+        const normalizedClaim = normalizePageletInsightClaim(quality.body);
+        const insightId = createPageletInsightId({
+            anchor: anchorSnapshotIdentity(anchor),
+            normalizedBody: quality.normalizedBody,
+            normalizedClaim,
+            sources: quality.sources,
+        });
+        // Later exploration cannot add sources or a Web lifetime to this finding.
+        const webSourceUrls = new Set(inputEvidence?.sourceRecords
+            .filter(source => source.sourceBoundary === "web" && !source.redacted && !source.statusOnly
+                && inputEvidence.lineage.dependencies.some(dependency => dependency.kind === "web"
+                    && dependency.providerId === source.providerId && dependency.resultKey === source.dedupKey))
+            .map(source => source.url));
+        return {
+            ...quality,
+            insightId,
+            normalizedClaim,
+            bodyContentHash: await hashPageletContent(quality.body),
+            preparedAt: (this.dependencies.now ?? Date.now)(),
+            ...(inputEvidence ? { inputEvidence: clonePageletInputEvidence(inputEvidence) } : {}),
+            webObservations: observations.filter(observation => webSourceUrls.has(observation.url)),
+        };
+    }
+
+    /** No asynchronous gap between this seal and the caller's publication or cache write. */
+    private buildVerifiedResult(options: {
+        request: PageletDeepDiscoverControllerRequest;
+        anchor: PageletAnchorSnapshot;
+        signal: AbortSignal;
+        policyIdentity: PageletAgentPolicyIdentity;
+        commit: { qualities: PreparedQuality[]; evidenceEpoch: string };
+        metrics: PageletAgentRunMetrics;
+        runtimeCompletion?: PageletAgentRuntimeCompletion;
+        firstRejectReason?: PageletAgentQualityRejectReason;
+    }): PageletDeepDiscoverControllerResult {
+        const { request, anchor, signal, policyIdentity, commit, metrics, runtimeCompletion } = options;
+        throwIfRequestAborted(request, signal);
+        const commitQualities = commit.qualities;
+        const sealed = this.sealStableCommit(
+            policyIdentity,
+            commit.evidenceEpoch,
+            [
+                anchor.path,
+                ...commitQualities.flatMap((quality) => (
+                    quality.sources.map((source) => source.path)
+                )),
+            ],
+            signal,
+        );
+        if (sealed.status === "stale") {
+            return sealed.reason === "data-boundary-changed"
+                ? {
+                    status: "quiet",
+                    reason: "stale-source",
+                    metrics,
+                    runtimeCompletion,
+                }
+                : {
+                    status: "stale",
+                    reason: sealed.reason,
+                    metrics,
+                    runtimeCompletion,
+                };
+        }
+        if (commitQualities.length === 0) {
+            return {
+                status: "quiet",
+                reason: options.firstRejectReason ?? "stale-source",
+                metrics,
+                runtimeCompletion,
+            };
+        }
+
+        const anchorIdentity = anchorSnapshotIdentity(anchor);
+        const collectionId = createPageletInsightCollectionId(
+            commitQualities.map((quality) => quality.insightId),
+        );
+        const insights: PageletAgentVerifiedInsight[] = commitQualities.map((quality) => {
+            const cacheIdentity = createPageletAgentCacheIdentity({
+                anchor,
+                sources: quality.sources,
+                policyIdentity,
+            });
+            return {
+                insightId: quality.insightId,
+                collectionId,
+                bodyContentHash: quality.bodyContentHash,
+                ...(quality.inputEvidence
+                    ? { inputEvidence: clonePageletInputEvidence(quality.inputEvidence) } : {}),
+                body: quality.body,
+                normalizedBody: quality.normalizedBody,
+                normalizedClaim: quality.normalizedClaim,
+                bodyHash: hashPageletInsightBody(quality.normalizedBody),
+                claimHash: hashPageletInsightClaim(quality.normalizedClaim),
+                anchor: anchorIdentity,
+                sources: quality.sources,
+                sourceRefs: quality.sourceRefs,
+                cacheIdentity,
+                cacheIdentityHash: hashPageletAgentCacheIdentity(cacheIdentity),
+                triggerReason: request.triggerReason,
+                preparedAt: quality.preparedAt,
+                metrics,
+                webObservations: quality.webObservations,
+            };
+        });
+        const collection: PageletAgentVerifiedInsightCollection = {
+            collectionId,
+            anchor: anchorIdentity,
+            insights,
+            preparedAt: insights[0].preparedAt,
+        };
+        throwIfRequestAborted(request, signal);
+        return {
+            status: "verified",
+            insight: insights[0],
+            insights,
+            collection,
+            commitSeal: sealed.commitSeal,
+            ...(request.requestId ? { requestId: request.requestId } : {}),
+            ...(runtimeCompletion ? { runtimeCompletion } : {}),
+        };
     }
 
     private async readCacheAtStableCommit(
@@ -804,6 +890,7 @@ export class PageletDeepDiscoverController {
         anchor: PageletAnchorSnapshot,
         sources: readonly PageletAgentSourceSnapshot[],
         signal: AbortSignal,
+        snapshots: Map<string, PageletAgentSourceSnapshot | null>,
     ): Promise<boolean> {
         const anchorIdentity = anchorSnapshotIdentity(anchor);
         const citedAnchor = sources.find((source) => source.path === anchor.path);
@@ -815,7 +902,12 @@ export class PageletDeepDiscoverController {
         for (const expected of expectedByPath.values()) {
             throwIfAborted(signal);
             if (!safeAllowed(this.dependencies.isPathAllowed, expected.path)) return false;
-            const current = await this.dependencies.captureSourceMaterial(expected.path, signal);
+            let current = snapshots.get(expected.path);
+            if (current === undefined) {
+                const material = await this.dependencies.captureSourceMaterial(expected.path, signal);
+                current = material ? sourceSnapshotIdentity(material) : null;
+                snapshots.set(expected.path, current);
+            }
             throwIfAborted(signal);
             if (
                 !current
@@ -846,9 +938,10 @@ export class PageletDeepDiscoverController {
             const epochBefore = this.readEvidenceEpoch();
             if (!epochBefore.ok) continue;
             const current: T[] = [];
+            const snapshots = new Map<string, PageletAgentSourceSnapshot | null>();
             for (const quality of qualities) {
                 try {
-                    if (await this.isQualityCurrentAtCommit(anchor, quality.sources, signal)) {
+                    if (await this.isQualityCurrentAtCommit(anchor, quality.sources, signal, snapshots)) {
                         current.push(quality);
                     }
                 } catch (error) {
