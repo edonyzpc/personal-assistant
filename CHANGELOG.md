@@ -2,6 +2,21 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [3.2.3](https://github.com/edonyzpc/personal-assistant/compare/3.2.2...3.2.3) (2027-01-02)
+
+### Features
+- pagelet: integrate Pet with iPhone native navigation
+- pagelet: unify desktop and iPad icons and compact the Action Ring
+- pagelet: use brief event-driven pet cues on desktop and iPad
+- pagelet: stream verified discoveries and retain reading state
+- pagelet: unify reading and review in native Detail
+
+### Fix
+- agent: preserve observation evidence across tool reuse
+
+### Docs
+- pagelet: close Detail delivery and archive acceptance evidence
+
 ## [3.2.2](https://github.com/edonyzpc/personal-assistant/compare/3.2.1...3.2.2) (2026-12-29)
 
 ### Features
