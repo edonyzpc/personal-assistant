@@ -8,7 +8,7 @@
  *
  * The research flow is a prompt-preparation feature, not a full search
  * engine. It mirrors the research prompt pattern but operates on
- * Panel findings instead of PageletSuggestion objects.
+ * Pagelet detail findings instead of PageletSuggestion objects.
  *
  * Design references:
  *  - `docs/product/pagelet-product-design.md` -- WebSearch off until clicked

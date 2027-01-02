@@ -7,6 +7,7 @@ export const MAX_SEEN_DELIVERIES = 2_000;
 export type DeliveryFingerprintVersion = typeof DELIVERY_FINGERPRINT_VERSION;
 export type AttentionStateSchemaVersion = typeof ATTENTION_STATE_SCHEMA_VERSION;
 export type DeliveryKind = "recall" | "recap" | "review";
+/** Historical surface names are retained in the v1 ledger. */
 export type DeliveryPresentationSurface = "bubble" | "detail";
 export type AttentionExplanationKind = "ready-empty" | "intentionally-quiet";
 export type AttentionDeliveryMode = "persisted" | "session-only";

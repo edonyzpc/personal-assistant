@@ -16,10 +16,16 @@ interface PetNativeNavbarAdapterOptions {
     getVisualState: () => PetNativeNavbarVisualState;
     getActions: () => readonly PetActionItem[];
     onShortActivation: () => void;
+    /** A pending nudge cue stopped before its first frame was displayed. */
+    onNudgeCueInterrupted?: () => void;
 }
 
 export interface PetNativeNavbarHandle {
     refreshIcon: () => void;
+    /** Play the one-shot nudge reminder; onStart fires on the first shown frame. */
+    playNudgeCue: (onStart: () => void) => void;
+    /** Stop the nudge reminder without treating it as presented. */
+    cancelNudgeCue: () => void;
     destroy: () => void;
 }
 
@@ -109,8 +115,10 @@ export function installPetNativeNavbar(
     let inserted = false;
     let destroyed = false;
     let lastIconKey: string | null = null;
+    let lastVisual: PetNativeNavbarVisualState | null = null;
     let animation: NativePetAnimation | null = null;
     let activeFrame: PetNativeFrame | undefined;
+    let nudgeStart: (() => void) | null = null;
     const source: NativeNavbarButtonSource = {
         el: null,
         title: options.getTitle(),
@@ -137,13 +145,22 @@ export function installPetNativeNavbar(
         },
     };
 
-    const stopAnimation = (): void => {
-        if (!animation) return;
+    const dropPendingNudgeStart = (): void => {
+        if (nudgeStart === null) return;
+        nudgeStart = null;
+        options.onNudgeCueInterrupted?.();
+    };
+    const stopAnimation = (notifyInterrupted = true): void => {
+        if (!animation) {
+            if (notifyInterrupted) dropPendingNudgeStart();
+            return;
+        }
         if (animation.timeoutId !== null) {
             animation.window.clearTimeout(animation.timeoutId);
         }
         animation = null;
         activeFrame = undefined;
+        if (notifyInterrupted) dropPendingNudgeStart();
     };
     const deactivate = (): void => {
         stopAnimation();
@@ -160,17 +177,16 @@ export function installPetNativeNavbar(
         }
     };
     const getAnimationSequence = (
-        previousKey: string | null,
-        currentKey: string,
+        previous: PetNativeNavbarVisualState | null,
+        current: PetNativeNavbarVisualState,
     ): AnimationFrames | null => {
-        if (previousKey === null || previousKey === "error") return null;
-        if (previousKey === "resting" && currentKey === "idle") {
+        if (previous === null || previous.isError || current.isError) return null;
+        if (previous.state === "resting" && current.state === "idle") {
             return IDLE_WAKE_FRAMES;
         }
-        if (currentKey.startsWith("working:") && !previousKey.startsWith("working:")) {
+        if (current.state === "working" && previous.state !== "working") {
             return WORKING_FRAMES;
         }
-        if (currentKey === "nudge") return NUDGE_FRAMES;
         return null;
     };
     const isAnimationLive = (current: NativePetAnimation): boolean => {
@@ -235,6 +251,33 @@ export function installPetNativeNavbar(
         animation = current;
         scheduleAnimationTimer(current);
     };
+    const playNudgeCue = (onStart: () => void): void => {
+        if (destroyed) {
+            options.onNudgeCueInterrupted?.();
+            return;
+        }
+        nudgeStart = onStart;
+        stopAnimation(false);
+        if (inserted) {
+            startAnimation(NUDGE_FRAMES);
+            if (!animation) {
+                dropPendingNudgeStart();
+                return;
+            }
+        } else {
+            // The host has not drawn the button yet; wrapped starts the cue
+            // on the first display so the first frame is genuinely shown.
+            activeFrame = undefined;
+        }
+        requestRedraw();
+    };
+    const cancelNudgeCue = (): void => {
+        nudgeStart = null;
+        if (animation?.sequence === NUDGE_FRAMES) {
+            stopAnimation(false);
+            requestRedraw();
+        }
+    };
     const endAnimationOnNextStep = (): void => {
         if (animation) animation.finishOnNextStep = true;
     };
@@ -271,6 +314,10 @@ export function installPetNativeNavbar(
             }
 
             const visual = options.getVisualState();
+            if (nudgeStart !== null && !inserted && animation === null) {
+                startAnimation(NUDGE_FRAMES);
+                if (!animation) dropPendingNudgeStart();
+            }
             let icon: string | null = null;
             try {
                 icon = getNativePetIcon(root.ownerDocument, visual, activeFrame);
@@ -301,7 +348,23 @@ export function installPetNativeNavbar(
 
             inserted = true;
             lastIconKey = getNativePetIconKey(visual);
+            // Snapshot: callers may mutate the same visual object between redraws.
+            lastVisual = { ...visual };
             if (!root.classList.contains(NATIVE_CLASS)) root.classList.add(NATIVE_CLASS);
+            if (
+                nudgeStart !== null
+                && activeFrame !== undefined
+                && visual.state === "nudge"
+                && !visual.isError
+            ) {
+                const start = nudgeStart;
+                nudgeStart = null;
+                try {
+                    start();
+                } catch {
+                    // Cue accounting must not break the host navbar.
+                }
+            }
             const result = buttons.slice();
             result.splice(searchIndex + 1, 0, nativeButton);
             return result;
@@ -325,13 +388,27 @@ export function installPetNativeNavbar(
                 deactivate();
                 return;
             }
-            const key = getNativePetIconKey(options.getVisualState());
+            const visual = options.getVisualState();
+            const key = getNativePetIconKey(visual);
             if (inserted && key === lastIconKey) return;
+            // An unread-only change redraws the static badge without restarting motion.
+            const onlyUnreadChanged = inserted && lastVisual !== null
+                && lastVisual.state === visual.state
+                && lastVisual.taskKind === visual.taskKind
+                && lastVisual.isError === visual.isError;
+            // A nudge cue that has not reached its first displayed frame must
+            // survive redraws caused by unrelated state snapshots.
+            const nudgeStillPending = nudgeStart !== null
+                && lastVisual !== null
+                && lastVisual.state === "nudge"
+                && visual.state === "nudge"
+                && lastVisual.isError === visual.isError;
             const sequence = inserted
-                ? getAnimationSequence(lastIconKey, key)
+                ? getAnimationSequence(lastVisual, visual)
                 : null;
             lastIconKey = key;
-            stopAnimation();
+            lastVisual = { ...visual };
+            if (!onlyUnreadChanged && !nudgeStillPending) stopAnimation();
             if (sequence) startAnimation(sequence);
         } catch {
             deactivate();
@@ -353,5 +430,5 @@ export function installPetNativeNavbar(
     };
 
     refreshIcon();
-    return { refreshIcon, destroy };
+    return { refreshIcon, playNudgeCue, cancelNudgeCue, destroy };
 }

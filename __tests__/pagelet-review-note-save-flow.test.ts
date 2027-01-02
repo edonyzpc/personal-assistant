@@ -12,7 +12,8 @@ import {
     type ReviewNoteSaveHost,
     type ReviewNoteSaveCallbacks,
 } from "../src/pagelet/ReviewNoteSaveFlow";
-import type { PanelFinding } from "../src/pagelet/panel/types";
+import type { PageletFinding } from "../src/pagelet/tab/detail-types";
+import type { PageletAgentDeliveryCandidate } from "../src/pagelet/agent/delivery-adapter";
 import type { GeneratedReviewNote, WriteResult } from "../src/pagelet/output/types";
 
 // ---------------------------------------------------------------------------
@@ -49,12 +50,11 @@ function makeCallbacks(overrides: Partial<ReviewNoteSaveCallbacks> = {}): Review
     return {
         petTransition: jest.fn(),
         petFlashError: jest.fn(),
-        closePanel: jest.fn(),
         ...overrides,
     };
 }
 
-function makeFinding(overrides: Partial<PanelFinding> = {}): PanelFinding {
+function makeFinding(overrides: Partial<PageletFinding> = {}): PageletFinding {
     return {
         title: "Test Finding Title",
         description: "This is a test finding with sufficient length for validation.",
@@ -70,7 +70,7 @@ function makeFinding(overrides: Partial<PanelFinding> = {}): PanelFinding {
 
 describe("ReviewNoteSaveFlow", () => {
     describe("saveFindingsAsReviewNote — normal save (review layout)", () => {
-        it("writes a review note and closes the panel on success", async () => {
+        it("writes a review note without closing the native Detail owner", async () => {
             const writeReviewNote = jest.fn<(note: GeneratedReviewNote) => Promise<WriteResult>>(
                 async () => ({ success: true, filePath: ".pagelet/review.md" }),
             );
@@ -87,7 +87,6 @@ describe("ReviewNoteSaveFlow", () => {
             expect(writtenNote.targetFolder).toBe(".pagelet");
             expect(callbacks.petTransition).toHaveBeenCalledWith("analysis-start");
             expect(callbacks.petTransition).toHaveBeenCalledWith("analysis-done");
-            expect(callbacks.closePanel).toHaveBeenCalledTimes(1);
             expect(flow.isSaveInProgress).toBe(false);
         });
 
@@ -102,7 +101,6 @@ describe("ReviewNoteSaveFlow", () => {
             await flow.saveFindingsAsReviewNote([makeFinding()], "review");
 
             expect(callbacks.petFlashError).toHaveBeenCalledTimes(1);
-            expect(callbacks.closePanel).not.toHaveBeenCalled();
             expect(flow.isSaveInProgress).toBe(false);
         });
 
@@ -242,6 +240,25 @@ describe("ReviewNoteSaveFlow", () => {
             expect(writtenNote.markdown).toContain("**Rationale**: A title with leading newlines and spaces\n");
             expect(writtenNote.markdown).toContain("**Proposed action**: Description with\nnewlines\ninside the text body.\n");
         });
+    });
+
+    it("saves a full discovery with its own anchor and cited sources even if another note is active", async () => {
+        const host = makeHost();
+        const body = "# Reading\n\n" + "A long paragraph. ".repeat(40) + "\n\nEnd of the discovery.";
+        const sourceRefs = [{ path: "notes/original.md" }, { path: "notes/second.md" }];
+        await new ReviewNoteSaveFlow(host, makeCallbacks()).saveFindingsAsReviewNote(
+            [makeFinding({ sourceFile: "notes/original.md", description: body })],
+            "discover",
+            {
+                candidate: { body, sourceRefs } as PageletAgentDeliveryCandidate,
+                validate: async () => true,
+            },
+        );
+        const note = jest.mocked(host.writeReviewNote).mock.calls[0][0];
+        expect(note.fileName).toMatch(/^pagelet-discovery-original-/);
+        expect(note.markdown).toContain(body);
+        expect(note.sources).toEqual(["[[notes/original.md]]", "[[notes/second.md]]"]);
+        expect(note.markdown).toContain("[[notes/second.md]]");
     });
 
     describe("layout-specific file naming", () => {

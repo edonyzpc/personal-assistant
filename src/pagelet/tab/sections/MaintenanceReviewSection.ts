@@ -1,12 +1,12 @@
 /* Copyright 2023 edonyzpc */
 
 import type { MaintenanceMoveApplyResult, MaintenanceMoveUndoResult, MaintenanceProposal } from "../../../pa";
-import type { PanelMaintenanceReviewState } from "../../panel/types";
+import type { PageletMaintenanceReviewState } from "../detail-types";
 import type { PageletLocale } from "../../../locales/pagelet";
 import { pageletT } from "../../../locales/pagelet";
 import { clearChildren, el, renderEmptyCard } from "../../dom-utils";
 import type { TabSectionRenderer, TabSectionCallbacks, MaintenanceActionUiState } from "./types";
-import { renderRoutedReviewCard } from "./routed-review-card";
+import { renderRoutedReviewCard, visibleRoutedItems } from "./routed-review-card";
 
 export interface MaintenanceReviewCallbacks {
     onApply?: (proposal: MaintenanceProposal) => Promise<MaintenanceMoveApplyResult>;
@@ -21,7 +21,7 @@ export class MaintenanceReviewSection implements TabSectionRenderer {
 
     constructor(
         private readonly locale: PageletLocale,
-        private readonly data: PanelMaintenanceReviewState,
+        private readonly data: PageletMaintenanceReviewState,
         private readonly callbacks: MaintenanceReviewCallbacks,
         private readonly section: TabSectionCallbacks,
         actionState?: Map<string, MaintenanceActionUiState>,
@@ -33,7 +33,7 @@ export class MaintenanceReviewSection implements TabSectionRenderer {
     hasContent(): boolean {
         return this.data.categories.length > 0
             || this.data.proposals.length > 0
-            || (this.data.routedItems?.length ?? 0) > 0;
+            || visibleRoutedItems(this.data.routedItems, this.section).length > 0;
     }
 
     render(container: HTMLElement): void {
@@ -119,12 +119,12 @@ export class MaintenanceReviewSection implements TabSectionRenderer {
             section.appendChild(proposalsGroup);
         }
 
-        const routedItems = this.data.routedItems ?? [];
+        const routedItems = visibleRoutedItems(this.data.routedItems, this.section);
         if (routedItems.length > 0) {
             const suggestionsGroup = el("div", "pa-pagelet-tab-review-queue-group pa-pagelet-tab-maintenance-suggestions");
             suggestionsGroup.appendChild(el("h3", undefined, pageletT("pagelet.tab.maintenance.suggestionsTitle", this.locale)));
             for (const item of routedItems) {
-                suggestionsGroup.appendChild(renderRoutedReviewCard(item, this.locale));
+                suggestionsGroup.appendChild(renderRoutedReviewCard(item, this.locale, this.section));
             }
             section.appendChild(suggestionsGroup);
         }

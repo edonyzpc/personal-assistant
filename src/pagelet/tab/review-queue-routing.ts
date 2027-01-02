@@ -11,8 +11,6 @@
 
 import type { ReviewQueueItem, ReviewQueueItemType } from "../../pa";
 
-export type ReviewQueueRouteTarget = "memory" | "maintenance";
-
 const MEMORY_TYPES: ReadonlySet<ReviewQueueItemType> = new Set([
     "evidence_insight",
     "capture_enrichment",
@@ -26,11 +24,6 @@ const EXCLUDED_TYPES: ReadonlySet<ReviewQueueItemType> = new Set([
     "memory_candidate",
     "memory_conflict",
 ]);
-
-export function routeReviewQueueItem(item: ReviewQueueItem): ReviewQueueRouteTarget {
-    if (MEMORY_TYPES.has(item.type)) return "memory";
-    return "maintenance";
-}
 
 export function splitReviewQueueForSections(items: ReviewQueueItem[]): {
     memory: ReviewQueueItem[];

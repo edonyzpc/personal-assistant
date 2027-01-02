@@ -4,8 +4,29 @@ import type { ReviewQueueItem } from "../../../pa";
 import type { PageletLocale } from "../../../locales/pagelet";
 import { pageletT } from "../../../locales/pagelet";
 import { el } from "../../dom-utils";
+import type { TabSectionCallbacks } from "./types";
 
-export function renderRoutedReviewCard(item: ReviewQueueItem, locale: PageletLocale): HTMLElement {
+export function visibleRoutedItems(
+    items: readonly ReviewQueueItem[] | undefined,
+    section: TabSectionCallbacks,
+): readonly ReviewQueueItem[] {
+    return items?.filter(item => section.routedReviewDismissState?.get(item.id) !== "dismissed") ?? [];
+}
+
+const DISMISSABLE_STATUSES = new Set<ReviewQueueItem["status"]>([
+    "suggested",
+    "accepted",
+    "edited",
+    "snoozed",
+    "failed",
+    "undone",
+]);
+
+export function renderRoutedReviewCard(
+    item: ReviewQueueItem,
+    locale: PageletLocale,
+    section: TabSectionCallbacks,
+): HTMLElement {
     const isAiCallout = item.metadata?.renderStyle === "ai_callout";
     const cardEl = el(
         "div",
@@ -40,5 +61,54 @@ export function renderRoutedReviewCard(item: ReviewQueueItem, locale: PageletLoc
         cardEl.appendChild(el("p", "pa-pagelet-tab-review-queue-why",
             pageletT("pagelet.tab.common.whyNow", locale, { reason: item.whyShown.slice(0, 2).join("; ") })));
     }
+
+    const dismiss = section.onReviewQueueItemDismiss;
+    const state = section.routedReviewDismissState;
+    const actionRow = el("div", "pa-pagelet-detail-review-queue-card-actions");
+    if (source && section.onOpenSource) {
+        const sourceButton = el("button", "pa-pagelet-detail-review-queue-action",
+            pageletT("pagelet.detail.reviewQueue.openSource", locale));
+        sourceButton.type = "button";
+        sourceButton.addEventListener("click", event => {
+            event.stopPropagation();
+            section.onOpenSource?.(source);
+        });
+        actionRow.appendChild(sourceButton);
+    }
+
+    if (dismiss && state && DISMISSABLE_STATUSES.has(item.status)) {
+        const button = el("button", "pa-pagelet-detail-review-queue-action",
+            pageletT("pagelet.detail.reviewQueue.dismiss", locale));
+        button.type = "button";
+        if (state.get(item.id) === "dismissing") {
+            button.disabled = true;
+            button.setAttribute("aria-busy", "true");
+        }
+        button.addEventListener("click", async event => {
+            event.stopPropagation();
+            if (state.has(item.id) || section.canCommitActionState?.() === false) return;
+            state.set(item.id, "dismissing");
+            button.disabled = true;
+            button.setAttribute("aria-busy", "true");
+            try {
+                await dismiss(item.id);
+            } catch {
+                if (section.canCommitActionState?.() === false) return;
+                state.delete(item.id);
+                if (button.isConnected) {
+                    button.disabled = false;
+                    button.removeAttribute("aria-busy");
+                } else {
+                    section.requestRerender();
+                }
+                return;
+            }
+            if (section.canCommitActionState?.() === false) return;
+            state.set(item.id, "dismissed");
+            section.requestRerender();
+        });
+        actionRow.appendChild(button);
+    }
+    if (actionRow.childElementCount) cardEl.appendChild(actionRow);
     return cardEl;
 }

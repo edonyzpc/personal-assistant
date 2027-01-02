@@ -20,6 +20,7 @@ import {
 } from "../pa";
 import { pageletT } from "../locales/pagelet";
 import type { GeneratedReviewNote, WriteResult } from "./index";
+import type { PageletReadingSaveGuard } from "./PageletHost";
 
 export interface PageletActionSettingsSnapshot {
     dataBoundary: Parameters<typeof decideDataBoundaryForSource>[1];
@@ -55,7 +56,7 @@ export interface PageletActionPluginIntegrationDependencies {
     replaceMaintenanceActionLog(action: MaintenanceMoveActionLogEntry): Promise<void>;
     updateMaintenanceQueueStatus(id: string, status: ReviewQueueStatus): Promise<void>;
     mintNonCollidingPageletPath(basePath: string): Promise<string>;
-    captureReviewNoteWriter(): ((options: {
+    captureReviewNoteWriter(guard?: PageletReadingSaveGuard): ((options: {
         generatedNote: GeneratedReviewNote;
         targetPath: string;
     }) => Promise<
@@ -278,8 +279,8 @@ export class PageletActionPluginIntegration {
         return result;
     }
 
-    async writeReviewNote(note: GeneratedReviewNote): Promise<WriteResult> {
-        const writeWithCapturedRuntime = this.dependencies.captureReviewNoteWriter();
+    async writeReviewNote(note: GeneratedReviewNote, guard?: PageletReadingSaveGuard): Promise<WriteResult> {
+        const writeWithCapturedRuntime = this.dependencies.captureReviewNoteWriter(guard);
         if (!writeWithCapturedRuntime) {
             return { success: false, error: "Pagelet write runtime is unavailable." };
         }

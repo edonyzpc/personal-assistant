@@ -7,7 +7,7 @@ import type { PageletLocale } from "../../locales/pagelet";
 export type PetState = "resting" | "idle" | "working" | "nudge";
 
 /** Current Pagelet task visualized while the Pet is working. */
-export type PetTaskKind = "review" | "connection" | "summary" | "background";
+export type PetTaskKind = "review" | "discovery" | "summary" | "background";
 
 /** Configurable corner position */
 export type PetCorner = "bottom-right" | "bottom-left" | "top-right" | "top-left";
@@ -15,9 +15,9 @@ export type PetCorner = "bottom-right" | "bottom-left" | "top-right" | "top-left
 /** Why the Action Ring closed. Passive closes return focus to Pet; actions hand focus off. */
 export type ActionRingCloseReason = "passive" | "action";
 
-export type PetActionId = "capture" | "review" | "discover" | "shareCard";
+export type PetActionId = "capture" | "discover" | "shareCard";
 
-/** The four localized actions shared by the DOM Action Ring and native hold menu. */
+/** The three localized actions shared by the DOM Action Ring and native hold menu. */
 export interface PetActionItem {
     action: PetActionId;
     icon: string;
@@ -31,16 +31,16 @@ export interface PetNativeNavbarVisualState {
     state: PetState;
     taskKind: PetTaskKind;
     isError: boolean;
+    /** Static unread badge; independent of the current Pet state. */
+    unread?: boolean;
 }
 
 /** Callback interface for Pet interactions */
 export interface PetCallbacks {
-    onToggleBubble: () => void;
+    onOpenDetail: () => void;
     onQuickCaptureOpen?: () => void;
-    onReviewCurrentNote?: () => void;
-    onDiscoverConnections?: () => void;
+    onDiscover?: () => void;
     onShareCard?: () => void;
-    onActionRingWillOpen?: () => void;
     onActionRingClosed?: (reason: ActionRingCloseReason) => void;
     onNudgeVisible?: () => void;
 }
@@ -66,6 +66,8 @@ export interface PetRenderer {
     unmount(): void;
     setState(state: PetState): void;
     setTaskKind(taskKind: PetTaskKind): void;
+    /** Show discovery work and/or unread insights without owning scheduling. */
+    setDiscoveryState(working: boolean, unread: boolean): void;
     setCorner(corner: PetCorner): void;
     openActionRing(): void;
     closeActionRing(restoreFocus?: boolean, reason?: ActionRingCloseReason): void;

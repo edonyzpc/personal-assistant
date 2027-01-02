@@ -9,7 +9,6 @@ import {
     type AttentionExplanationAcknowledgement,
     type AttentionExplanationKind,
     type DeliveryKind,
-    type DeliveryPresentationSurface,
     type DeliveryReceipt,
     type DeliverySeenEntry,
     type PageletAttentionPersistedState,
@@ -61,13 +60,13 @@ export class AttentionAwareDeliveryStore {
         return this.seen.has(seenKey(receipt.kind, receipt.fingerprint));
     }
 
-    markSeen(receipt: DeliveryReceipt, surface: DeliveryPresentationSurface): void {
-        if (!isValidReceipt(receipt) || !includes(DELIVERY_SURFACES, surface)) return;
+    markSeen(receipt: DeliveryReceipt): void {
+        if (!isValidReceipt(receipt)) return;
         const entry: DeliverySeenEntry = {
             kind: receipt.kind,
             fingerprint: receipt.fingerprint,
             seenAt: this.timestamp(),
-            surface,
+            surface: "detail",
         };
         this.seen.set(seenKey(entry.kind, entry.fingerprint), entry);
         this.evictOldestSeen();

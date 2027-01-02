@@ -387,6 +387,29 @@ describe("E2E · Pagelet review write (Track C · C2)", () => {
         runtime.dispose();
     });
 
+    it("blocks a discovery revoked during preview before creating any folder or file", async () => {
+        const { runtime, adapter, renderer } = buildRuntimeBundle([]);
+        const targetPath = ".pagelet/discovery.md";
+        let allowed = true;
+        jest.mocked(renderer.show).mockImplementationOnce(async () => {
+            allowed = false;
+            return { outcome: "confirmed" };
+        });
+        const context = { ...makeContext(), validateReading: async () => allowed };
+        const result = await runtime.actionExecutor.execute(runtime.toolProvider.capability, {
+            generatedNote: {
+                markdown: "# Discovery", fileName: "discovery.md", targetFolder: ".pagelet",
+                targetPath, sources: ["[[notes/draft]]"], tokenCost: { input: 0, output: 0 },
+            },
+            targetPath,
+        }, context);
+
+        expect(renderer.show).toHaveBeenCalledTimes(1);
+        expect(result.status).not.toBe("ok");
+        expect(adapter.calls.filter(call => call.method !== "exists")).toEqual([]);
+        runtime.dispose();
+    });
+
     it.each(["generated", "structured"] as const)("preserves an external target appearing after framework gates for %s review writes", async (kind) => {
         const { runtime, adapter, observer } = buildRuntimeBundle();
         const targetPath = ".pagelet/pagelet-weekly-review-2026-06-03.md";

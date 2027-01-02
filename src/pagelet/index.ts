@@ -171,10 +171,6 @@ export {
 export { PetView, PetStateMachine, updatePetSvgState } from "./pet";
 export type { PetState, PetTaskKind, PetCorner, PetEvent, PetCallbacks, PetRenderer, PetRendererOptions, PetStateListener } from "./pet";
 
-export { BubbleView, buildIntentionallyQuietContent } from "./bubble";
-export type { BubbleState, BubbleContentType, BubbleFinding, BubbleContent, BubbleAction, BubbleCallbacks, BubbleQuickAccessCallbacks, BubbleStateCallbacks, BubbleViewOptions, BubbleExplanationState, DeliveryCandidate, DeliveryCandidateKind, DeliveryCandidateRoute, DeliveryCandidateSourceRef, DeliveryCandidateStaleStatus, InlineContextHint } from "./bubble";
-
-
 export {
     ScopeResolver,
 } from "./scope/index";
@@ -192,7 +188,7 @@ export type { GeneratedReviewNote, WriteResult } from "./output";
 
 export {
     registerPageletCommands,
-    PAGELET_OPEN_PANEL_COMMAND_ID,
+    PAGELET_OPEN_DETAIL_COMMAND_ID,
     PAGELET_DISCOVER_COMMAND_ID,
     PAGELET_MAINTENANCE_REVIEW_COMMAND_ID,
     PAGELET_GRAPH_DISCOVERY_COMMAND_ID,
@@ -205,17 +201,10 @@ export type { PageletCommandCallbacks } from "./commands";
 export { PageletOrchestrator } from "./orchestrator";
 export type { PageletHost } from "./PageletHost";
 
-export {
-    buildDiscoveryPrompt,
-    parseStructuredResponse,
-} from "./llm";
-export type { PromptScenario, StructuredFinding, StructuredLLMResponse, PromptBuildResult } from "./llm";
-
 export { ResearchManager } from "./research";
 export type { ResearchCallbacks, ResearchFinding, ResearchRequest, ResearchResult } from "./research";
 
-export { PanelView } from "./panel";
-export type { PanelLayoutType, PanelFinding, PanelAction, PanelCallbacks, PanelViewOptions, NoteConnection, DiscoveryResult } from "./panel";
+export type { PageletLayoutType, PageletFinding, PageletAction, NoteConnection } from "./tab/detail-types";
 
 export {
     PAGELET_DETAIL_ICON,

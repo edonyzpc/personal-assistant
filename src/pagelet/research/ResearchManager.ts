@@ -5,7 +5,7 @@
  *
  * Manages "Research this finding" requests by building a research prompt
  * and routing it to the existing Chat (LLM) view. This mirrors the structured
- * review prompt pattern but is adapted for the Panel finding model.
+ * review prompt pattern but is adapted for the Pagelet detail finding model.
  *
  * The research flow:
  *  1. Build a research prompt from the finding text and optional context.
@@ -68,9 +68,9 @@ export class ResearchManager {
                 await this.app.workspace.revealLeaf(chatLeaf);
                 const populated = this.populateChatWithPrompt(chatLeaf, prompt);
                 if (populated) {
-                    new Notice(this.t("pagelet.panel.status.researchReady"), 4000);
+                    new Notice(this.t("pagelet.detail.status.researchReady"), 4000);
                 } else {
-                    new Notice(this.t("pagelet.panel.status.researchBlocked"), 4000);
+                    new Notice(this.t("pagelet.detail.status.researchBlocked"), 4000);
                 }
 
                 this.callbacks.onResearchComplete({

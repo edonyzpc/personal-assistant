@@ -2,13 +2,14 @@ import {
     PAGELET_DISCOVER_COMMAND_ID,
     PAGELET_GRAPH_DISCOVERY_COMMAND_ID,
     PAGELET_MAINTENANCE_REVIEW_COMMAND_ID,
-    PAGELET_OPEN_PANEL_COMMAND_ID,
+    PAGELET_OPEN_DETAIL_COMMAND_ID,
     PAGELET_MOVE_PET_COMMAND_ID,
     PAGELET_TOGGLE_HINTS_COMMAND_ID,
     PAGELET_TOGGLE_PET_COMMAND_ID,
     registerPageletCommands,
     type PageletCommandCallbacks,
 } from "../src/pagelet/commands";
+import { pageletT } from "../src/locales/pagelet";
 
 interface RegisteredCommand {
     id: string;
@@ -28,8 +29,8 @@ function makeHost(): { registered: RegisteredCommand[]; addCommand: (command: Re
 
 function makeCallbacks(): PageletCommandCallbacks {
     return {
-        onOpenPanel: jest.fn(),
-        onDiscoverConnections: jest.fn(),
+        onOpenDetail: jest.fn(),
+        onDiscover: jest.fn(),
         onMaintenanceReview: jest.fn(),
         onGraphDiscovery: jest.fn(),
         onToggleProactiveHints: jest.fn(),
@@ -46,7 +47,7 @@ describe("registerPageletCommands", () => {
         registerPageletCommands(host, callbacks);
 
         expect(host.registered.map((command) => command.id)).toEqual(expect.arrayContaining([
-            PAGELET_OPEN_PANEL_COMMAND_ID,
+            PAGELET_OPEN_DETAIL_COMMAND_ID,
             PAGELET_DISCOVER_COMMAND_ID,
             PAGELET_MAINTENANCE_REVIEW_COMMAND_ID,
             PAGELET_GRAPH_DISCOVERY_COMMAND_ID,
@@ -79,7 +80,7 @@ describe("registerPageletCommands", () => {
         const callbacks = makeCallbacks();
 
         registerPageletCommands(host, callbacks);
-        host.registered.find((command) => command.id === PAGELET_OPEN_PANEL_COMMAND_ID)?.callback();
+        host.registered.find((command) => command.id === PAGELET_OPEN_DETAIL_COMMAND_ID)?.callback();
         host.registered.find((command) => command.id === PAGELET_DISCOVER_COMMAND_ID)?.callback();
         host.registered.find((command) => command.id === PAGELET_MAINTENANCE_REVIEW_COMMAND_ID)?.callback();
         host.registered.find((command) => command.id === PAGELET_GRAPH_DISCOVERY_COMMAND_ID)?.callback();
@@ -87,8 +88,8 @@ describe("registerPageletCommands", () => {
         host.registered.find((command) => command.id === PAGELET_MOVE_PET_COMMAND_ID)?.callback();
         host.registered.find((command) => command.id === PAGELET_TOGGLE_PET_COMMAND_ID)?.callback();
 
-        expect(callbacks.onOpenPanel).toHaveBeenCalledTimes(1);
-        expect(callbacks.onDiscoverConnections).toHaveBeenCalledTimes(1);
+        expect(callbacks.onOpenDetail).toHaveBeenCalledTimes(1);
+        expect(callbacks.onDiscover).toHaveBeenCalledTimes(1);
         expect(callbacks.onMaintenanceReview).toHaveBeenCalledTimes(1);
         expect(callbacks.onGraphDiscovery).toHaveBeenCalledTimes(1);
         expect(callbacks.onToggleProactiveHints).toHaveBeenCalledTimes(1);
@@ -96,18 +97,22 @@ describe("registerPageletCommands", () => {
         expect(callbacks.onTogglePetVisibility).toHaveBeenCalledTimes(1);
     });
 
-    it("registers the canonical discovery command with localized production copy", () => {
+    it("registers the single canonical discovery command with localized production copy", () => {
         const englishHost = makeHost();
         const chineseHost = makeHost();
 
         registerPageletCommands(englishHost, makeCallbacks(), "en");
         registerPageletCommands(chineseHost, makeCallbacks(), "zh");
 
-        expect(englishHost.registered.find(
+        const englishName = englishHost.registered.find(
             (command) => command.id === PAGELET_DISCOVER_COMMAND_ID,
-        )?.name).toBe("Pagelet: Discover connections");
-        expect(chineseHost.registered.find(
+        )?.name;
+        const chineseName = chineseHost.registered.find(
             (command) => command.id === PAGELET_DISCOVER_COMMAND_ID,
-        )?.name).toBe("拾页：发现关联");
+        )?.name;
+
+        expect(englishName).toBe(pageletT("pagelet.command.startDiscovery", "en"));
+        expect(chineseName).toBe(pageletT("pagelet.command.startDiscovery", "zh"));
+        expect(englishName).not.toBe("pagelet.command.startDiscovery");
     });
 });

@@ -7,7 +7,7 @@ import { pageletT, type PageletLocale } from "../locales/pagelet";
 // Command IDs
 // ---------------------------------------------------------------------------
 
-export const PAGELET_OPEN_PANEL_COMMAND_ID = "pa-pagelet:open-panel" as const;
+export const PAGELET_OPEN_DETAIL_COMMAND_ID = "pa-pagelet:open-detail" as const;
 export const PAGELET_DISCOVER_COMMAND_ID = "pa-pagelet:discover-connections" as const;
 export const PAGELET_MAINTENANCE_REVIEW_COMMAND_ID = "pa-pagelet:maintenance-review" as const;
 export const PAGELET_GRAPH_DISCOVERY_COMMAND_ID = "pa-pagelet:graph-discovery" as const;
@@ -20,8 +20,8 @@ export const PAGELET_TOGGLE_PET_COMMAND_ID = "pa-pagelet:toggle-pet-visibility" 
 // ---------------------------------------------------------------------------
 
 export interface PageletCommandCallbacks {
-    onOpenPanel: () => void | Promise<void>;
-    onDiscoverConnections: () => void | Promise<void>;
+    onOpenDetail: () => void | Promise<void>;
+    onDiscover: () => void | Promise<void>;
     onMaintenanceReview: () => void | Promise<void>;
     onGraphDiscovery: () => void | Promise<void>;
     onToggleProactiveHints: () => void | Promise<void>;
@@ -47,15 +47,15 @@ export function registerPageletCommands(
     locale: PageletLocale = "en",
 ): void {
     host.addCommand({
-        id: PAGELET_OPEN_PANEL_COMMAND_ID,
-        name: pageletT("pagelet.command.openPanel", locale),
-        callback: safeCallback(callbacks.onOpenPanel),
+        id: PAGELET_OPEN_DETAIL_COMMAND_ID,
+        name: pageletT("pagelet.command.openDetail", locale),
+        callback: safeCallback(callbacks.onOpenDetail),
     });
 
     host.addCommand({
         id: PAGELET_DISCOVER_COMMAND_ID,
-        name: pageletT("pagelet.command.discoverConnections", locale),
-        callback: safeCallback(callbacks.onDiscoverConnections),
+        name: pageletT("pagelet.command.startDiscovery", locale),
+        callback: safeCallback(callbacks.onDiscover),
     });
 
     host.addCommand({

@@ -998,7 +998,7 @@
     "plugin.memory.legacy.cleanup.deleted": "已删除 {count} 个旧 Memory 缓存文件。",
 
     "plugin.settings.dataBoundary.title": "数据与隐私边界",
-    "plugin.settings.dataBoundary.desc": "选择 PA 在 Memory、Pagelet review 和需要服务商参与的建议中可以使用哪些笔记。",
+    "plugin.settings.dataBoundary.desc": "选择 PA 在 Memory、拾页发现和需要服务商参与的建议中可以使用哪些笔记。",
     "plugin.settings.dataBoundary.excludedFolders.name": "排除的文件夹",
     "plugin.settings.dataBoundary.excludedFolders.desc": "用英文逗号分隔。除非某次运行被你明确调整，PA 会跳过这些 vault 文件夹。",
     "plugin.settings.dataBoundary.excludedTags.name": "排除的标签",

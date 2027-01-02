@@ -58,7 +58,7 @@ describe("AttentionAwareDeliveryStore", () => {
 
         expect(first.mode()).toBe("persisted");
         expect(first.isSeen(target)).toBe(false);
-        first.markSeen(target, "bubble");
+        first.markSeen(target);
         expect(first.isSeen(target)).toBe(true);
 
         const persisted = JSON.parse(storage.serialized ?? "") as PageletAttentionPersistedState;
@@ -67,7 +67,7 @@ describe("AttentionAwareDeliveryStore", () => {
                 kind: "recall",
                 fingerprint: target.fingerprint,
                 seenAt: 100,
-                surface: "bubble",
+                surface: "detail",
             }],
         }));
         expect(JSON.stringify(persisted)).not.toContain("receipt");
@@ -86,9 +86,9 @@ describe("AttentionAwareDeliveryStore", () => {
         const store = new AttentionAwareDeliveryStore({ storage, now: () => clock });
         const target = receipt(2, "recap");
 
-        store.markSeen(target, "bubble");
+        store.markSeen(target);
         clock = 20;
-        store.markSeen(target, "detail");
+        store.markSeen(target);
 
         const persisted = JSON.parse(storage.serialized ?? "") as PageletAttentionPersistedState;
         expect(persisted.seen).toEqual([{
@@ -127,15 +127,15 @@ describe("AttentionAwareDeliveryStore", () => {
         expect(store.mode()).toBe("persisted");
         expect(store.isSeen(legacy)).toBe(true);
         expect(store.isSeen(current)).toBe(false);
-        store.markSeen(current, "detail");
+        store.markSeen(current);
         expect(store.isSeen(legacy)).toBe(true);
         expect(store.isSeen(current)).toBe(true);
         expect(JSON.parse(storage.serialized ?? "")).toMatchObject({
             schemaVersion: 1,
             fingerprintVersion: 1,
             seen: expect.arrayContaining([
-                expect.objectContaining({ fingerprint: legacy.fingerprint }),
-                expect.objectContaining({ fingerprint: current.fingerprint }),
+                expect.objectContaining({ fingerprint: legacy.fingerprint, surface: "bubble" }),
+                expect.objectContaining({ fingerprint: current.fingerprint, surface: "detail" }),
             ]),
         });
     });
@@ -145,7 +145,7 @@ describe("AttentionAwareDeliveryStore", () => {
             kind: "recall" as const,
             fingerprint: receipt(index).fingerprint,
             seenAt: index,
-            surface: "bubble" as const,
+            surface: "detail" as const,
         }));
         const storage = new MemoryAttentionStorage(JSON.stringify(emptyState({
             seen: seededSeen,
@@ -156,7 +156,7 @@ describe("AttentionAwareDeliveryStore", () => {
         });
 
         expect(store.isSeen(receipt(0))).toBe(true);
-        store.markSeen(receipt(MAX_SEEN_DELIVERIES), "detail");
+        store.markSeen(receipt(MAX_SEEN_DELIVERIES));
 
         expect(store.isSeen(receipt(0))).toBe(false);
         expect(store.isSeen(receipt(1))).toBe(true);
@@ -172,7 +172,7 @@ describe("AttentionAwareDeliveryStore", () => {
                 kind: target.kind,
                 fingerprint: target.fingerprint,
                 seenAt: 1,
-                surface: "bubble",
+                surface: "detail",
             }],
         })));
         const store = new AttentionAwareDeliveryStore({
@@ -212,7 +212,7 @@ describe("AttentionAwareDeliveryStore", () => {
                 kind: "recall",
                 fingerprint: receipt(3).fingerprint,
                 seenAt: 1,
-                surface: "bubble",
+                surface: "detail",
                 title: "must not be accepted",
             }] as unknown as PageletAttentionPersistedState["seen"],
         }))],
@@ -221,7 +221,7 @@ describe("AttentionAwareDeliveryStore", () => {
                 kind: "review",
                 fingerprint: receipt(4, "recap").fingerprint,
                 seenAt: 1,
-                surface: "bubble",
+                surface: "detail",
             }],
         }))],
         ["duplicate fingerprint", JSON.stringify(emptyState({
@@ -253,7 +253,7 @@ describe("AttentionAwareDeliveryStore", () => {
             mode: "session-only",
             reason: "storage-parse-failed",
         }]);
-        store.markSeen(receipt(99), "bubble");
+        store.markSeen(receipt(99));
         expect(store.isSeen(receipt(99))).toBe(true);
         expect(storage.serialized).toBe(raw);
     });
@@ -271,8 +271,8 @@ describe("AttentionAwareDeliveryStore", () => {
             onDiagnostic: (diagnostic) => diagnostics.push(diagnostic),
         });
 
-        store.markSeen(receipt(5), "bubble");
-        store.markSeen(receipt(6), "detail");
+        store.markSeen(receipt(5));
+        store.markSeen(receipt(6));
 
         expect(store.mode()).toBe("session-only");
         expect(store.isSeen(receipt(5))).toBe(true);
@@ -298,8 +298,8 @@ describe("AttentionAwareDeliveryStore", () => {
             onDiagnostic: (diagnostic) => diagnostics.push(diagnostic),
         });
 
-        store.markSeen(receipt(7), "bubble");
-        store.markSeen(receipt(8), "detail");
+        store.markSeen(receipt(7));
+        store.markSeen(receipt(8));
 
         expect(store.mode()).toBe("session-only");
         expect(store.isSeen(receipt(7))).toBe(true);
@@ -320,7 +320,7 @@ describe("AttentionAwareDeliveryStore", () => {
 
         expect(store.mode()).toBe("session-only");
         expect(store.isSeen(receipt(10))).toBe(false);
-        store.markSeen(receipt(10), "bubble");
+        store.markSeen(receipt(10));
         expect(store.isSeen(receipt(10))).toBe(true);
         expect(diagnostics).toEqual([{
             mode: "session-only",

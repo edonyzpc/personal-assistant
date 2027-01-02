@@ -66,6 +66,7 @@ import {
     type PageletSettings,
 } from "../settings/pagelet";
 
+import type { PageletReadingSaveGuard } from "./PageletHost";
 import {
     assembleReviewNote,
     buildReviewMetadata,
@@ -152,9 +153,9 @@ export interface PageletStructuredReviewOutputInput {
 }
 
 export interface PageletGeneratedReviewOutputInput {
-    /** Generated markdown review note, already previewed by the Pagelet Panel. */
+    /** Generated markdown review note, already previewed by the Pagelet detail view. */
     generatedNote: GeneratedReviewNote;
-    /** Exact vault-relative path accepted by the user in the Panel save flow. */
+    /** Exact vault-relative path accepted by the user in the detail save flow. */
     targetPath?: string;
 }
 
@@ -461,6 +462,7 @@ function buildPreviewSpec(
 
 async function writeGeneratedReviewNote(args: {
     note: GeneratedReviewNote;
+    context: Partial<PageletReadingSaveGuard>;
     targetPath: string;
     vault: PageletReviewToolVaultLike;
     markSelfWrite: (path: string) => void;
@@ -473,6 +475,11 @@ async function writeGeneratedReviewNote(args: {
     const folder = finalPath.includes("/")
         ? finalPath.slice(0, finalPath.lastIndexOf("/"))
         : "";
+    // The preview can remain open while sources change. Only the host can
+    // provide this check, which must run before any vault mutation.
+    const { signal, validateReading } = args.context;
+    const staleReading = () => Object.assign(new Error("Pagelet discovery is stale."), { skipWriteRollback: true });
+    if (signal?.aborted || (validateReading && !await validateReading().catch(() => false))) throw staleReading();
     await ensureReviewFolder(args.vault.adapter, folder);
     if (await args.vault.adapter.exists(finalPath)) {
         throw Object.assign(
@@ -480,6 +487,7 @@ async function writeGeneratedReviewNote(args: {
             { skipWriteRollback: true },
         );
     }
+    if (signal?.aborted) throw staleReading();
     args.markSelfWrite(finalPath);
     await args.vault.adapter.write(finalPath, args.note.markdown);
     return {
@@ -592,7 +600,7 @@ function buildCapability(opts: CreatePaReviewToolProviderOptions): WriteActionCa
 
         async executeWrite(
             rawInput: unknown,
-            _context: AgentCapabilityContext,
+            context: AgentCapabilityContext & Partial<PageletReadingSaveGuard>,
             hooks: WriteActionExecuteHooks,
         ): Promise<AgentCapabilityResult> {
             const parsed = parseWriteInput(rawInput);
@@ -611,6 +619,7 @@ function buildCapability(opts: CreatePaReviewToolProviderOptions): WriteActionCa
             const writeResult = parsed.kind === "generated"
                 ? await writeGeneratedReviewNote({
                     note: parsed.generatedNote,
+                    context,
                     targetPath: computeTargetPath(parsed, ctx.settings),
                     vault: ctx.vault,
                     markSelfWrite: composedMarkSelfWrite,

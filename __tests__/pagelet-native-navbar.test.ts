@@ -149,6 +149,7 @@ function makeFixture(
     const root = new FakeRoot();
     const visual: PetNativeNavbarVisualState = { ...initialVisual };
     const shortActivation = jest.fn();
+    const nudgeInterrupted = jest.fn();
     const action = jest.fn();
     const actions: PetActionItem[] = [{
         action: "capture", icon: "notebook-pen", label: "Capture",
@@ -174,20 +175,20 @@ function makeFixture(
         getVisualState: () => visual,
         getActions: () => actions,
         onShortActivation: shortActivation,
+        onNudgeCueInterrupted: nudgeInterrupted,
     });
     return {
         navbar, chrome, original, root, sourceButtons, shortActivation,
-        action, actions, visual,
+        action, actions, visual, nudgeInterrupted,
     };
 }
 
 function makeQuickActions() {
     const picked = jest.fn((action: string) => {});
     const definitions = [
-        ["capture", "notebook-pen", "Capture note", "Capture"],
-        ["review", "sparkles", "Review current note", "Review"],
-        ["discover", "git-branch", "Discover connections", "Discover"],
-        ["shareCard", "share-2", "Share as card", "Share"],
+        ["capture", "notebook-pen", "Capture", "Capture"],
+        ["discover", "compass", "Discovery", "Discovery"],
+        ["shareCard", "share-2", "Share", "Share"],
     ] as const;
     const actions: PetActionItem[] = definitions.map(([action, icon, label, quickTitle]) => ({
         action, icon, label, quickTitle, callback: () => picked(action),
@@ -303,12 +304,6 @@ describe("Pet native navbar", () => {
             ms: 250,
             frames: ["dot0", "dot1", "dot2", "dot0", "dot1", "dot2", undefined] as const,
         },
-        {
-            from: "idle",
-            to: "nudge",
-            ms: 200,
-            frames: ["dip", "rise", "dip", "rebound", undefined] as const,
-        },
     ] as const;
 
     it.each(transitions)("plays once from $from to $to", ({ from, to, ms, frames }) => {
@@ -329,6 +324,71 @@ describe("Pet native navbar", () => {
             }
             jest.advanceTimersByTime(5000);
             expect(fixture.chrome.requestPost.mock.calls.length).toBe(frames.length);
+        } finally {
+            jest.useRealTimers();
+        }
+    });
+
+    it("plays nudge only from playNudgeCue and reports the first shown frame once", () => {
+        try {
+            jest.useFakeTimers();
+            const fixture = makeFixture(true);
+            fixture.visual.state = "nudge";
+            fixture.navbar?.refreshIcon();
+            const onStart = jest.fn();
+            fixture.navbar?.playNudgeCue(onStart);
+
+            // No host draw yet: the cue has not been shown.
+            expect(onStart).not.toHaveBeenCalled();
+            fixture.chrome.getNavbarButtons("markdown", {}, 5);
+            expect(lastIconFrame()).toBe("dip");
+            expect(onStart).toHaveBeenCalledTimes(1);
+
+            // A state refresh and ordinary redraw never replay the cue.
+            fixture.navbar?.refreshIcon();
+            fixture.chrome.getNavbarButtons("markdown", {}, 5);
+            expect(lastIconFrame()).toBe("dip");
+            expect(onStart).toHaveBeenCalledTimes(1);
+
+            jest.advanceTimersByTime(200);
+            fixture.chrome.getNavbarButtons("markdown", {}, 5);
+            expect(lastIconFrame()).toBe("rise");
+            expect(onStart).toHaveBeenCalledTimes(1);
+
+            // Leaving and re-entering nudge through refreshIcon never replays it.
+            fixture.visual.state = "idle";
+            fixture.navbar?.refreshIcon();
+            fixture.chrome.getNavbarButtons("markdown", {}, 5);
+            expect(lastIconFrame()).toBeUndefined();
+            fixture.visual.state = "nudge";
+            fixture.navbar?.refreshIcon();
+            fixture.chrome.getNavbarButtons("markdown", {}, 5);
+            expect(lastIconFrame()).toBeUndefined();
+            expect(onStart).toHaveBeenCalledTimes(1);
+        } finally {
+            jest.useRealTimers();
+        }
+    });
+
+    it("drops an unseen nudge and allows a retry after visibility returns", () => {
+        try {
+            jest.useFakeTimers();
+            const fixture = makeFixture(true);
+            fixture.chrome.getNavbarButtons("markdown", {}, 5);
+            fixture.visual.state = "nudge";
+            fixture.navbar?.refreshIcon();
+            fixture.root.ownerDocument.defaultView.document.hidden = true;
+            const onStart = jest.fn();
+            fixture.navbar?.playNudgeCue(onStart);
+            expect(onStart).not.toHaveBeenCalled();
+            expect(fixture.nudgeInterrupted).toHaveBeenCalledTimes(1);
+
+            fixture.root.ownerDocument.defaultView.document.hidden = false;
+            fixture.navbar?.playNudgeCue(onStart);
+            fixture.chrome.getNavbarButtons("markdown", {}, 5);
+            expect(lastIconFrame()).toBe("dip");
+            expect(onStart).toHaveBeenCalledTimes(1);
+            expect(fixture.nudgeInterrupted).toHaveBeenCalledTimes(1);
         } finally {
             jest.useRealTimers();
         }
@@ -361,11 +421,48 @@ describe("Pet native navbar", () => {
             fixture.visual.state = "nudge";
             fixture.navbar?.refreshIcon();
             fixture.chrome.getNavbarButtons("markdown", {}, 5);
-            expect(lastIconFrame()).toBe("dip");
+            // A state change alone never starts the nudge reminder.
+            expect(lastIconFrame()).toBeUndefined();
             fixture.navbar?.destroy();
             const destroyedRequestCount = fixture.chrome.requestPost.mock.calls.length;
             jest.advanceTimersByTime(1000);
             expect(fixture.chrome.requestPost.mock.calls.length).toBe(destroyedRequestCount);
+        } finally {
+            jest.useRealTimers();
+        }
+    });
+
+    it("keeps working motion and adds the static unread badge on redraw", () => {
+        try {
+            jest.useFakeTimers();
+            const fixture = makeFixture(true, {
+                state: "idle", taskKind: "discovery", isError: false, unread: false,
+            });
+            fixture.chrome.getNavbarButtons("markdown", {}, 5);
+            fixture.visual.state = "working";
+            fixture.navbar?.refreshIcon();
+            fixture.chrome.getNavbarButtons("markdown", {}, 5);
+            expect(lastIconFrame()).toBe("dot0");
+
+            jest.advanceTimersByTime(250);
+            fixture.chrome.getNavbarButtons("markdown", {}, 5);
+            expect(lastIconFrame()).toBe("dot1");
+
+            fixture.visual.unread = true;
+            fixture.navbar?.refreshIcon();
+            fixture.chrome.getNavbarButtons("markdown", {}, 5);
+            expect(lastIconFrame()).toBe("dot1");
+            expect(iconMock.mock.calls.at(-1)?.[1]).toMatchObject({
+                state: "working", unread: true,
+            });
+
+            fixture.visual.state = "idle";
+            fixture.navbar?.refreshIcon();
+            fixture.chrome.getNavbarButtons("markdown", {}, 5);
+            expect(lastIconFrame()).toBeUndefined();
+            expect(iconMock.mock.calls.at(-1)?.[1]).toMatchObject({
+                state: "idle", unread: true,
+            });
         } finally {
             jest.useRealTimers();
         }
@@ -381,22 +478,21 @@ describe("Pet native navbar", () => {
         menu.sort();
         menu.sort();
 
-        const cells = [menu.items[0], menu.items[1], menu.items[3], menu.items[4]]
+        const cells = [menu.items[0], menu.items[1], menu.items[3]]
             .filter((item): item is MockMenuItem => item !== null);
         expect(menu.items[2]).toBeNull();
         expect(cells.map((item) => [item.title, item.shortTitle, item.accessible])).toEqual([
-            ["Capture note", "Capture", "Capture note"],
-            ["Review current note", "Review", "Review current note"],
-            ["Discover connections", "Discover", "Discover connections"],
-            ["Share as card", "Share", "Share as card"],
+            ["Capture", "Capture", "Capture"],
+            ["Discovery", "Discovery", "Discovery"],
+            ["Share", "Share", "Share"],
         ]);
         const paths = cells.map((item) => item.iconEl.querySelector("path")?.getAttribute("d"));
         expect(paths.every((path) => typeof path === "string" && path.length > 0)).toBe(true);
-        expect(new Set(paths).size).toBe(4);
+        expect(new Set(paths).size).toBe(3);
         expect(picked).not.toHaveBeenCalled();
 
+        menu.items[1]?.callback?.();
         menu.items[3]?.callback?.();
-        menu.items[4]?.callback?.();
         expect(picked.mock.calls).toEqual([["discover"], ["shareCard"]]);
     });
 
@@ -410,23 +506,27 @@ describe("Pet native navbar", () => {
 
             fixture.visual.state = "nudge";
             fixture.navbar?.refreshIcon();
+            const onStart = jest.fn();
+            fixture.navbar?.playNudgeCue(onStart);
             fixture.chrome.getNavbarButtons("markdown", {}, 5);
             expect(lastIconFrame()).toBe("dip");
+            expect(onStart).toHaveBeenCalledTimes(1);
 
             const requestCount = fixture.chrome.requestPost.mock.calls.length;
             source.menu.show({ x: 12, y: 34 });
             expect(fixture.chrome.requestPost.mock.calls.length).toBe(requestCount);
             const menu = menuState.shown[0];
             expect(menu.items.map((it) => it?.shortTitle ?? null)).toEqual([
-                "Capture", "Review", null, "Discover", "Share",
+                "Capture", "Discovery", null, "Share",
             ]);
             menu.items[0]?.callback?.();
-            menu.items[3]?.callback?.();
+            menu.items[1]?.callback?.();
             expect(picked.mock.calls).toEqual([["capture"], ["discover"]]);
 
             jest.advanceTimersByTime(200);
             fixture.chrome.getNavbarButtons("markdown", {}, 5);
             expect(lastIconFrame()).toBeUndefined();
+            expect(onStart).toHaveBeenCalledTimes(1);
             const finalRequestCount = fixture.chrome.requestPost.mock.calls.length;
             jest.advanceTimersByTime(200);
             expect(fixture.chrome.requestPost.mock.calls.length).toBe(finalRequestCount);
@@ -461,10 +561,9 @@ describe("Pet native navbar", () => {
         const items = menuState.shown[0].items
             .filter((item): item is MockMenuItem => item !== null);
         expect(items.map((item) => [item.title, item.icon])).toEqual([
-            ["Capture note", "notebook-pen"],
-            ["Review current note", "sparkles"],
-            ["Discover connections", "git-branch"],
-            ["Share as card", "share-2"],
+            ["Capture", "notebook-pen"],
+            ["Discovery", "compass"],
+            ["Share", "share-2"],
         ]);
         expect(items.every((item) =>
             item.shortTitle === undefined && item.accessible === undefined
@@ -472,7 +571,7 @@ describe("Pet native navbar", () => {
         )).toBe(true);
         expect(picked).not.toHaveBeenCalled();
 
-        menuState.shown[0].items[3]?.callback?.();
+        menuState.shown[0].items[2]?.callback?.();
         expect(picked).toHaveBeenCalledTimes(1);
         expect(picked).toHaveBeenCalledWith("shareCard");
     });

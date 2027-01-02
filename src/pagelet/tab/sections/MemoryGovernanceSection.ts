@@ -7,11 +7,11 @@ import {
     type ReviewQueueItem,
 } from "../../../pa";
 import type {
-    PanelMemoryGovernanceRecord,
-    PanelMemoryGovernanceState,
-    PanelMemoryRecentChange,
-    PanelMemoryUseStatus,
-} from "../../panel/types";
+    PageletMemoryGovernanceRecord,
+    PageletMemoryGovernanceState,
+    PageletMemoryRecentChange,
+    PageletMemoryUseStatus,
+} from "../detail-types";
 import type { PageletLocale } from "../../../locales/pagelet";
 import { pageletT } from "../../../locales/pagelet";
 import { clearChildren, el, renderEmptyCard } from "../../dom-utils";
@@ -24,7 +24,7 @@ import type {
 } from "./types";
 import type { MemoryRecordActionResult } from "../../../memory/plugin-governance-actions";
 import { getMemoryTrustLevel } from "../../../pa/memory-trust-level";
-import { renderRoutedReviewCard } from "./routed-review-card";
+import { renderRoutedReviewCard, visibleRoutedItems } from "./routed-review-card";
 
 export interface MemoryGovernanceCallbacks {
     onConfirm?: (item: ReviewQueueItem) => Promise<MemoryCandidateActionResult>;
@@ -33,7 +33,7 @@ export interface MemoryGovernanceCallbacks {
     onPauseUse?: (record: ConfirmedMemoryRecord) => Promise<MemoryRecordActionResult>;
     onResumeUse?: (record: ConfirmedMemoryRecord) => Promise<MemoryRecordActionResult>;
     onForget?: (record: ConfirmedMemoryRecord) => Promise<MemoryRecordActionResult>;
-    onUndoRecentChange?: (change: PanelMemoryRecentChange) => Promise<MemoryRecordActionResult>;
+    onUndoRecentChange?: (change: PageletMemoryRecentChange) => Promise<MemoryRecordActionResult>;
     onOpenSource?: (path: string) => void;
     onOpenMemorySettings?: (targetId?: string) => void;
     isDigestDeferred?: () => boolean;
@@ -46,14 +46,14 @@ export class MemoryGovernanceSection implements TabSectionRenderer {
     private readonly recordActionState = new Map<string, MemoryRecordActionState>();
     private readonly editingRecordIds = new Set<string>();
     private readonly correctedSummaries = new Map<string, string>();
-    private readonly useStatusOverrides = new Map<string, PanelMemoryUseStatus>();
+    private readonly useStatusOverrides = new Map<string, PageletMemoryUseStatus>();
     private containerEl: HTMLElement | null = null;
     private pendingFocusKeys: string[] = [];
     private destroyed = false;
 
     constructor(
         private readonly locale: PageletLocale,
-        private readonly data: PanelMemoryGovernanceState,
+        private readonly data: PageletMemoryGovernanceState,
         private readonly callbacks: MemoryGovernanceCallbacks,
         private readonly section: TabSectionCallbacks,
         actionState?: Map<string, MemoryCandidateActionState>,
@@ -66,7 +66,7 @@ export class MemoryGovernanceSection implements TabSectionRenderer {
         if (this.data.contextual === true) return this.data.records.length > 0;
         return (this.data.candidates?.length ?? 0) > 0
             || this.data.records.length > 0
-            || (this.data.routedItems?.length ?? 0) > 0
+            || visibleRoutedItems(this.data.routedItems, this.section).length > 0
             || this.data.recentChanges !== undefined;
     }
 
@@ -249,12 +249,12 @@ export class MemoryGovernanceSection implements TabSectionRenderer {
             section.appendChild(this.renderRecentChanges(this.data.recentChanges));
         }
 
-        const routedItems = this.data.routedItems ?? [];
+        const routedItems = visibleRoutedItems(this.data.routedItems, this.section);
         if (!contextual && routedItems.length > 0) {
             const suggestionsGroup = el("div", "pa-pagelet-tab-review-queue-group pa-pagelet-tab-memory-suggestions");
             suggestionsGroup.appendChild(el("h3", undefined, pageletT("pagelet.tab.memory.suggestionsTitle", this.locale)));
             for (const item of routedItems) {
-                suggestionsGroup.appendChild(renderRoutedReviewCard(item, this.locale));
+                suggestionsGroup.appendChild(renderRoutedReviewCard(item, this.locale, this.section));
             }
             section.appendChild(suggestionsGroup);
         }
@@ -262,7 +262,7 @@ export class MemoryGovernanceSection implements TabSectionRenderer {
         this.containerEl.appendChild(section);
     }
 
-    private renderMemoryRecord(record: PanelMemoryGovernanceRecord): HTMLElement {
+    private renderMemoryRecord(record: PageletMemoryGovernanceRecord): HTMLElement {
         const state = this.recordActionState.get(record.id);
         const isForgotten = record.lifecycle === "forgotten_tombstone"
             || (state?.action === "forget" && state.status === "succeeded");
@@ -391,7 +391,7 @@ export class MemoryGovernanceSection implements TabSectionRenderer {
         return row;
     }
 
-    private getRecordUseStatus(record: PanelMemoryGovernanceRecord): PanelMemoryUseStatus | null {
+    private getRecordUseStatus(record: PageletMemoryGovernanceRecord): PageletMemoryUseStatus | null {
         const override = this.useStatusOverrides.get(record.id);
         if (override) return override;
         if (record.useStatus) return record.useStatus;
@@ -399,8 +399,8 @@ export class MemoryGovernanceSection implements TabSectionRenderer {
     }
 
     private getRecordDurableUseStatus(
-        record: PanelMemoryGovernanceRecord,
-    ): PanelMemoryUseStatus | null {
+        record: PageletMemoryGovernanceRecord,
+    ): PageletMemoryUseStatus | null {
         const override = this.useStatusOverrides.get(record.id);
         if (override) return override;
         if (record.durableUseStatus) return record.durableUseStatus;
@@ -409,7 +409,7 @@ export class MemoryGovernanceSection implements TabSectionRenderer {
     }
 
     private recordActionAllowed(
-        record: PanelMemoryGovernanceRecord,
+        record: PageletMemoryGovernanceRecord,
         action: "correct" | "pause" | "resume" | "forget",
     ): boolean {
         if (this.data.governanceMode === "legacy_threshold" && action !== "forget") {
@@ -427,7 +427,7 @@ export class MemoryGovernanceSection implements TabSectionRenderer {
     }
 
     private renderRecordActions(
-        record: PanelMemoryGovernanceRecord,
+        record: PageletMemoryGovernanceRecord,
         state: MemoryRecordActionState | undefined,
     ): HTMLElement | null {
         const pending = state?.status === "correcting"
@@ -545,7 +545,7 @@ export class MemoryGovernanceSection implements TabSectionRenderer {
     }
 
     private renderCorrectionEditor(
-        record: PanelMemoryGovernanceRecord,
+        record: PageletMemoryGovernanceRecord,
         currentSummary: string,
         state: MemoryRecordActionState | undefined,
     ): HTMLElement {
@@ -601,7 +601,7 @@ export class MemoryGovernanceSection implements TabSectionRenderer {
         return editor;
     }
 
-    private renderRecentChanges(changes: readonly PanelMemoryRecentChange[]): HTMLElement {
+    private renderRecentChanges(changes: readonly PageletMemoryRecentChange[]): HTMLElement {
         const group = el("div", "pa-pagelet-tab-review-queue-group pa-pagelet-tab-memory-recent-changes");
         group.appendChild(el("h3", undefined, pageletT("pagelet.tab.memory.recentChangesTitle", this.locale)));
         if (changes.length === 0) {
@@ -616,7 +616,7 @@ export class MemoryGovernanceSection implements TabSectionRenderer {
         return group;
     }
 
-    private renderRecentChange(change: PanelMemoryRecentChange): HTMLElement {
+    private renderRecentChange(change: PageletMemoryRecentChange): HTMLElement {
         const isForget = change.kind === "forget";
         const card = el(
             "article",
@@ -1047,7 +1047,7 @@ export class MemoryGovernanceSection implements TabSectionRenderer {
         );
     }
 
-    private async undoRecentChange(change: PanelMemoryRecentChange): Promise<void> {
+    private async undoRecentChange(change: PageletMemoryRecentChange): Promise<void> {
         if (!this.callbacks.onUndoRecentChange) return;
         const stateKey = `recent:${change.id}`;
         this.recordActionState.set(stateKey, {

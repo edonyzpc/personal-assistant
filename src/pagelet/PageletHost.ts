@@ -26,7 +26,10 @@ import type {
     PageletDetailPayload,
     PageletDetailPathState,
 } from "./tab/types";
-import type { DiscoveryResult, PanelMemoryGovernanceState } from "./panel/types";
+import type {
+    PageletMemoryGovernanceState,
+    PageletReadingPosition,
+} from "./tab/detail-types";
 import type {
     PageletAgentValidationIdentity,
     PageletAgentVerifiedInsightCollection,
@@ -54,6 +57,12 @@ export interface PageletDeepDiscoverUsage {
     dailyCap: number;
     modelTurns: number;
     toolCalls: number;
+}
+
+/** Bound to one selected discovery. Passed only through the host's write context. */
+export interface PageletReadingSaveGuard {
+    signal: AbortSignal;
+    validateReading: () => Promise<boolean>;
 }
 
 /**
@@ -120,7 +129,23 @@ export interface PageletHost {
         triggerReason: PageletDeepDiscoverTriggerReason;
         force?: boolean;
         signal?: AbortSignal;
+        /**
+         * Verified deliveries accepted so far in this run. The callback is
+         * content-only: terminal smoke evidence and usage stay with the
+         * awaited result.
+         */
+        onDelivery?: (result: PageletDeepDiscoverControllerResult) => void;
     }): Promise<PageletDeepDiscoverControllerResult>;
+
+    /** Stop only the identified request; delivered results stay readable. */
+    stopDeepDiscover?(path: string, requestId: string): boolean;
+
+    /** Persist the user's selected item and reading position for cold reads. */
+    rememberDeepDiscoverReading?(
+        path: string,
+        selectedId: string,
+        positions: Record<string, PageletReadingPosition>,
+    ): void;
 
     /** Read existing results without initializing a provider or scheduling analysis. */
     readDeepDiscover?(input: { path: string; signal?: AbortSignal }): Promise<PageletDeepDiscoverReadResult>;
@@ -145,8 +170,11 @@ export interface PageletHost {
     /** Content-free usage for the current local day. */
     getDeepDiscoverUsage?(): Promise<PageletDeepDiscoverUsage>;
 
-    /** Opaque runtime identity used to invalidate derived Deep Discover UI. */
+    /** Opaque runtime identity used for strict Agent-run admission and delivery checks. */
     getDeepDiscoverPolicyIdentity?(): string;
+
+    /** Opaque data-boundary identity used only for Deep Discover reading invalidation. */
+    getDeepDiscoverReadingBoundary?(): string;
 
     /** Synchronous fail-closed gate before a controller result mutates Pagelet UI/receipts. */
     isDeepDiscoverCommitSealCurrent?(
@@ -154,10 +182,11 @@ export interface PageletHost {
         collection: PageletAgentVerifiedInsightCollection,
     ): boolean;
 
-    /** Provider-free exact-source validation before a Pagelet action or Chat handoff. */
+    /** Provider-free exact-source validation for reading display or strict Pagelet actions. */
     validateDeepDiscoverInsight?(
         identity: PageletAgentValidationIdentity,
         signal?: AbortSignal,
+        purpose?: "reading" | "action",
     ): Promise<boolean>;
 
     /** Open a new Chat with a visible, context-only Pagelet attachment. */
@@ -167,7 +196,7 @@ export interface PageletHost {
     ): Promise<PageletChatHandoffPreparationResult>;
 
     /** Write a review note through the Pagelet write framework. */
-    writeReviewNote(note: GeneratedReviewNote): Promise<WriteResult>;
+    writeReviewNote(note: GeneratedReviewNote, guard?: PageletReadingSaveGuard): Promise<WriteResult>;
 
     /** Update a pagelet setting and persist to disk. */
     updatePageletSetting<K extends keyof PageletHost["settings"]["pagelet"]>(
@@ -209,24 +238,12 @@ export interface PageletHost {
     getPageletDetailLeafAnchorPath?(leaf: WorkspaceLeaf): string | null;
     /** Reveal the live Detail for a note without changing its payload. */
     revealPageletDetailViewForPath?(path: string): Promise<boolean>;
+    isPageletDetailVisible?(path: string): boolean;
     /** Project a per-note new-results cue onto any live Detail for that note. */
     markPageletDetailNewResults?(path: string, hasNewResults: boolean): void;
 
-    /** Find semantically related notes via VSS hybrid search. */
-    findRelatedNotes(
-        primarySourcePath: string,
-        noteContents: Array<{ path: string; content: string }>,
-        sourcePaths: readonly string[],
-    ): Promise<Array<{ path: string; content: string; score?: number; headingPath?: string[] }>>;
-
     /** Whether Memory is prepared enough for Pagelet connection discovery. */
     isMemoryReadyForPageletDiscovery(): Promise<boolean>;
-
-    /** Run discovery analysis: find connections, themes, and gaps between the current note and related notes. */
-    discoverConnections(
-        currentNote: { path: string; content: string },
-        relatedNotes: Array<{ path: string; content: string }>,
-    ): Promise<DiscoveryResult | null>;
 
     /** List local Review Queue items for the current Pagelet surface. */
     listReviewQueueItems(filter?: ReviewQueueListFilter): ReviewQueueItem[];
@@ -259,5 +276,5 @@ export interface PageletHost {
     listConfirmedMemories(): ConfirmedMemoryRecord[];
 
     /** Governed record/effect/change projection when the device-local reader is authoritative. */
-    getMemoryGovernancePanelState?(): PanelMemoryGovernanceState;
+    getPageletMemoryGovernanceState?(): PageletMemoryGovernanceState;
 }

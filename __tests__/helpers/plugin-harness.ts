@@ -4,7 +4,6 @@ import { PluginManager } from "../../src/plugin";
 import { SourceAccess } from "../../src/plugin/source-access";
 import { VaultEventBridge } from "../../src/plugin/vault-event-bridge";
 import { DeepDiscoverPluginIntegration } from "../../src/pagelet/plugin-deep-discover";
-import { RetainedReviewPluginIntegration } from "../../src/pagelet/plugin-review-actions";
 import { PageletFeatureIntegration } from "../../src/pagelet/plugin-integration";
 import { PageletOrchestrator } from "../../src/pagelet/orchestrator";
 import { ChatPluginIntegration } from "../../src/chat/plugin-integration";
@@ -330,24 +329,6 @@ export function createPluginHarness(options: PluginHarnessOptions = {}): PluginH
         ),
         getVaultStorageScope: () => plugin.pageletVaultStorageScope(),
         getRateLimitStorageKey: (scope) => plugin.pageletRateLimitStorageKey("deep-discover", scope),
-        createAttentionStorage: () => plugin.createPageletAttentionStorage(),
-        log: (message, detail) => plugin.log(message, detail),
-    });
-    plugin.retainedReviewIntegration = new RetainedReviewPluginIntegration({
-        app: {
-            get vault() { return plugin.app.vault; },
-            get workspace() { return plugin.app.workspace; },
-        },
-        source: {
-            isPageletProviderSourceAllowedFile: (file, markdown) => plugin.isPageletProviderSourceAllowedFile(file, markdown),
-        },
-        getSettings: () => ({
-            pagelet: plugin.settings.pagelet,
-        }),
-        isRuntimeCurrent: () => !plugin.unloading,
-        getVaultStorageScope: () => plugin.pageletVaultStorageScope(),
-        createRateLimitStorage: (scope) => plugin.createPageletRateLimitStorage("foreground-review", scope),
-        getRateLimitStorageKey: (scope) => plugin.pageletRateLimitStorageKey("foreground-review", scope),
         log: (message, detail) => plugin.log(message, detail),
     });
     plugin.pageletIntegration = new PageletFeatureIntegration({
@@ -362,7 +343,6 @@ export function createPluginHarness(options: PluginHarnessOptions = {}): PluginH
         ),
         stopDeepDiscover: () => plugin.deepDiscoverIntegration.resetForFeatureDisable(),
         disposeDeepDiscoverFeatureResources: () => plugin.deepDiscoverIntegration.disposeFeature(),
-        invalidateRetainedReviewLimiter: () => plugin.retainedReviewIntegration.invalidateLimiter(),
         createRuntime: () => null,
         log: (message, detail) => plugin.log(message, detail),
     });

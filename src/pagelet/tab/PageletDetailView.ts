@@ -29,10 +29,10 @@ import type {
     TabEntryReason,
 } from "./types";
 import type {
-    PanelMemoryGovernanceRecord,
-    PanelMemoryGovernanceState,
-    PanelMemoryRecentChange,
-} from "../panel/types";
+    PageletMemoryGovernanceRecord,
+    PageletMemoryGovernanceState,
+    PageletMemoryRecentChange,
+} from "./detail-types";
 import {
     buildContextualGovernedMemoryState,
     readExactGovernedMemoryClaimIds,
@@ -84,7 +84,7 @@ function cloneReviewQueueItem(item: ReviewQueueItem): ReviewQueueItem {
     };
 }
 
-function cloneConfirmedMemoryRecord(record: PanelMemoryGovernanceRecord): PanelMemoryGovernanceRecord {
+function cloneConfirmedMemoryRecord(record: PageletMemoryGovernanceRecord): PageletMemoryGovernanceRecord {
     return {
         ...record,
         ...(record.actionPolicy ? { actionPolicy: { ...record.actionPolicy } } : {}),
@@ -101,10 +101,10 @@ function cloneConfirmedMemoryRecord(record: PanelMemoryGovernanceRecord): PanelM
 }
 
 function mergeMemoryActionRecord(
-    current: PanelMemoryGovernanceRecord,
+    current: PageletMemoryGovernanceRecord,
     next: ConfirmedMemoryRecord,
-): PanelMemoryGovernanceRecord {
-    const projectedNext = next as PanelMemoryGovernanceRecord;
+): PageletMemoryGovernanceRecord {
+    const projectedNext = next as PageletMemoryGovernanceRecord;
     if (projectedNext.actionPolicy || (
         current.actionPolicy === undefined
         && current.effect === undefined
@@ -142,6 +142,7 @@ function clonePageletDetailPayload(payload: PageletDetailPayload): PageletDetail
     if (payload.entryReason) copy.entryReason = payload.entryReason;
     if (payload.extra) {
         copy.extra = {};
+        if (payload.extra.actions) copy.extra.actions = { ...payload.extra.actions };
         if (payload.extra.connections) copy.extra.connections = [...payload.extra.connections];
         if (typeof payload.extra.markdown === "string") copy.extra.markdown = payload.extra.markdown;
         if (payload.extra.contextPager) {
@@ -267,7 +268,7 @@ function clonePageletDetailPayload(payload: PageletDetailPayload): PageletDetail
     }
     if (payload.sourcePath) copy.sourcePath = payload.sourcePath;
     if (payload.summarySaveNote) copy.summarySaveNote = payload.summarySaveNote;
-    // Reading callbacks and the latest position stay in this existing session cache only.
+    // Reading callbacks, actions and the latest position stay in this session cache only.
     if (payload.reading) copy.reading = payload.reading;
     return copy;
 }
@@ -306,12 +307,12 @@ export interface PageletMemoryLifecycleCallbacks {
     onResumeUse?: (record: ConfirmedMemoryRecord) => Promise<MemoryRecordActionResult>;
     /** Owns the permanent-action disclosure and second confirmation. */
     onForget?: (record: ConfirmedMemoryRecord) => Promise<MemoryRecordActionResult>;
-    onUndoRecentChange?: (change: PanelMemoryRecentChange) => Promise<MemoryRecordActionResult>;
+    onUndoRecentChange?: (change: PageletMemoryRecentChange) => Promise<MemoryRecordActionResult>;
     onOpenSource?: (path: string) => void;
     onOpenMemorySettings?: (targetId?: string) => void;
     resolveContextualMemory?: (
         claimIds: readonly string[],
-    ) => PanelMemoryGovernanceState | null;
+    ) => PageletMemoryGovernanceState | null;
 }
 
 export class PageletDetailView extends ItemView {
@@ -344,6 +345,7 @@ export class PageletDetailView extends ItemView {
         onDismissMemoryCandidate?: (item: ReviewQueueItem) => Promise<{ ok: boolean; message: string }>,
         memoryCallbacks: PageletMemoryLifecycleCallbacks = {},
         onViewClosed?: (view: PageletDetailView) => void,
+        private readonly isAttachmentAllowed?: (path: string) => boolean,
     ) {
         super(leaf);
         this.getLocale = getLocale;
@@ -395,8 +397,9 @@ export class PageletDetailView extends ItemView {
         this.renderer = new TabView(this.locale, {
             app: this.app,
             isViewDisplayed: () => this.isViewDisplayed(),
+            isAttachmentAllowed: this.isAttachmentAllowed,
             onConnectionNodeClick: (noteName, sourcePath) => this.openRelatedNote(noteName, sourcePath),
-            onSourcePathClick: (path) => this.openRelatedNote(path),
+            onSourcePathClick: (path) => this.openRelatedNote(path, undefined, true),
             onSaveSummaryNote: this.onSaveSummaryNote
                 ? (note) => this.saveSummaryNote(note)
                 : undefined,
@@ -583,7 +586,7 @@ export class PageletDetailView extends ItemView {
     private rehydrateContextualMemory(): void {
         if (this.contextualMemoryClaimIds.length === 0) return;
         const existing = this.payloadOptions.extra?.memoryGovernance;
-        let resolved: PanelMemoryGovernanceState | null = null;
+        let resolved: PageletMemoryGovernanceState | null = null;
         try {
             resolved = this.memoryCallbacks.resolveContextualMemory?.(
                 [...this.contextualMemoryClaimIds],
@@ -603,7 +606,7 @@ export class PageletDetailView extends ItemView {
             && contextual.records.length === this.contextualMemoryClaimIds.length;
         const candidates = existing?.candidates;
         const routedItems = existing?.routedItems;
-        const memoryGovernance: PanelMemoryGovernanceState = {
+        const memoryGovernance: PageletMemoryGovernanceState = {
             ...contextual,
             ...(candidates ? { candidates } : {}),
             ...(routedItems ? { routedItems } : {}),
@@ -679,7 +682,7 @@ export class PageletDetailView extends ItemView {
     }
 
     private async undoRecentMemoryChange(
-        change: PanelMemoryRecentChange,
+        change: PageletMemoryRecentChange,
     ): Promise<MemoryRecordActionResult> {
         const callback = this.memoryCallbacks.onUndoRecentChange;
         if (!callback) return this.memoryActionUnavailable();
@@ -711,7 +714,7 @@ export class PageletDetailView extends ItemView {
 
     private async saveSummaryNote(note: GeneratedReviewNote): Promise<WriteResult> {
         if (!this.onSaveSummaryNote) {
-            return { success: false, error: pageletT("pagelet.panel.status.error", this.locale) };
+            return { success: false, error: pageletT("pagelet.detail.status.error", this.locale) };
         }
 
         try {
@@ -731,20 +734,18 @@ export class PageletDetailView extends ItemView {
         }
     }
 
-    private openRelatedNote(noteName: string, sourcePath?: string): void {
-        const file = resolveRelatedMarkdownNote(
-            this.app,
-            noteName,
-            sourcePath ?? this.payloadOptions.sourcePath,
-        );
-        if (!file) {
-            new Notice(pageletT("pagelet.panel.status.relatedMissing", this.locale), 3000);
+    private openRelatedNote(noteName: string, sourcePath?: string, exactPath = false): void {
+        const file = exactPath
+            ? this.app.vault.getFileByPath(noteName)
+            : resolveRelatedMarkdownNote(this.app, noteName, sourcePath ?? this.payloadOptions.sourcePath);
+        if (file?.extension !== "md") {
+            new Notice(pageletT("pagelet.detail.status.relatedMissing", this.locale), 3000);
             return;
         }
         const leaf = this.app.workspace.getLeaf(false);
         if (!leaf) return;
         void leaf.openFile(file).then(() => {
-            new Notice(pageletT("pagelet.panel.status.relatedOpened", this.locale), 2500);
+            new Notice(pageletT("pagelet.detail.status.relatedOpened", this.locale), 2500);
         });
     }
 }
@@ -928,8 +929,7 @@ function normalizePageletDetailLayoutType(value: unknown): PageletDetailLayoutTy
 }
 
 function normalizeTabEntryReason(value: unknown): TabEntryReason | undefined {
-    return value === "panel-expand"
-        || value === "maintenance"
+    return value === "maintenance"
         || value === "graph-discovery"
         || value === "pattern-detection"
         || value === "default"

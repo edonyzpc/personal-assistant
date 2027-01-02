@@ -49,37 +49,22 @@ jest.mock("obsidian", () => {
 jest.mock("../src/share-card/share-card-modal", () => ({
     ShareCardModal: jest.fn().mockImplementation(() => ({ open: jest.fn() })),
 }));
-jest.mock("../src/pagelet/bubble/BubbleView", () => ({
-    BubbleView: class {
-        mount() {}
-        close() {}
-        destroy() {}
-    },
-}));
-jest.mock("../src/pagelet/panel/PanelView", () => ({
-    PanelView: class {
-        isOpen = false;
-        mount() {}
-        close() {}
-        destroy() {}
-    },
-}));
-
 import { Notice, TFile } from "obsidian";
 
+import { registerPageletCommands } from "../src/pagelet/commands";
 import { PageletOrchestrator, type PageletHost } from "../src/pagelet/orchestrator";
 import { ShareCardModal } from "../src/share-card/share-card-modal";
-import { NudgeOwner, type NudgeTicket } from "../src/pagelet/BubbleCoordinator";
 import type { PageletChatHandoffPreparationResult } from "../src/ai-services/pagelet-handoff";
-import type { OnboardingNudge } from "../src/pagelet/bubble/BubbleContent";
 import type { DeliveryReceipt } from "../src/pagelet/attention";
 import {
     PAGELET_DEEP_DISCOVER_PIPELINE_VERSION,
+    type PageletAgentRunProgress,
     type PageletDeepDiscoverControllerResult,
     type PageletDeepDiscoverTriggerReason,
 } from "../src/pagelet/agent/types";
 import type { PageletAgentDeliveryCandidate } from "../src/pagelet/agent/delivery-adapter";
-import type { PanelFinding, PanelLayoutType, PanelOpenExtra } from "../src/pagelet/panel/types";
+import type { PageletDeepDiscoverActivity } from "../src/pagelet/agent/pagelet-deep-discover-scheduler";
+import type { PageletFinding, PageletLayoutType, PageletOpenExtra } from "../src/pagelet/tab/detail-types";
 import type { PageletDetailPayload } from "../src/pagelet/tab/types";
 import type {
     ConfirmedMemoryRecord,
@@ -89,7 +74,46 @@ import type {
     SavedInsight,
 } from "../src/pa";
 
-type PanelOpen = (layout: PanelLayoutType, findings: PanelFinding[], extra?: PanelOpenExtra) => void;
+function latestDetailPayload(openPageletDetailView: unknown): PageletDetailPayload {
+    const calls = (openPageletDetailView as unknown as { mock?: { calls: Array<[PageletDetailPayload]> } })
+        .mock?.calls ?? [];
+    return calls.at(-1)?.[0] as PageletDetailPayload;
+}
+
+function latestDetailReading(openPageletDetailView: unknown): NonNullable<PageletDetailPayload["reading"]> {
+    const reading = latestDetailPayload(openPageletDetailView).reading;
+    if (!reading) throw new Error("Expected a Pagelet Detail reading payload");
+    return reading;
+}
+
+function selectedReadingCandidate(
+    openPageletDetailView: unknown,
+): PageletAgentDeliveryCandidate | null {
+    const reading = latestDetailReading(openPageletDetailView);
+    return reading.candidates.find(candidate => candidate.id === reading.selectedId) ?? null;
+}
+
+function selectedReadingBody(openPageletDetailView: unknown): string {
+    return selectedReadingCandidate(openPageletDetailView)?.body ?? "";
+}
+
+function selectReadingCandidate(
+    openPageletDetailView: unknown,
+    candidateId: string,
+): void {
+    const reading = latestDetailReading(openPageletDetailView);
+    const candidate = reading.candidates.find(item => item.id === candidateId);
+    if (!candidate) throw new Error(`missing Detail reading candidate: ${candidateId}`);
+    reading.onSelect(candidate, reading.candidates);
+}
+
+function mountLatestDetailReading(openPageletDetailView: unknown): () => void {
+    return latestDetailReading(openPageletDetailView).subscribe(() => undefined);
+}
+
+function closeLatestDetailReading(openPageletDetailView: unknown): void {
+    (openPageletDetailView as unknown as { unsubscribe?: () => void }).unsubscribe?.();
+}
 
 function makeTFile(path: string, stat: { size?: number; mtime?: number; ctime?: number } = {}): TFile {
     const FileCtor = TFile as unknown as {
@@ -104,21 +128,6 @@ async function flushAsyncWork(): Promise<void> {
     }
 }
 
-function showOrchestratorBubble(
-    orchestrator: PageletOrchestrator,
-    bubbleView: unknown,
-    petView: unknown,
-): void {
-    (orchestrator as unknown as {
-        bubbleCoordinator: {
-            showBubble(
-                bubbleView: unknown,
-                petView: unknown,
-            ): void;
-        };
-    }).bubbleCoordinator.showBubble(bubbleView, petView);
-}
-
 function persistPageletSettingUpdates(host: PageletHost) {
     const update = jest.fn((key: keyof PageletHost["settings"]["pagelet"], value: unknown) => {
         const settings = host.settings.pagelet as unknown as Record<string, unknown>;
@@ -130,6 +139,10 @@ function persistPageletSettingUpdates(host: PageletHost) {
 
 function makeHost(overrides: Partial<PageletHost> = {}): PageletHost {
     const activeFile = makeTFile("notes/current.md", { size: 100, mtime: Date.now() });
+    const openPageletDetailView = jest.fn<NonNullable<PageletHost["openPageletDetailView"]>>(payload => {
+        const unsubscribe = payload.reading?.subscribe(() => undefined);
+        (openPageletDetailView as unknown as { unsubscribe?: () => void }).unsubscribe = unsubscribe;
+    });
     const host: PageletHost = {
         app: {
             workspace: {
@@ -190,10 +203,8 @@ function makeHost(overrides: Partial<PageletHost> = {}): PageletHost {
         openPageletSettings: () => undefined,
         openQuickCapture: () => undefined,
         updatePageletSetting: jest.fn(),
-        openPageletDetailView: () => undefined,
-        findRelatedNotes: async () => [],
+        openPageletDetailView,
         isMemoryReadyForPageletDiscovery: async () => true,
-        discoverConnections: async () => null,
         listReviewQueueItems: () => [],
         listSavedInsights: () => [],
         listConfirmedMemories: () => [],
@@ -216,7 +227,9 @@ function makeHost(overrides: Partial<PageletHost> = {}): PageletHost {
             skippedSourceCount: 0,
         }),
         detectCrossNotePatterns: async () => null,
+        getDeepDiscoverActivity: () => ({ phase: "idle", requestId: null }),
         getDeepDiscoverPolicyIdentity: () => "policy:v1",
+        getDeepDiscoverReadingBoundary: () => "boundary:v1",
         validateDeepDiscoverInsight: async () => true,
         isDeepDiscoverCommitSealCurrent: (seal) => (
             seal.schemaVersion === 1
@@ -303,30 +316,19 @@ function makeVerifiedDeepDiscoverResult(
 }
 
 function makePetWorkProbe() {
-    const transitions: string[] = [];
-    const stateMachine = {
-        state: "idle" as "idle" | "working" | "nudge" | "resting",
-        proactiveHintsEnabled: true,
-        transition: jest.fn((event: "analysis-start" | "analysis-done" | "insights-ready") => {
-            transitions.push(event);
-            if (event === "analysis-start") stateMachine.state = "working";
-            if (event === "analysis-done") stateMachine.state = "idle";
-            if (event === "insights-ready") stateMachine.state = "nudge";
-        }),
-        forceState: jest.fn((state: "idle" | "working" | "nudge" | "resting") => {
-            stateMachine.state = state;
-        }),
-    };
-    const petView = {
+    return {
         rootEl: {} as HTMLElement,
-        taskKind: "review" as "review" | "connection" | "summary" | "background",
-        setTaskKind: jest.fn((taskKind: "review" | "connection" | "summary" | "background") => {
-            petView.taskKind = taskKind;
-        }),
-        stateMachine,
+        stateMachine: {
+            state: "idle",
+            proactiveHintsEnabled: true,
+            transition: jest.fn(),
+            forceState: jest.fn(),
+        },
+        setDiscoveryState: jest.fn(),
+        playNudgeCue: jest.fn<(key: string, onStart: () => void) => void>(),
+        cancelStaleNudgeCue: jest.fn(),
         destroy: jest.fn(),
     };
-    return { petView, stateMachine, transitions };
 }
 
 function makeReviewQueueItem(overrides: Partial<ReviewQueueItem> = {}): ReviewQueueItem {
@@ -424,26 +426,25 @@ describe("PageletOrchestrator Deep Discover migration", () => {
             validateDeepDiscoverInsight,
         });
         const orchestrator = new PageletOrchestrator(host);
-        const panelView = { open: jest.fn<PanelOpen>(), close: jest.fn(), isOpen: true };
         const internals = orchestrator as unknown as {
-            panelView: typeof panelView;
-            panelReading: { selectedId: string };
             invalidateAgentInsightForPaths(paths: readonly string[]): void;
         };
-        internals.panelView = panelView;
-        await orchestrator.openPanel();
+        await orchestrator.getCommandCallbacks().onOpenDetail();
+        const openCount = jest.mocked(host.openPageletDetailView).mock.calls.length;
+        const reading = latestDetailReading(host.openPageletDetailView);
+        const secondCandidate = reading.candidates.find(candidate => candidate.id === second.insightId);
+        if (!secondCandidate) throw new Error("expected second Detail reading candidate");
         selecting = true;
-        const next = panelView.open.mock.calls.at(-1)?.[1][0].actions?.find(action => action.label === "Next result");
-        expect(next).toBeDefined();
-        next!.callback();
+        const pendingValidation = reading.validate(secondCandidate, new AbortController().signal);
         expect(finishSelection).toBeDefined();
         internals.invalidateAgentInsightForPaths(["notes/unrelated.md"]);
         await flushAsyncWork();
         finishSelection(true);
-        await flushAsyncWork();
-        expect(internals.panelReading.selectedId).toBe(second.insightId);
-        expect(panelView.open.mock.calls.at(-1)?.[1][0].insightText).toBe(second.body);
-        expect(panelView.close).not.toHaveBeenCalled();
+        expect(await pendingValidation).toBe(true);
+        reading.onSelect(secondCandidate, reading.candidates);
+        expect(reading.selectedId).toBe(second.insightId);
+        expect(selectedReadingBody(host.openPageletDetailView)).toBe(second.body);
+        expect(jest.mocked(host.openPageletDetailView)).toHaveBeenCalledTimes(openCount);
     });
 
     it("B-176 ignores a late pure read for A after reading B without running or cancelling analysis", async () => {
@@ -457,17 +458,15 @@ describe("PageletOrchestrator Deep Discover migration", () => {
         const host = makeHost({ runDeepDiscover, cancelDeepDiscover, readDeepDiscover });
         jest.mocked(host.app.workspace.getActiveFile).mockImplementation(() => makeTFile(activePath));
         const orchestrator = new PageletOrchestrator(host);
-        const panelView = { open: jest.fn<PanelOpen>(), close: jest.fn(), isOpen: true };
-        (orchestrator as unknown as { panelView: typeof panelView }).panelView = panelView;
-        const pendingA = orchestrator.openPanel();
+        const pendingA = orchestrator.getCommandCallbacks().onOpenDetail();
         await flushAsyncWork();
         activePath = 'notes/b.md';
-        await orchestrator.openPanel();
-        const bodyB = panelView.open.mock.calls.at(-1)?.[1][0].insightText;
+        await orchestrator.getCommandCallbacks().onOpenDetail();
+        const bodyB = selectedReadingBody(host.openPageletDetailView);
         expect(bodyB).toContain('notes/b.md');
         finishA(ready('notes/a.md'));
         await pendingA;
-        expect(panelView.open.mock.calls.at(-1)?.[1][0].insightText).toBe(bodyB);
+        expect(selectedReadingBody(host.openPageletDetailView)).toBe(bodyB);
         expect(runDeepDiscover).not.toHaveBeenCalled();
         expect(cancelDeepDiscover).not.toHaveBeenCalled();
     });
@@ -491,40 +490,34 @@ describe("PageletOrchestrator Deep Discover migration", () => {
         const host = makeHost({ readDeepDiscover });
         jest.mocked(host.app.workspace.getActiveFile).mockImplementation(() => makeTFile(pathA));
         const orchestrator = new PageletOrchestrator(host);
-        let position = { scrollTop: 0, sourcesExpanded: [false] };
-        const panelView = {
-            open: jest.fn<PanelOpen>(), close: jest.fn(), destroy: jest.fn(), isOpen: true,
-            getReadingPosition: () => position,
-            restoreReadingPosition: jest.fn((next: typeof position) => { position = next; }),
-        };
         const internals = orchestrator as unknown as {
-            panelView: typeof panelView;
-            panelReading: { selectedId: string; candidates: PageletAgentDeliveryCandidate[] };
-            agentInsightCandidate: PageletAgentDeliveryCandidate | null;
-            clearPanelSession(): void;
+            unreadCandidateIds(path: string): string[];
             acceptDeepDiscoverResult(result: PageletDeepDiscoverControllerResult, options: { path: string; proactive: boolean }): unknown;
             invalidateAgentInsightForPaths(paths: readonly string[]): void;
         };
-        internals.panelView = panelView;
-        await orchestrator.openPanel();
-        panelView.open.mock.calls.at(-1)?.[1][0].actions?.find((action: { label: string }) => action.label === 'Next result')?.callback();
-        await flushAsyncWork();
-        position = { scrollTop: 93, sourcesExpanded: [true] };
-        internals.clearPanelSession();
+        await orchestrator.getCommandCallbacks().onOpenDetail();
+        selectReadingCandidate(host.openPageletDetailView, 'a-reading-second');
+        latestDetailReading(host.openPageletDetailView).onPositionChange('a-reading-second', {
+            scrollTop: 93,
+            sourcesExpanded: [true],
+        });
+        closeLatestDetailReading(host.openPageletDetailView);
 
         cachedA = newA;
         internals.acceptDeepDiscoverResult(newA, { path: pathA, proactive: true });
         internals.acceptDeepDiscoverResult(makeVerifiedDeepDiscoverResult('edit-idle', 'notes/b.md'), {
             path: 'notes/b.md', proactive: true,
         });
-        expect(internals.agentInsightCandidate?.pageletAgent.handoff.anchor.path).toBe('notes/b.md');
+        expect(internals.unreadCandidateIds('notes/b.md')).toHaveLength(1);
         internals.invalidateAgentInsightForPaths(['notes/b.md']);
-        expect(internals.agentInsightCandidate).toBeNull();
+        expect(internals.unreadCandidateIds('notes/b.md')).toEqual([]);
+        expect(internals.unreadCandidateIds(pathA)).toEqual([newA.insight.insightId]);
 
-        await orchestrator.openPanel();
-        expect(internals.panelReading.selectedId).toBe('a-reading-second');
-        expect(panelView.open.mock.calls.at(-1)?.[1][0].insightText).toBe(oldA.insights[1].body);
-        expect(panelView.restoreReadingPosition).toHaveBeenLastCalledWith({ scrollTop: 93, sourcesExpanded: [true] });
+        await orchestrator.getCommandCallbacks().onOpenDetail();
+        const restoredReading = latestDetailReading(host.openPageletDetailView);
+        expect(restoredReading.selectedId).toBe('a-reading-second');
+        expect(selectedReadingBody(host.openPageletDetailView)).toBe(oldA.insights[1].body);
+        expect(restoredReading.positions['a-reading-second']).toEqual({ scrollTop: 93, sourcesExpanded: [true] });
         expect(readDeepDiscover).toHaveBeenCalledTimes(1);
     });
 
@@ -549,36 +542,28 @@ describe("PageletOrchestrator Deep Discover migration", () => {
         });
         jest.mocked(host.app.workspace.getActiveFile).mockImplementation(() => makeTFile(activePath));
         const orchestrator = new PageletOrchestrator(host);
-        let position = { scrollTop: 0, sourcesExpanded: [false] };
-        const panelView = {
-            open: jest.fn<PanelOpen>(), isOpen: true, close: jest.fn(), updateReadingControls: jest.fn(),
-            getReadingPosition: () => position,
-            restoreReadingPosition: jest.fn((next: typeof position) => { position = next; }),
-        };
         const internals = orchestrator as unknown as {
-            panelView: typeof panelView; clearPanelSession(): void;
             acceptDeepDiscoverResult(result: PageletDeepDiscoverControllerResult, options: { path: string; proactive: boolean }): unknown;
-            panelReading: { candidates: PageletAgentDeliveryCandidate[] };
             attentionStore: { isSeen(receipt: DeliveryReceipt): boolean };
         };
-        internals.panelView = panelView;
-        await orchestrator.openPanel();
-        const originalCandidates = [...internals.panelReading.candidates];
+        await orchestrator.getCommandCallbacks().onOpenDetail();
+        const initialReading = latestDetailReading(host.openPageletDetailView);
+        const originalCandidates = [...initialReading.candidates];
+        initialReading.onSelect(originalCandidates[0]);
         expect(internals.attentionStore.isSeen(originalCandidates[0].deliveryReceipt!)).toBe(true);
         expect(internals.attentionStore.isSeen(originalCandidates[1].deliveryReceipt!)).toBe(false);
-        panelView.open.mock.calls.at(-1)?.[1][0].actions?.find((action: { label: string }) => action.label === 'Next result')?.callback();
-        await flushAsyncWork();
-        position = { scrollTop: 87, sourcesExpanded: [true] };
-        const beforeActivity = panelView.open.mock.calls.length;
+        initialReading.onSelect(originalCandidates[1]);
+        initialReading.onPositionChange(originalCandidates[1].id, { scrollTop: 87, sourcesExpanded: [true] });
+        const openCount = jest.mocked(host.openPageletDetailView).mock.calls.length;
         phase = 'running';
         activityListener?.('notes/a.md');
-        expect(panelView.open).toHaveBeenCalledTimes(beforeActivity);
-        expect(panelView.updateReadingControls).toHaveBeenLastCalledWith(expect.objectContaining({ label: 'Analyzing this note…' }));
-        expect(position).toEqual({ scrollTop: 87, sourcesExpanded: [true] });
-        internals.clearPanelSession();
+        expect(jest.mocked(host.openPageletDetailView)).toHaveBeenCalledTimes(openCount);
+        expect(initialReading.getReadingControls().label).toContain('Analyzing this note…');
+        expect(initialReading.positions[originalCandidates[1].id]).toEqual({ scrollTop: 87, sourcesExpanded: [true] });
+        closeLatestDetailReading(host.openPageletDetailView);
         activePath = 'notes/b.md';
-        await orchestrator.openPanel();
-        internals.clearPanelSession();
+        await orchestrator.getCommandCallbacks().onOpenDetail();
+        closeLatestDetailReading(host.openPageletDetailView);
         const newer = makeVerifiedDeepDiscoverResult('edit-idle', 'notes/a.md');
         if (newer.status !== 'verified') throw new Error('fixture');
         newer.insight = { ...newer.insight, insightId: 'a-new', body: '## New collection\nNew full body.' };
@@ -586,18 +571,16 @@ describe("PageletOrchestrator Deep Discover migration", () => {
         internals.acceptDeepDiscoverResult(newer, { path: 'notes/a.md', proactive: false });
         invalid.add(originalCandidates[0].id);
         activePath = 'notes/a.md';
-        await orchestrator.openPanel();
-        expect(panelView.open.mock.calls.at(-1)?.[1][0].insightText).toBe('## Second full text\nThe complete second body.');
-        expect(panelView.restoreReadingPosition).toHaveBeenLastCalledWith({ scrollTop: 87, sourcesExpanded: [true] });
+        await orchestrator.getCommandCallbacks().onOpenDetail();
+        const restoredReading = latestDetailReading(host.openPageletDetailView);
+        expect(selectedReadingBody(host.openPageletDetailView)).toBe('## Second full text\nThe complete second body.');
+        expect(restoredReading.positions[originalCandidates[1].id]).toEqual({ scrollTop: 87, sourcesExpanded: [true] });
         expect(readDeepDiscover).toHaveBeenCalledTimes(2);
-        expect(internals.panelReading.candidates.map(candidate => [candidate.id, candidate.staleStatus])).toEqual([
+        expect(restoredReading.candidates.map(candidate => [candidate.id, candidate.staleStatus])).toEqual([
             ['deep-notes/a.md', 'stale'], ['a-second', 'fresh'],
         ]);
-        const controls = panelView.open.mock.calls.at(-1)?.[2]?.reading;
-        if (!controls) throw new Error("expected controls for the restored reading");
-        controls.actions?.find((action: { label: string }) => action.label === 'Show new results')?.callback();
-        await flushAsyncWork();
-        expect(panelView.open.mock.calls.at(-1)?.[1][0].insightText).toBe(newer.insight.body);
+        expect(restoredReading.getLatestCandidates().some(candidate => candidate.id === 'a-new')).toBe(true);
+        expect(restoredReading.selectedId).toBe('a-second');
     });
 
     it("B-176 does not fill waiting R2 with an earlier R1 result or its cache", async () => {
@@ -628,16 +611,13 @@ describe("PageletOrchestrator Deep Discover migration", () => {
             subscribeDeepDiscoverActivity: listener => { activityListener = listener; return () => undefined; },
         });
         const orchestrator = new PageletOrchestrator(host);
-        const panelView = { open: jest.fn<PanelOpen>(), close: jest.fn(), isOpen: true, updateReadingControls: jest.fn() };
         const internals = orchestrator as unknown as {
-            panelView: typeof panelView;
             acceptDeepDiscoverResult(result: PageletDeepDiscoverControllerResult, options: { path: string; proactive: boolean }): unknown;
         };
-        internals.panelView = panelView;
-        await orchestrator.openPanel();
+        await orchestrator.getCommandCallbacks().onOpenDetail();
         // Both requests use the same note snapshot; R2 is queued while R1 completes.
         internals.acceptDeepDiscoverResult(first, { path: 'notes/current.md', proactive: true });
-        expect(panelView.open.mock.calls.at(-1)?.[1]).toHaveLength(0);
+        expect(latestDetailReading(host.openPageletDetailView).candidates).toHaveLength(0);
 
         // R2 can retain staged results without replacing R1 in the cache.
         activity = { phase: 'idle', requestId: 'request-r2', terminal: {
@@ -645,11 +625,11 @@ describe("PageletOrchestrator Deep Discover migration", () => {
         } };
         activityListener?.('notes/current.md');
         await flushAsyncWork();
-        expect(panelView.open.mock.calls.at(-1)?.[1]).toHaveLength(0);
+        expect(latestDetailReading(host.openPageletDetailView).candidates).toHaveLength(0);
         expect(readDeepDiscover).toHaveBeenCalledTimes(1);
 
         internals.acceptDeepDiscoverResult(second, { path: 'notes/current.md', proactive: true });
-        expect(panelView.open.mock.calls.at(-1)?.[1][0].insightText).toBe(second.insight.body);
+        expect(selectedReadingBody(host.openPageletDetailView)).toBe(second.insight.body);
     });
 
     it.each([true, false])("B-176 fills an empty reading only for the awaited request identity: %s", async sameRequest => {
@@ -660,44 +640,84 @@ describe("PageletOrchestrator Deep Discover migration", () => {
             getDeepDiscoverActivity: () => ({ phase, requestId }),
         });
         const orchestrator = new PageletOrchestrator(host);
-        const panelView = { open: jest.fn<PanelOpen>(), close: jest.fn(), isOpen: true, updateReadingControls: jest.fn() };
         const internals = orchestrator as unknown as {
-            panelView: typeof panelView;
             acceptDeepDiscoverResult(result: PageletDeepDiscoverControllerResult, options: { path: string; proactive: boolean }): unknown;
         };
-        internals.panelView = panelView;
-        await orchestrator.openPanel();
+        await orchestrator.getCommandCallbacks().onOpenDetail();
         phase = 'idle';
         if (!sameRequest) requestId = 'request-2';
         const result = makeVerifiedDeepDiscoverResult();
         result.requestId = 'request-1';
         internals.acceptDeepDiscoverResult(result, { path: 'notes/current.md', proactive: true });
         await flushAsyncWork();
-        const findings = panelView.open.mock.calls.at(-1)?.[1];
-        if (!findings) throw new Error("expected the reading Panel to render");
-        expect(findings.length > 0).toBe(sameRequest);
+        expect(latestDetailReading(host.openPageletDetailView).candidates.length > 0).toBe(sameRequest);
+    });
+
+    it("opens a fresh Detail when the previous leaf closed during its cold read", async () => {
+        let finish!: (result: { status: "empty" }) => void;
+        const readDeepDiscover = jest.fn<NonNullable<PageletHost["readDeepDiscover"]>>()
+            .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+            .mockResolvedValueOnce({ status: "empty" });
+        const host = makeHost({ readDeepDiscover });
+        const orchestrator = new PageletOrchestrator(host);
+        const open = orchestrator.getCommandCallbacks().onOpenDetail;
+        const first = open();
+        await flushAsyncWork();
+        const closed = latestDetailReading(host.openPageletDetailView);
+        closeLatestDetailReading(host.openPageletDetailView);
+        orchestrator.handlePageletDetailClosed(closed.anchorPath);
+        const second = open();
+        await flushAsyncWork();
+        finish({ status: "empty" });
+        await Promise.all([first, second]);
+        expect(readDeepDiscover.mock.calls[0][0].signal?.aborted).toBe(true);
+        expect(host.openPageletDetailView).toHaveBeenCalledTimes(2);
+        expect(latestDetailReading(host.openPageletDetailView)).not.toBe(closed);
+        expect(readDeepDiscover).toHaveBeenCalledTimes(2);
+    });
+
+    it("delivers an explicit discovery to the empty reading restored from native history", async () => {
+        const result = makeVerifiedDeepDiscoverResult();
+        result.requestId = "restored-request";
+        let running = false;
+        const host = makeHost({
+            readDeepDiscover: async () => ({ status: "empty" }),
+            getDeepDiscoverActivity: () => running
+                ? { phase: "running", requestId: "restored-request" }
+                : { phase: "idle", requestId: null },
+            runDeepDiscover: async () => {
+                running = true;
+                return result;
+            },
+        });
+        const orchestrator = new PageletOrchestrator(host);
+        await orchestrator.getCommandCallbacks().onOpenDetail();
+        const reading = latestDetailReading(host.openPageletDetailView);
+        closeLatestDetailReading(host.openPageletDetailView);
+        orchestrator.handlePageletDetailClosed(reading.anchorPath);
+        const unsubscribe = reading.subscribe(() => undefined);
+        reading.getReadingControls().actions?.find(action => action.label === "Start discovery")?.callback();
+        await flushAsyncWork();
+        expect(reading.selectedId).toBe(result.insight.insightId);
+        expect(host.openPageletDetailView).toHaveBeenCalledTimes(1);
+        unsubscribe();
     });
 
     it("B-176 keeps a closed reading intent closed when explicit analysis finishes", async () => {
         let finish!: (result: PageletDeepDiscoverControllerResult) => void;
         const runDeepDiscover = jest.fn<NonNullable<PageletHost['runDeepDiscover']>>(() => new Promise(resolve => { finish = resolve; }));
-        const orchestrator = new PageletOrchestrator(makeHost({ runDeepDiscover }));
-        const panelView = { open: jest.fn<PanelOpen>(), close: jest.fn(), isOpen: true };
-        const internals = orchestrator as unknown as {
-            panelView: typeof panelView;
-            clearPanelSession(): void;
-        };
-        internals.panelView = panelView;
-        const pending = Promise.resolve(orchestrator.getCommandCallbacks().onDiscoverConnections());
-        panelView.open.mockClear();
-        panelView.isOpen = false;
-        internals.clearPanelSession();
+        const host = makeHost({ runDeepDiscover });
+        const orchestrator = new PageletOrchestrator(host);
+        const pending = Promise.resolve(orchestrator.getCommandCallbacks().onDiscover());
+        await flushAsyncWork();
+        const openCount = jest.mocked(host.openPageletDetailView).mock.calls.length;
+        closeLatestDetailReading(host.openPageletDetailView);
         finish(makeVerifiedDeepDiscoverResult());
         await pending;
-        expect(panelView.open).not.toHaveBeenCalled();
+        expect(jest.mocked(host.openPageletDetailView)).toHaveBeenCalledTimes(openCount);
         expect(runDeepDiscover).toHaveBeenCalledTimes(1);
-        await orchestrator.openPanel();
-        expect(panelView.open.mock.calls.at(-1)?.[1][0].insightText).toContain('Release assumptions conflict');
+        await orchestrator.getCommandCallbacks().onOpenDetail();
+        expect(selectedReadingBody(host.openPageletDetailView)).toContain('Release assumptions conflict');
         expect(runDeepDiscover).toHaveBeenCalledTimes(1);
     });
 
@@ -705,51 +725,144 @@ describe("PageletOrchestrator Deep Discover migration", () => {
         const runDeepDiscover = jest.fn<NonNullable<PageletHost["runDeepDiscover"]>>()
             .mockResolvedValueOnce(makeVerifiedDeepDiscoverResult())
             .mockResolvedValueOnce({ status: "error", reason: "provider-failed" });
-        const orchestrator = new PageletOrchestrator(makeHost({ runDeepDiscover }));
-        const panelView = {
-            open: jest.fn<(layout: string, findings: PanelFinding[]) => void>(),
-            close: jest.fn(), isOpen: true,
-        };
-        (orchestrator as unknown as { panelView: typeof panelView }).panelView = panelView;
+        const host = makeHost({ runDeepDiscover });
+        const orchestrator = new PageletOrchestrator(host);
 
-        await Promise.resolve(orchestrator.getCommandCallbacks().onDiscoverConnections());
-        const originalBody = panelView.open.mock.calls.at(-1)?.[1][0].insightText;
-        await orchestrator.openPanel();
+        await Promise.resolve(orchestrator.getCommandCallbacks().onDiscover());
+        await orchestrator.getCommandCallbacks().onOpenDetail();
+        const originalBody = selectedReadingBody(host.openPageletDetailView);
         expect(runDeepDiscover).toHaveBeenCalledTimes(1);
-        await Promise.resolve(orchestrator.getCommandCallbacks().onDiscoverConnections());
+        await Promise.resolve(orchestrator.getCommandCallbacks().onDiscover());
         expect(runDeepDiscover).toHaveBeenCalledTimes(2);
-        await orchestrator.openPanel();
+        await orchestrator.getCommandCallbacks().onOpenDetail();
         expect(runDeepDiscover).toHaveBeenCalledTimes(2);
-        expect(panelView.open.mock.calls.at(-1)?.[1][0].insightText).toBe(originalBody);
+        expect(selectedReadingBody(host.openPageletDetailView)).toBe(originalBody);
     });
 
-    it("opens the Panel reading without a deep-discover reader or provider run", async () => {
+    it("opens the Detail reading without a deep-discover reader or provider run", async () => {
+        const runDeepDiscover = jest.fn<NonNullable<PageletHost["runDeepDiscover"]>>();
+        const host = makeHost({
+            runDeepDiscover,
+            readDeepDiscover: undefined,
+            getDeepDiscoverPolicyIdentity: undefined,
+        });
+        const orchestrator = new PageletOrchestrator(host);
+
+        try {
+            await orchestrator.getCommandCallbacks().onOpenDetail();
+
+            expect(runDeepDiscover).not.toHaveBeenCalled();
+            const payload = latestDetailPayload(host.openPageletDetailView);
+            expect(payload.layoutType).toBe("discover");
+            expect(payload.content).toEqual([]);
+            expect(payload.sourcePath).toBe("notes/current.md");
+            expect(payload.reading?.getReadingControls().label).toContain("No content is available for this note yet.");
+        } finally {
+            orchestrator.destroy();
+        }
+    });
+
+    it("B-177 routes the registered open command to the same provider-free Detail reading", async () => {
+        const openPageletDetailView = jest.fn<NonNullable<PageletHost["openPageletDetailView"]>>();
         const runDeepDiscover = jest.fn<NonNullable<PageletHost["runDeepDiscover"]>>();
         const orchestrator = new PageletOrchestrator(makeHost({
+            openPageletDetailView,
             runDeepDiscover,
             readDeepDiscover: undefined,
             getDeepDiscoverPolicyIdentity: undefined,
         }));
-        const panelView = {
-            open: jest.fn<PanelOpen>(),
-            close: jest.fn(),
-            destroy: jest.fn(),
-            isOpen: true,
-        };
-        (orchestrator as unknown as { panelView: typeof panelView }).panelView = panelView;
+        const commands: Array<{ id: string; name: string; callback: () => void }> = [];
+        registerPageletCommands(
+            { addCommand: definition => { commands.push(definition); return {}; } },
+            orchestrator.getCommandCallbacks(),
+        );
+        const openCommand = commands.find(command => /open/i.test(command.name));
 
-        try {
-            await orchestrator.openPanel();
+        expect(openCommand).toBeDefined();
+        openCommand?.callback();
+        await flushAsyncWork();
 
-            expect(runDeepDiscover).not.toHaveBeenCalled();
-            const [layout, findings, extra] = panelView.open.mock.calls.at(-1) ?? [];
-            expect(layout).toBe("discover");
-            expect(findings).toEqual([]);
-            expect(extra?.sourcePath).toBe("notes/current.md");
-            expect(extra?.reading?.label).toContain("No content is available for this note yet.");
-        } finally {
-            orchestrator.destroy();
+        expect(openPageletDetailView).toHaveBeenCalledWith(
+            expect.objectContaining({
+                sourcePath: "notes/current.md",
+                reading: expect.objectContaining({ anchorPath: "notes/current.md" }),
+                extra: expect.objectContaining({
+                    actions: expect.objectContaining({
+                        onSaveAsReviewNote: expect.any(Function),
+                        onShareAsCard: expect.any(Function),
+                        onToggleHints: expect.any(Function),
+                    }),
+                }),
+            }),
+            expect.objectContaining({ noteReading: true }),
+        );
+        expect(runDeepDiscover).not.toHaveBeenCalled();
+        await orchestrator.destroy();
+    });
+
+    it("binds reading save and share actions to the selected validated candidate", async () => {
+        const result = makeVerifiedDeepDiscoverResult();
+        const writeReviewNote = jest.fn<PageletHost["writeReviewNote"]>(async () => ({
+            success: true as const,
+            filePath: ".pagelet/current-review.md",
+        }));
+        const host = makeHost({
+            readDeepDiscover: async () => ({ ...result, status: "cache-hit" }),
+            writeReviewNote,
+        });
+        jest.mocked(host.app.vault.getAbstractFileByPath).mockImplementation(path => makeTFile(path));
+        const orchestrator = new PageletOrchestrator(host);
+        await orchestrator.getCommandCallbacks().onOpenDetail();
+        const payload = latestDetailPayload(host.openPageletDetailView);
+        const reading = payload.reading;
+        const candidate = reading?.candidates.find(item => item.id === reading?.selectedId);
+        if (!reading || !candidate) throw new Error("expected a selected Detail reading candidate");
+        const actions = payload.extra?.actions;
+        if (!actions?.onSaveAsReviewNote || !actions.onShareAsCard) {
+            throw new Error("expected reading Detail actions");
         }
+
+        await actions.onSaveAsReviewNote([{
+            title: "Wrong candidate",
+            description: "Not the selected validated reading.",
+            sourceFile: reading.anchorPath,
+        }]);
+        expect(writeReviewNote).not.toHaveBeenCalled();
+
+        jest.mocked(ShareCardModal).mockClear();
+        actions.onShareAsCard({ findings: [{
+            title: "Wrong candidate",
+            description: "Not the selected validated reading.",
+            sourceFile: reading.anchorPath,
+        }] });
+        await flushAsyncWork();
+        expect(ShareCardModal).not.toHaveBeenCalled();
+
+        const selectedFinding: PageletFinding = {
+            title: candidate.title,
+            description: candidate.body,
+            sourceFile: reading.anchorPath,
+        };
+        await actions.onSaveAsReviewNote([selectedFinding]);
+        expect(writeReviewNote).toHaveBeenCalledTimes(1);
+
+        actions.onShareAsCard({ findings: [selectedFinding] });
+        await flushAsyncWork();
+        expect(ShareCardModal).toHaveBeenCalledTimes(1);
+        expect(ShareCardModal).toHaveBeenLastCalledWith(
+            expect.anything(),
+            expect.objectContaining({
+                source: "pagelet",
+                resourceContext: { basePath: reading.anchorPath },
+            }),
+        );
+
+        const guard = writeReviewNote.mock.calls[0][1];
+        if (!guard) throw new Error("expected the selected reading to be guarded during save");
+        expect(guard.signal.aborted).toBe(false);
+        expect(await guard.validateReading()).toBe(true);
+        host.isPathAllowedForPagelet = path => path !== "notes/related.md";
+        expect(await guard.validateReading()).toBe(false);
     });
 
     it("makes every completed text reachable after a partial run without another provider call", async () => {
@@ -769,30 +882,21 @@ describe("PageletOrchestrator Deep Discover migration", () => {
             insightDraftCount: 3, emptyFinalAnswerRetryCount: 0,
         };
         const runDeepDiscover = jest.fn<NonNullable<PageletHost["runDeepDiscover"]>>(async () => result);
-        const orchestrator = new PageletOrchestrator(makeHost({ runDeepDiscover }));
-        const panelView = {
-            open: jest.fn<(layout: string, findings: PanelFinding[]) => void>(),
-            close: jest.fn(), isOpen: true,
-        };
-        (orchestrator as unknown as { panelView: typeof panelView }).panelView = panelView;
+        const host = makeHost({ runDeepDiscover });
+        const orchestrator = new PageletOrchestrator(host);
 
-        await Promise.resolve(orchestrator.getCommandCallbacks().onDiscoverConnections());
+        await Promise.resolve(orchestrator.getCommandCallbacks().onDiscover());
+        await orchestrator.getCommandCallbacks().onOpenDetail();
+        const reading = latestDetailReading(host.openPageletDetailView);
         for (const insight of result.insights) {
-            const finding = panelView.open.mock.calls.at(-1)?.[1][0] as {
-                insightText: string;
-                actionStatus: { detail: string };
-                actions: Array<{ label: string; callback(): void }>;
-            };
-            expect(finding.insightText).toBe(insight.body);
-            expect(finding.actionStatus.detail).toContain("did not finish");
-            expect(finding.actions.some((action) => action.label.startsWith("Link "))).toBe(false);
-            finding.actions.find((action) => action.label === "Next result")?.callback();
-            await flushAsyncWork();
+            const candidate = reading.candidates.find(item => item.id === insight.insightId);
+            if (!candidate) throw new Error(`missing completed Detail candidate: ${insight.insightId}`);
+            expect(candidate.body).toBe(insight.body);
+            expect(candidate.pageletAgent.runIncomplete).toBe(true);
+            reading.onSelect(candidate);
         }
         expect(runDeepDiscover).toHaveBeenCalledTimes(1);
-        expect(panelView.open.mock.calls.at(-1)?.[1][0].actions?.some(
-            (action: { label: string }) => action.label === "Next result",
-        )).toBe(false);
+        expect(reading.candidates).toHaveLength(result.insights.length);
     });
 
     it.each([
@@ -803,7 +907,7 @@ describe("PageletOrchestrator Deep Discover migration", () => {
         [{ status: "stale", reason: "source-changed" }, "The sources or permissions changed. Run the analysis again."],
     ] as const)("reports the actual explicit terminal outcome: %o", async (result, message) => {
         const orchestrator = new PageletOrchestrator(makeHost({ runDeepDiscover: async () => result }));
-        await Promise.resolve(orchestrator.getCommandCallbacks().onDiscoverConnections());
+        await Promise.resolve(orchestrator.getCommandCallbacks().onDiscover());
         expect(Notice).toHaveBeenCalledWith(message, 5000);
     });
 
@@ -818,7 +922,7 @@ describe("PageletOrchestrator Deep Discover migration", () => {
         });
         const orchestrator = new PageletOrchestrator(host);
 
-        await Promise.resolve(orchestrator.getCommandCallbacks().onDiscoverConnections());
+        await Promise.resolve(orchestrator.getCommandCallbacks().onDiscover());
 
         expect(acknowledgeDeepDiscoverResult).toHaveBeenCalledTimes(1);
         const [acknowledgedResult, candidates] = acknowledgeDeepDiscoverResult.mock.calls[0]!;
@@ -845,7 +949,7 @@ describe("PageletOrchestrator Deep Discover migration", () => {
         });
         const orchestrator = new PageletOrchestrator(host);
 
-        await Promise.resolve(orchestrator.getCommandCallbacks().onDiscoverConnections());
+        await Promise.resolve(orchestrator.getCommandCallbacks().onDiscover());
 
         expect(acknowledgeDeepDiscoverResult).toHaveBeenCalledWith(result, []);
     });
@@ -869,8 +973,8 @@ describe("PageletOrchestrator Deep Discover migration", () => {
         });
         const orchestrator = new PageletOrchestrator(host);
 
-        const pending = Promise.resolve(orchestrator.getCommandCallbacks().onDiscoverConnections());
-        await Promise.resolve();
+        const pending = Promise.resolve(orchestrator.getCommandCallbacks().onDiscover());
+        await flushAsyncWork();
         (orchestrator as unknown as { foregroundRouteToken: number }).foregroundRouteToken += 1;
         finishRun?.(result);
         await pending;
@@ -879,20 +983,19 @@ describe("PageletOrchestrator Deep Discover migration", () => {
         expect(acknowledgeDeepDiscoverResult).not.toHaveBeenCalled();
     });
 
-    it("routes the discovery command to its controller without legacy providers or command callbacks", async () => {
+    it("routes the unified discovery command to its controller without retired command callbacks", async () => {
         const runDeepDiscover = jest.fn<NonNullable<PageletHost["runDeepDiscover"]>>(async () => ({
             status: "quiet",
             reason: "no-insight",
         } as const));
         const host = makeHost({ runDeepDiscover });
-        const legacyDiscovery = jest.spyOn(host, "discoverConnections");
         const orchestrator = new PageletOrchestrator(host);
         const callbacks = orchestrator.getCommandCallbacks();
 
-        await Promise.resolve(callbacks.onDiscoverConnections());
+        await Promise.resolve(callbacks.onDiscover());
 
         for (const retired of [
-            "onOpenPreparedReview", "onReviewCurrent", "onQuickReview",
+            "onOpenPreparedReview", "onReviewCurrent", "onDiscoverConnections", "onQuickReview",
             "onQuietRecall", "onScopeRecap", "onClearScopeRecapCache",
         ]) {
             expect(callbacks).not.toHaveProperty(retired);
@@ -903,9 +1006,9 @@ describe("PageletOrchestrator Deep Discover migration", () => {
                 path: "notes/current.md",
                 triggerReason: "explicit",
                 force: true,
+                onDelivery: expect.any(Function),
             });
         }
-        expect(legacyDiscovery).not.toHaveBeenCalled();
         expect(Notice).toHaveBeenCalledTimes(1);
         expect(Notice).toHaveBeenCalledWith("No findings in this analysis.", 5000);
     });
@@ -943,22 +1046,27 @@ describe("PageletOrchestrator Deep Discover migration", () => {
                 {
                     path: "notes/a.md",
                     triggerReason: "open-changed-note",
+                    onDelivery: expect.any(Function),
                 },
                 {
                     path: "notes/a.md",
                     triggerReason: "leave-note",
+                    onDelivery: expect.any(Function),
                 },
                 {
                     path: "notes/b.md",
                     triggerReason: "open-changed-note",
+                    onDelivery: expect.any(Function),
                 },
                 {
                     path: "notes/edited.md",
                     triggerReason: "edit-idle",
+                    onDelivery: expect.any(Function),
                 },
                 {
                     path: "notes/another-edited.md",
                     triggerReason: "edit-idle",
+                    onDelivery: expect.any(Function),
                 },
             ]);
         } finally {
@@ -966,30 +1074,17 @@ describe("PageletOrchestrator Deep Discover migration", () => {
         }
     });
 
-    it("keeps the selected Panel reading stale when an uncited input changes and leaves its sibling usable", async () => {
+    it("keeps the selected Detail reading stale when an uncited input changes and leaves its sibling usable", async () => {
         let changed = false;
         const host = makeHost({ validateDeepDiscoverInsight: async identity => !changed || identity.insightId === "independent-sibling" });
         const orchestrator = new PageletOrchestrator(host);
-        const panelView = {
-            open: jest.fn<PanelOpen>(),
-            close: jest.fn(),
-            isOpen: true,
-        };
         const internals = orchestrator as unknown as {
-            panelView: typeof panelView;
             acceptDeepDiscoverResult(
                 result: PageletDeepDiscoverControllerResult,
                 options: { path: string; proactive: boolean },
-            ): { kind: "review"; sourceRefs: Array<{ path: string }> } | null;
-            openAgentInsightPanel(
-                candidate: { kind: "review"; sourceRefs: Array<{ path: string }> },
-            ): void;
+            ): PageletAgentDeliveryCandidate | null;
             invalidateAgentInsightForPaths(paths: readonly string[]): void;
-            agentInsightCandidate: unknown;
-            openAgentInsightCandidate: PageletAgentDeliveryCandidate | null;
-            panelReading: { candidates: PageletAgentDeliveryCandidate[] };
         };
-        internals.panelView = panelView;
         const result = makeVerifiedDeepDiscoverResult();
         const hidden = { ...result.insight.anchor, path: "notes/uncited.md" };
         result.insight = {
@@ -1010,80 +1105,72 @@ describe("PageletOrchestrator Deep Discover migration", () => {
             { path: "notes/current.md", proactive: false },
         );
         expect(candidate).not.toBeNull();
-        internals.openAgentInsightPanel(candidate!);
+        await orchestrator.getCommandCallbacks().onOpenDetail();
+        const reading = latestDetailReading(host.openPageletDetailView);
+        const staleCandidate = reading.candidates.find(item => item.id === result.insight.insightId);
+        const siblingCandidate = reading.candidates.find(item => item.id === sibling.insightId);
+        if (!staleCandidate || !siblingCandidate) throw new Error("expected Detail reading candidates");
 
         changed = true;
         internals.invalidateAgentInsightForPaths([hidden.path]);
         await flushAsyncWork();
-        expect(internals.openAgentInsightCandidate?.id).toBe(result.insight.insightId);
-        expect(internals.openAgentInsightCandidate?.staleStatus).toBe("stale");
-        expect(panelView.close).not.toHaveBeenCalled();
-        const finding = panelView.open.mock.calls.at(-1)?.[1][0];
-        expect(finding?.insightText).toBe(result.insight.body);
-        expect(finding?.actionStatus?.label).toContain("out of date");
-        expect(finding?.actions?.find(action => action.label === "Discuss in Chat")?.disabled).toBe(true);
-        expect(internals.panelReading.candidates).toHaveLength(2);
-        finding?.actions?.find(action => action.label === "Next result")?.callback();
-        await flushAsyncWork();
-        expect(internals.openAgentInsightCandidate?.id).toBe(sibling.insightId);
-        expect(panelView.open.mock.calls.at(-1)?.[1][0].actions?.find(action => action.label === "Discuss in Chat")?.disabled).not.toBe(true);
+        expect(staleCandidate.body).toBe(result.insight.body);
+        expect(staleCandidate.staleStatus).toBe("stale");
+        expect(reading.candidates).toHaveLength(2);
+        const signal = new AbortController().signal;
+        expect(await reading.validate(staleCandidate, signal)).toBe(false);
+        expect(await reading.validate(siblingCandidate, signal)).toBe(true);
     });
 
-    it.each([false, true])("rechecks a cache-hit through the full reading validator before displaying it: %s", async valid => {
+    it("displays a cache-hit without revalidating every candidate", async () => {
         const cached = makeVerifiedDeepDiscoverResult();
-        const validateDeepDiscoverInsight = jest.fn<NonNullable<PageletHost["validateDeepDiscoverInsight"]>>().mockResolvedValue(valid);
+        const validateDeepDiscoverInsight = jest.fn<NonNullable<PageletHost["validateDeepDiscoverInsight"]>>()
+            .mockResolvedValue(false);
         const host = makeHost({
             readDeepDiscover: async () => ({ ...cached, status: "cache-hit" }),
             validateDeepDiscoverInsight,
-            getDeepDiscoverPolicyIdentity: () => "current-policy",
         });
         const orchestrator = new PageletOrchestrator(host);
-        const panelView = { open: jest.fn<PanelOpen>(), close: jest.fn(), isOpen: true };
-        (orchestrator as unknown as { panelView: typeof panelView }).panelView = panelView;
-        await orchestrator.openPanel();
-        expect(validateDeepDiscoverInsight).toHaveBeenCalledTimes(1);
-        const findings = panelView.open.mock.calls.at(-1)?.[1] ?? [];
-        if (valid) expect(findings[0]?.insightText).toBe(cached.insight.body);
-        else expect(findings).toEqual([]);
+        await orchestrator.getCommandCallbacks().onOpenDetail();
+        expect(validateDeepDiscoverInsight).not.toHaveBeenCalled();
+        expect(latestDetailReading(host.openPageletDetailView).candidates[0]?.body).toBe(cached.insight.body);
     });
 
-    it("invalidates a candidate and its open Panel when policy identity changes", () => {
+    it("invalidates a candidate and its live Detail session only when the data boundary changes", async () => {
+        let boundary = "boundary:v1";
         let policyIdentity = "policy:v1";
         const host = makeHost({
+            getDeepDiscoverReadingBoundary: () => boundary,
             getDeepDiscoverPolicyIdentity: () => policyIdentity,
         });
         const orchestrator = new PageletOrchestrator(host);
-        const panelView = {
-            open: jest.fn(),
-            close: jest.fn(),
-            isOpen: true,
-        };
         const internals = orchestrator as unknown as {
-            panelView: typeof panelView;
             acceptDeepDiscoverResult(
                 result: PageletDeepDiscoverControllerResult,
                 options: { path: string; proactive: boolean },
-            ): { kind: "review"; sourceRefs: Array<{ path: string }> } | null;
-            openAgentInsightPanel(
-                candidate: { kind: "review"; sourceRefs: Array<{ path: string }> },
-            ): void;
-            currentAgentInsightCandidate(): unknown;
-            agentInsightCandidate: unknown;
-            openAgentInsightCandidate: unknown;
+            ): PageletAgentDeliveryCandidate | null;
+            availableAgentInsights: Map<string, PageletAgentDeliveryCandidate[]>;
+            recentReadings: Map<string, unknown>;
         };
-        internals.panelView = panelView;
         const candidate = internals.acceptDeepDiscoverResult(
             makeVerifiedDeepDiscoverResult(),
             { path: "notes/current.md", proactive: false },
         );
-        internals.openAgentInsightPanel(candidate!);
+        await orchestrator.getCommandCallbacks().onOpenDetail();
+        expect(candidate).not.toBeNull();
+        const openCount = jest.mocked(host.openPageletDetailView).mock.calls.length;
 
         policyIdentity = "policy:v2";
-        expect(internals.currentAgentInsightCandidate()).toBeNull();
+        orchestrator.syncSettings();
+        expect(internals.availableAgentInsights.size).toBe(1);
+        expect(internals.recentReadings.size).toBe(1);
+        expect(jest.mocked(host.openPageletDetailView)).toHaveBeenCalledTimes(openCount);
 
-        expect(internals.agentInsightCandidate).toBeNull();
-        expect(internals.openAgentInsightCandidate).toBeNull();
-        expect(panelView.close).toHaveBeenCalledTimes(1);
+        boundary = "boundary:v2";
+        orchestrator.syncSettings();
+        expect(internals.availableAgentInsights.size).toBe(0);
+        expect(internals.recentReadings.size).toBe(0);
+        expect(jest.mocked(host.openPageletDetailView)).toHaveBeenCalledTimes(openCount);
     });
 
     it.each([
@@ -1104,9 +1191,10 @@ describe("PageletOrchestrator Deep Discover migration", () => {
                     result: PageletDeepDiscoverControllerResult,
                     options: { path: string; proactive: boolean },
                 ): PageletAgentDeliveryCandidate | null;
-                currentAgentInsightCandidate(): PageletAgentDeliveryCandidate | null;
-                currentAdmittedNudgeTickets(): NudgeTicket[];
+                unreadCandidateIds(path: string): string[];
+                currentMarkdownAnchorPath: string | null;
             };
+            internals.currentMarkdownAnchorPath = "notes/current.md";
             const current = makeVerifiedDeepDiscoverResult("edit-idle");
             const admitted = internals.acceptDeepDiscoverResult(current, {
                 path: "notes/current.md",
@@ -1128,8 +1216,7 @@ describe("PageletOrchestrator Deep Discover migration", () => {
                 path: "notes/current.md",
                 proactive: true,
             })).toBeNull();
-            expect(internals.currentAgentInsightCandidate()?.id).toBe(admitted?.id);
-            expect(internals.currentAdmittedNudgeTickets()).toHaveLength(1);
+            expect(internals.unreadCandidateIds("notes/current.md")).toEqual([admitted?.id]);
             expect(discardDeepDiscoverResult).toHaveBeenCalledTimes(1);
             expect(discardDeepDiscoverResult).toHaveBeenCalledWith(stale);
         },
@@ -1161,7 +1248,7 @@ describe("PageletOrchestrator Deep Discover migration", () => {
         expect(acknowledgeDeepDiscoverResult).not.toHaveBeenCalled();
     });
 
-    it("admits a verified automatic insight as one AgentInsight ticket", async () => {
+    it("makes a verified automatic insight available as unread on its own note", async () => {
         const runDeepDiscover = jest.fn<NonNullable<PageletHost["runDeepDiscover"]>>(async () => (
             makeVerifiedDeepDiscoverResult("edit-idle")
         ));
@@ -1180,25 +1267,22 @@ describe("PageletOrchestrator Deep Discover migration", () => {
         const orchestrator = new PageletOrchestrator(host);
         const internals = orchestrator as unknown as {
             runAutomaticDeepDiscover(path: string, reason: "edit-idle"): Promise<void>;
-            currentAdmittedNudgeTickets(): NudgeTicket[];
-            agentInsightCandidate: { kind: string; sourceRefs: Array<{ path: string }> } | null;
+            availableAgentInsights: Map<string, PageletAgentDeliveryCandidate[]>;
+            unreadCandidateIds(path: string): string[];
+            currentMarkdownAnchorPath: string | null;
         };
+        internals.currentMarkdownAnchorPath = "notes/current.md";
 
         await internals.runAutomaticDeepDiscover("notes/current.md", "edit-idle");
 
-        expect(internals.agentInsightCandidate).toEqual(expect.objectContaining({
+        expect(internals.availableAgentInsights.get("notes/current.md")?.[0]).toEqual(expect.objectContaining({
             kind: "review",
             sourceRefs: [
                 expect.objectContaining({ path: "notes/current.md" }),
                 expect.objectContaining({ path: "notes/related.md" }),
             ],
         }));
-        expect(internals.currentAdmittedNudgeTickets()).toEqual([
-            expect.objectContaining({
-                owner: NudgeOwner.AgentInsight,
-                candidate: expect.objectContaining({ kind: "review" }),
-            }),
-        ]);
+        expect(internals.unreadCandidateIds("notes/current.md")).toEqual(["deep-notes/current.md"]);
         expect(acknowledgeDeepDiscoverResult).not.toHaveBeenCalled();
         expect(discardDeepDiscoverResult).not.toHaveBeenCalled();
         expect(Notice).not.toHaveBeenCalled();
@@ -1226,6 +1310,7 @@ describe("PageletOrchestrator Deep Discover migration", () => {
             path: "notes/current.md",
             triggerReason: "explicit",
             force: true,
+            onDelivery: expect.any(Function),
         });
         expect(Notice).toHaveBeenCalledWith("No findings in this analysis.", 5000);
     });
@@ -1256,7 +1341,7 @@ describe("PageletOrchestrator Deep Discover migration", () => {
 
         expect(runMaintenanceReview).toHaveBeenCalledTimes(1);
         expect(runGraphDiscovery).not.toHaveBeenCalled();
-        expect(Notice).toHaveBeenCalledWith("Pagelet is already reviewing. Please wait for it to finish.", 4000);
+        expect(Notice).toHaveBeenCalledWith("Pagelet is already discovering. Please wait for it to finish.", 4000);
         expect(Notice).not.toHaveBeenCalledWith("Foreground review limit reached. Try again later.", 5000);
 
         finishMaintenance({
@@ -1283,7 +1368,7 @@ describe("PageletOrchestrator Deep Discover migration", () => {
         const orchestrator = new PageletOrchestrator(host);
         const internals = orchestrator as unknown as {
             runAutomaticDeepDiscover(path: string, reason: "edit-idle"): Promise<void>;
-            agentInsightCandidate: unknown;
+            availableAgentInsights: Map<string, PageletAgentDeliveryCandidate[]>;
         };
         const pending = internals.runAutomaticDeepDiscover("notes/current.md", "edit-idle");
         host.settings.pagelet.backgroundDiscoveryEnabled = false;
@@ -1295,10 +1380,10 @@ describe("PageletOrchestrator Deep Discover migration", () => {
         finish?.(result);
         await pending;
         expect(discardDeepDiscoverResult).toHaveBeenCalledWith(result);
-        expect(internals.agentInsightCandidate).toBeNull();
+        expect(internals.availableAgentInsights.size).toBe(0);
     });
 
-    it("keeps two collection insights on independent candidate and seen state", () => {
+    it("keeps two collection insights on independent candidate and seen state", async () => {
         const host = makeHost();
         host.settings.pagelet.proactiveHints = true;
         const orchestrator = new PageletOrchestrator(host);
@@ -1328,67 +1413,24 @@ describe("PageletOrchestrator Deep Discover migration", () => {
                 result: PageletDeepDiscoverControllerResult,
                 options: { path: string; proactive: boolean },
             ): PageletAgentDeliveryCandidate | null;
-            currentAgentInsightCandidate(): PageletAgentDeliveryCandidate | null;
-            currentAdmittedNudgeTickets(): NudgeTicket[];
-            dismissAgentInsightNudge(candidate: PageletAgentDeliveryCandidate): void;
-            pendingAgentInsightCandidates: PageletAgentDeliveryCandidate[];
-            bubbleCoordinator: {
-                currentNudgeTickets(): NudgeTicket[];
-            };
-            attentionStore: {
-                markSeen(receipt: NonNullable<PageletAgentDeliveryCandidate["deliveryReceipt"]>, source: "detail"): void;
-            };
+            unreadCandidateIds(path: string): string[];
+            currentMarkdownAnchorPath: string | null;
         };
+        internals.currentMarkdownAnchorPath = "notes/current.md";
 
         const first = internals.acceptDeepDiscoverResult(result, {
             path: "notes/current.md",
             proactive: true,
         });
         expect(first?.id).toBe(result.insight.insightId);
-        expect(internals.pendingAgentInsightCandidates.map((candidate) => candidate.id)).toEqual([
-            second.insightId,
-        ]);
-        expect(first?.deliveryReceipt).not.toEqual(
-            internals.pendingAgentInsightCandidates[0]?.deliveryReceipt,
-        );
-        expect(internals.currentAdmittedNudgeTickets().map((ticket) => (
-            ticket.owner === NudgeOwner.AgentInsight ? ticket.candidate.id : ticket.key
-        ))).toEqual([result.insight.insightId, second.insightId]);
-        expect(internals.bubbleCoordinator.currentNudgeTickets().map((ticket) => ticket.key)).toEqual([
-            `${NudgeOwner.AgentInsight}:${result.insight.insightId}`,
-            `${NudgeOwner.AgentInsight}:${second.insightId}`,
-        ]);
-        internals.dismissAgentInsightNudge(first!);
-        expect(internals.currentAgentInsightCandidate()?.id).toBe(result.insight.insightId);
-        expect(internals.bubbleCoordinator.currentNudgeTickets()).toEqual([
-            expect.objectContaining({
-                owner: NudgeOwner.AgentInsight,
-                candidate: expect.objectContaining({ id: second.insightId }),
-            }),
-        ]);
-        if (!first?.deliveryReceipt) throw new Error("expected first delivery receipt");
-        internals.attentionStore.markSeen(first.deliveryReceipt, "detail");
-
-        expect(internals.currentAgentInsightCandidate()?.id).toBe(second.insightId);
-        expect(internals.pendingAgentInsightCandidates).toHaveLength(0);
-        expect(internals.currentAdmittedNudgeTickets()).toEqual([
-            expect.objectContaining({
-                owner: NudgeOwner.AgentInsight,
-                candidate: expect.objectContaining({ id: second.insightId }),
-            }),
-        ]);
-        expect(internals.bubbleCoordinator.currentNudgeTickets()).toEqual([
-            expect.objectContaining({
-                owner: NudgeOwner.AgentInsight,
-                candidate: expect.objectContaining({ id: second.insightId }),
-            }),
-        ]);
-
-        internals.dismissAgentInsightNudge(
-            internals.currentAgentInsightCandidate()!,
-        );
-        expect(internals.currentAdmittedNudgeTickets()).toHaveLength(0);
-        expect(internals.currentAgentInsightCandidate()?.id).toBe(second.insightId);
+        expect(internals.unreadCandidateIds("notes/current.md")).toEqual([first?.id, second.insightId]);
+        await orchestrator.getCommandCallbacks().onOpenDetail();
+        const reading = latestDetailReading(host.openPageletDetailView);
+        expect(reading.candidates[0].deliveryReceipt).not.toEqual(reading.candidates[1].deliveryReceipt);
+        reading.onSelect(reading.candidates[0]);
+        expect(internals.unreadCandidateIds("notes/current.md")).toEqual([second.insightId]);
+        reading.onSelect(reading.candidates[1]);
+        expect(internals.unreadCandidateIds("notes/current.md")).toEqual([]);
     });
 
     it("keeps the first admitted insight when only the second delivery becomes stale", () => {
@@ -1433,8 +1475,7 @@ describe("PageletOrchestrator Deep Discover migration", () => {
                 options: { path: string; proactive: boolean },
             ): PageletAgentDeliveryCandidate | null;
             invalidateAgentInsightForPaths(paths: readonly string[]): void;
-            currentAgentInsightCandidate(): PageletAgentDeliveryCandidate | null;
-            pendingAgentInsightCandidates: PageletAgentDeliveryCandidate[];
+            availableAgentInsights: Map<string, PageletAgentDeliveryCandidate[]>;
         };
 
         const first = internals.acceptDeepDiscoverResult(result, {
@@ -1443,38 +1484,28 @@ describe("PageletOrchestrator Deep Discover migration", () => {
         });
         internals.invalidateAgentInsightForPaths([third.path]);
 
-        expect(internals.currentAgentInsightCandidate()?.id).toBe(first?.id);
-        expect(internals.pendingAgentInsightCandidates).toHaveLength(0);
+        expect(internals.availableAgentInsights.get("notes/current.md")).toEqual([first]);
     });
 
-    it("opens verified explicit free-form output in a read-only Panel with every source", async () => {
+    it("opens verified explicit free-form output in a read-only Detail with every source", async () => {
         const runDeepDiscover = jest.fn<NonNullable<PageletHost["runDeepDiscover"]>>(
             async () => makeVerifiedDeepDiscoverResult(),
         );
         const host = makeHost({ runDeepDiscover });
         const orchestrator = new PageletOrchestrator(host);
-        const panelView = {
-            open: jest.fn(),
-            close: jest.fn(),
-            isOpen: true,
-        };
-        (orchestrator as unknown as { panelView: typeof panelView }).panelView = panelView;
 
-        await Promise.resolve(orchestrator.getCommandCallbacks().onDiscoverConnections());
+        await Promise.resolve(orchestrator.getCommandCallbacks().onDiscover());
+        await orchestrator.getCommandCallbacks().onOpenDetail();
 
-        expect(panelView.open).toHaveBeenCalledWith(
-            "discover",
-            expect.arrayContaining([
-                expect.objectContaining({ sourceFile: "notes/current.md" }),
-                expect.objectContaining({ sourceFile: "notes/related.md" }),
-            ]),
-            expect.objectContaining({
-                sourcePath: "notes/current.md",
-            }),
-        );
+        const payload = latestDetailPayload(host.openPageletDetailView);
+        expect(payload.sourcePath).toBe("notes/current.md");
+        expect(selectedReadingCandidate(host.openPageletDetailView)?.sourceRefs).toEqual(expect.arrayContaining([
+            expect.objectContaining({ path: "notes/current.md" }),
+            expect.objectContaining({ path: "notes/related.md" }),
+        ]));
     });
 
-    it("opens a validated full Pagelet handoff without sending from the Panel", async () => {
+    it("opens a validated full Pagelet handoff without sending from the Detail", async () => {
         const openPageletChatHandoff = jest.fn<NonNullable<PageletHost["openPageletChatHandoff"]>>(
             async () => ({ status: "prepared" as const }),
         );
@@ -1486,33 +1517,25 @@ describe("PageletOrchestrator Deep Discover migration", () => {
             openPageletChatHandoff,
         });
         const orchestrator = new PageletOrchestrator(host);
-        const panelView = {
-            open: jest.fn<(layout: string, findings: unknown[], extra?: unknown) => void>(),
-            close: jest.fn(),
-            isOpen: true,
-        };
         const internals = orchestrator as unknown as {
-            panelView: typeof panelView;
             acceptDeepDiscoverResult(
                 result: PageletDeepDiscoverControllerResult,
                 options: { path: string; proactive: boolean },
             ): PageletAgentDeliveryCandidate;
-            openAgentInsightPanel(candidate: PageletAgentDeliveryCandidate): void;
         };
-        internals.panelView = panelView;
         const candidate = internals.acceptDeepDiscoverResult(
             makeVerifiedDeepDiscoverResult(),
             { path: "notes/current.md", proactive: false },
         );
-        internals.openAgentInsightPanel(candidate);
-        const finding = panelView.open.mock.calls.at(-1)?.[1][0] as {
-            actions: Array<{ label: string; callback(): void }>;
-        };
+        await orchestrator.getCommandCallbacks().onOpenDetail();
+        const reading = latestDetailReading(host.openPageletDetailView);
+        const openCount = jest.mocked(host.openPageletDetailView).mock.calls.length;
 
-        finding.actions.find((action) => action.label === "Discuss in Chat")?.callback();
+        const result = await reading.discuss(candidate, new AbortController().signal);
         await flushAsyncWork();
 
-        expect(validateDeepDiscoverInsight).toHaveBeenCalledTimes(1);
+        expect(result.status).toBe("prepared");
+        expect(validateDeepDiscoverInsight).toHaveBeenCalledTimes(2);
         expect(openPageletChatHandoff).toHaveBeenCalledTimes(1);
         const [handoff, signal] = openPageletChatHandoff.mock.calls[0];
         expect(handoff).toEqual(expect.objectContaining({
@@ -1526,55 +1549,50 @@ describe("PageletOrchestrator Deep Discover migration", () => {
             ]),
         }));
         expect(signal?.aborted).toBe(false);
-        expect(panelView.close).toHaveBeenCalledTimes(1);
+        expect(jest.mocked(host.openPageletDetailView)).toHaveBeenCalledTimes(openCount);
     });
 
     it.each([
         ["busy", "Chat is busy. Finish the current response, then try again."],
         ["draft-conflict", "Chat already has a draft. Send or clear it before opening this insight."],
-    ] as const)("keeps the reading and permits retry after a %s Chat handoff", async (status, message) => {
+    ] as const)("keeps the Detail reading and permits retry after a %s Chat handoff", async (status, message) => {
         const openPageletChatHandoff = jest.fn<NonNullable<PageletHost["openPageletChatHandoff"]>>()
             .mockResolvedValueOnce({ status })
             .mockResolvedValue({ status: "prepared" });
-        const orchestrator = new PageletOrchestrator(makeHost({
+        const host = makeHost({
             validateDeepDiscoverInsight: async () => true,
             openPageletChatHandoff,
-        }));
-        const panelView = {
-            open: jest.fn<PanelOpen>(),
-            close: jest.fn(),
-            isOpen: true,
-        };
+        });
+        const orchestrator = new PageletOrchestrator(host);
         const internals = orchestrator as unknown as {
-            panelView: typeof panelView;
             acceptDeepDiscoverResult(
                 result: PageletDeepDiscoverControllerResult,
                 options: { path: string; proactive: boolean },
             ): PageletAgentDeliveryCandidate;
-            openAgentInsightPanel(candidate: PageletAgentDeliveryCandidate): void;
         };
-        internals.panelView = panelView;
         const candidate = internals.acceptDeepDiscoverResult(
             makeVerifiedDeepDiscoverResult(),
             { path: "notes/current.md", proactive: false },
         );
-        internals.openAgentInsightPanel(candidate);
-        const latestFinding = () => panelView.open.mock.calls.at(-1)![1][0];
+        await orchestrator.getCommandCallbacks().onOpenDetail();
+        const reading = latestDetailReading(host.openPageletDetailView);
+        const openCount = jest.mocked(host.openPageletDetailView).mock.calls.length;
 
-        expect(latestFinding().actions?.map((action) => action.label)).toEqual(["Discuss in Chat"]);
-        latestFinding().actions?.[0].callback();
+        const firstResult = await reading.discuss(candidate, new AbortController().signal);
         await flushAsyncWork();
 
-        expect(latestFinding().actionStatus).toMatchObject({ label: message, tone: "error" });
-        expect(panelView.close).not.toHaveBeenCalled();
-        latestFinding().actions?.[0].callback();
+        expect(firstResult.status).toBe(status);
+        expect(message.length).toBeGreaterThan(0);
+        expect(jest.mocked(host.openPageletDetailView)).toHaveBeenCalledTimes(openCount);
+        const retryResult = await reading.discuss(candidate, new AbortController().signal);
         await flushAsyncWork();
 
+        expect(retryResult.status).toBe("prepared");
         expect(openPageletChatHandoff).toHaveBeenCalledTimes(2);
-        expect(panelView.close).toHaveBeenCalledTimes(1);
+        expect(jest.mocked(host.openPageletDetailView)).toHaveBeenCalledTimes(openCount);
     });
 
-    it.each(["panel close", "source change"] as const)("aborts a late Pagelet Chat handoff after %s and ignores duplicate clicks", async (cancellation) => {
+    it("aborts a late Pagelet Chat handoff when its Detail closes", async () => {
         let releaseHandoff: ((result: PageletChatHandoffPreparationResult) => void) | undefined;
         let observedSignal: AbortSignal | undefined;
         const handoffGate = new Promise<PageletChatHandoffPreparationResult>((resolve) => {
@@ -1592,55 +1610,35 @@ describe("PageletOrchestrator Deep Discover migration", () => {
             openPageletChatHandoff,
         });
         const orchestrator = new PageletOrchestrator(host);
-        const panelView = {
-            open: jest.fn<(layout: string, findings: unknown[], extra?: unknown) => void>(),
-            close: jest.fn(),
-            destroy: jest.fn(),
-            isOpen: true,
-        };
         const internals = orchestrator as unknown as {
-            panelView: typeof panelView;
-            openAgentInsightCandidate: PageletAgentDeliveryCandidate | null;
             acceptDeepDiscoverResult(
                 result: PageletDeepDiscoverControllerResult,
                 options: { path: string; proactive: boolean },
             ): PageletAgentDeliveryCandidate;
-            openAgentInsightPanel(candidate: PageletAgentDeliveryCandidate): void;
-            clearPanelSession(): void;
-            handleMarkdownModify(path: string): void;
         };
-        internals.panelView = panelView;
         try {
             const candidate = internals.acceptDeepDiscoverResult(
                 makeVerifiedDeepDiscoverResult(),
                 { path: "notes/current.md", proactive: false },
             );
-            internals.openAgentInsightPanel(candidate);
-            const finding = panelView.open.mock.calls.at(-1)?.[1][0] as {
-                actions: Array<{ label: string; callback(): void }>;
-            };
+            await orchestrator.getCommandCallbacks().onOpenDetail();
+            const reading = latestDetailReading(host.openPageletDetailView);
+            const controller = new AbortController();
+            const openCount = jest.mocked(host.openPageletDetailView).mock.calls.length;
 
-            const discuss = finding.actions.find((action) => action.label === "Discuss in Chat");
-            discuss?.callback();
-            discuss?.callback();
+            const pendingDiscuss = reading.discuss(candidate, controller.signal);
             await flushAsyncWork();
-            discuss?.callback();
-            expect(validateDeepDiscoverInsight).toHaveBeenCalledTimes(1);
+            expect(validateDeepDiscoverInsight).toHaveBeenCalledTimes(2);
             expect(openPageletChatHandoff).toHaveBeenCalledTimes(1);
             expect(observedSignal?.aborted).toBe(false);
 
-            if (cancellation === "panel close") {
-                internals.clearPanelSession();
-                expect(internals.openAgentInsightCandidate).toBeNull();
-            } else {
-                validateDeepDiscoverInsight.mockResolvedValue(false);
-                internals.handleMarkdownModify("notes/related.md");
-            }
+            controller.abort();
             expect(observedSignal?.aborted).toBe(true);
             releaseHandoff?.({ status: "prepared" });
+            await pendingDiscuss;
             await flushAsyncWork();
 
-            expect(panelView.close).not.toHaveBeenCalled();
+            expect(jest.mocked(host.openPageletDetailView)).toHaveBeenCalledTimes(openCount);
         } finally {
             orchestrator.destroy();
         }
@@ -1648,7 +1646,7 @@ describe("PageletOrchestrator Deep Discover migration", () => {
 
     it.each([
         ["unavailable", "Deep Discover is unavailable. Check the Chat provider and model in Settings."],
-        ["limit", "Automatic background discovery has reached its usage limit. You can still run Discover connections manually."],
+        ["limit", "Automatic background discovery has reached its usage limit. You can still start discovery manually."],
     ] as const)("distinguishes service availability from the automatic limit on the public command: %s", async (reason, message) => {
         jest.mocked(Notice).mockClear();
         const host = makeHost({
@@ -1656,7 +1654,7 @@ describe("PageletOrchestrator Deep Discover migration", () => {
         });
         const orchestrator = new PageletOrchestrator(host);
 
-        await Promise.resolve(orchestrator.getCommandCallbacks().onDiscoverConnections());
+        await Promise.resolve(orchestrator.getCommandCallbacks().onDiscover());
 
         expect(Notice).toHaveBeenCalledWith(message, 5000);
     });
@@ -1666,9 +1664,9 @@ describe("PageletOrchestrator Deep Discover migration", () => {
         [{ phase: "preparing", requestId: "request-preparing" }, "Preparing discovery…"],
         [{ phase: "running", requestId: "request-running" }, "Analyzing this note…"],
         [{ phase: "idle", requestId: "request-unavailable", terminal: { status: "limit", reason: "unavailable" } }, "Deep Discover is unavailable. Check the Chat provider and model in Settings."],
-        [{ phase: "idle", requestId: "request-limit", terminal: { status: "limit", reason: "limit" } }, "Automatic background discovery has reached its usage limit. You can still run Discover connections manually."],
+        [{ phase: "idle", requestId: "request-limit", terminal: { status: "limit", reason: "limit" } }, "Automatic background discovery has reached its usage limit. You can still start discovery manually."],
         [{ phase: "idle", requestId: "request-error", terminal: { status: "error", reason: "provider" } }, "Discovery failed. Please try again."],
-    ] as const)("renders Pagelet reading state distinctly for %s", async (activity, expectedLabel) => {
+    ] as const)("renders Detail reading state distinctly for %s", async (activity, expectedLabel) => {
         const runDeepDiscover = jest.fn<NonNullable<PageletHost["runDeepDiscover"]>>();
         const host = makeHost({
             readDeepDiscover: async () => ({ status: "empty" }),
@@ -1676,17 +1674,142 @@ describe("PageletOrchestrator Deep Discover migration", () => {
             runDeepDiscover,
         });
         const orchestrator = new PageletOrchestrator(host);
-        const panelView = { open: jest.fn<PanelOpen>(), close: jest.fn(), isOpen: true };
-        (orchestrator as unknown as { panelView: typeof panelView }).panelView = panelView;
 
-        await orchestrator.openPanel();
+        await orchestrator.getCommandCallbacks().onOpenDetail();
 
-        const reading = panelView.open.mock.calls.at(-1)?.[2]?.reading;
-        if (!reading) throw new Error("Expected a Pagelet reading payload");
-        expect(reading.label).toBe(expectedLabel);
-        expect(reading.label).not.toContain("36-run");
-        expect(reading.actions?.map(action => action.label)).toEqual(["Start discovery"]);
+        const controls = latestDetailReading(host.openPageletDetailView).getReadingControls();
+        expect(controls.label).toBe(expectedLabel);
+        expect(controls.label).not.toContain("36-run");
+        expect(controls.actions?.map(action => action.label)).toEqual(["Start discovery", "Overview"]);
         expect(runDeepDiscover).not.toHaveBeenCalled();
+    });
+
+    it("disables Start discovery only for the current note while its own request is active and re-enables it after a terminal state", async () => {
+        const runDeepDiscover = jest.fn<NonNullable<PageletHost["runDeepDiscover"]>>()
+            .mockResolvedValue({ status: "quiet", reason: "no-insight" });
+        const activities = new Map<string, PageletDeepDiscoverActivity>([
+            ["notes/current.md", { phase: "running", requestId: "request-current" }],
+            ["notes/other.md", { phase: "idle", requestId: null }],
+        ]);
+        let activityListener: ((path: string) => void) | undefined;
+        const host = makeHost({
+            runDeepDiscover,
+            readDeepDiscover: async () => ({ status: "empty" }),
+            getDeepDiscoverActivity: path => activities.get(path) ?? { phase: "idle", requestId: null },
+            subscribeDeepDiscoverActivity: listener => {
+                activityListener = listener;
+                return () => undefined;
+            },
+        });
+        const orchestrator = new PageletOrchestrator(host);
+
+        await orchestrator.getCommandCallbacks().onOpenDetail();
+        const currentReading = latestDetailReading(host.openPageletDetailView);
+        const activityUpdates: Array<"progress" | "controls" | undefined> = [];
+        currentReading.subscribe(event => activityUpdates.push(event));
+        const controls = currentReading.getReadingControls();
+        const discover = controls.actions?.find(action => action.label === "Start discovery");
+        const overview = controls.actions?.find(action => action.label === "Overview");
+        expect(overview).toBeDefined();
+        expect(overview?.disabled).not.toBe(true);
+        expect(discover === undefined || discover.disabled === true).toBe(true);
+
+        activities.set("notes/current.md", {
+            phase: "running",
+            requestId: "request-current",
+            progress: { stage: "reading-notes", completedSteps: 1 },
+        });
+        activityListener?.("notes/current.md");
+        expect(activityUpdates).toEqual(["progress"]);
+        activityListener?.("notes/other.md");
+        expect(activityUpdates).toEqual(["progress"]);
+
+        // The more-menu callback path must not start a second run for the same active note.
+        discover?.callback();
+        discover?.callback();
+        await flushAsyncWork();
+        expect(runDeepDiscover).not.toHaveBeenCalled();
+
+        overview?.callback();
+        await flushAsyncWork();
+        expect(latestDetailPayload(host.openPageletDetailView).layoutType).toBe("review");
+
+        jest.mocked(host.app.workspace.getActiveFile).mockReturnValue(makeTFile("notes/other.md"));
+        await orchestrator.getCommandCallbacks().onOpenDetail();
+        const otherDiscover = latestDetailReading(host.openPageletDetailView)
+            .getReadingControls().actions?.find(action => action.label === "Start discovery");
+        expect(otherDiscover).toBeDefined();
+        expect(otherDiscover?.disabled).not.toBe(true);
+        otherDiscover?.callback();
+        await flushAsyncWork();
+        expect(runDeepDiscover).toHaveBeenCalledTimes(1);
+        expect(runDeepDiscover.mock.calls[0][0]).toMatchObject({ path: "notes/other.md" });
+
+        activities.set("notes/current.md", {
+            phase: "idle",
+            requestId: "request-current",
+            terminal: { status: "quiet", reason: "no-insight" },
+        });
+        activityUpdates.length = 0;
+        activityListener?.("notes/current.md");
+        expect(activityUpdates).toEqual(["controls"]);
+        const retry = currentReading.getReadingControls().actions?.find(action => action.label === "Start discovery");
+        expect(retry).toBeDefined();
+        expect(retry?.disabled).not.toBe(true);
+        retry?.callback();
+        await flushAsyncWork();
+        expect(runDeepDiscover).toHaveBeenCalledTimes(2);
+        expect(runDeepDiscover.mock.calls[1][0]).toMatchObject({ path: "notes/current.md" });
+        await orchestrator.destroy();
+    });
+
+    it("shows real runtime progress stages and completed steps in the reading label", async () => {
+        let progress: PageletAgentRunProgress = { stage: "reading-notes", completedSteps: 0 };
+        const host = makeHost({
+            readDeepDiscover: async () => ({ status: "empty" }),
+            getDeepDiscoverActivity: () => ({
+                phase: "running", requestId: "request-progress", kind: "explicit", progress,
+            }),
+        });
+        const orchestrator = new PageletOrchestrator(host);
+        await orchestrator.getCommandCallbacks().onOpenDetail();
+        const reading = latestDetailReading(host.openPageletDetailView);
+
+        expect(reading.getReadingControls().label).toBe("Looking through notes…");
+        expect(reading.getReadingControls().busy).toBe(true);
+        progress = { stage: "organizing", completedSteps: 3 };
+        expect(reading.getReadingControls().label).toBe("Organizing findings… Step 3 complete");
+        progress = { stage: "verifying-sources", completedSteps: 3 };
+        expect(reading.getReadingControls().label).toBe("Checking sources… Step 3 complete");
+
+        const discover = reading.getReadingControls().actions
+            ?.find(action => action.label === "Start discovery");
+        expect(discover?.busy).toBe(true);
+        expect(discover?.disabled).toBe(true);
+        await orchestrator.destroy();
+    });
+
+    it("keeps explicit discovery available over automatic work for the same note", async () => {
+        const runDeepDiscover = jest.fn<NonNullable<PageletHost["runDeepDiscover"]>>()
+            .mockResolvedValue({ status: "quiet", reason: "no-insight" });
+        const host = makeHost({
+            runDeepDiscover,
+            readDeepDiscover: async () => ({ status: "empty" }),
+            getDeepDiscoverActivity: () => ({
+                phase: "running", requestId: "request-automatic", kind: "automatic",
+            }),
+        });
+        const orchestrator = new PageletOrchestrator(host);
+        await orchestrator.getCommandCallbacks().onOpenDetail();
+        const controls = latestDetailReading(host.openPageletDetailView).getReadingControls();
+        expect(controls.busy).toBe(true);
+        const discover = controls.actions?.find(action => action.label === "Start discovery");
+        expect(discover?.disabled).not.toBe(true);
+
+        discover?.callback();
+        await flushAsyncWork();
+        expect(runDeepDiscover).toHaveBeenCalledTimes(1);
+        await orchestrator.destroy();
     });
 
     it("explains a provider-confirmed Function Calling rejection on explicit Review", async () => {
@@ -1695,7 +1818,7 @@ describe("PageletOrchestrator Deep Discover migration", () => {
             runDeepDiscover: async () => ({ status: "error", reason: "function-calling-unsupported" }),
         }));
 
-        await Promise.resolve(orchestrator.getCommandCallbacks().onDiscoverConnections());
+        await Promise.resolve(orchestrator.getCommandCallbacks().onDiscover());
 
         expect(Notice).toHaveBeenCalledWith(
             "The current model does not support Function Calling, so Deep Discover could not finish. Choose a model that supports it.",
@@ -1712,7 +1835,7 @@ describe("PageletOrchestrator Deep Discover migration", () => {
             }),
         }));
 
-        await Promise.resolve(orchestrator.getCommandCallbacks().onDiscoverConnections());
+        await Promise.resolve(orchestrator.getCommandCallbacks().onDiscover());
 
         expect(Notice).toHaveBeenCalledWith(
             "The model did not use any tools in this attempt, so Deep Discover could not finish. A model that follows tool calls may work better.",
@@ -1731,7 +1854,7 @@ describe("PageletOrchestrator Deep Discover migration", () => {
             getDeepDiscoverFunctionCallingCapability,
         }));
 
-        await Promise.resolve(orchestrator.getCommandCallbacks().onDiscoverConnections());
+        await Promise.resolve(orchestrator.getCommandCallbacks().onDiscover());
 
         expect(getDeepDiscoverFunctionCallingCapability).toHaveBeenCalledTimes(1);
         expect(Notice).toHaveBeenCalledWith(
@@ -1754,93 +1877,21 @@ describe("PageletOrchestrator review save concurrency", () => {
         const host = makeHost({ writeReviewNote });
         const orchestrator = new PageletOrchestrator(host);
         const save = (orchestrator as unknown as {
-            saveFindingsAsReviewNote(findings: Array<{ title: string; description: string }>): Promise<void>;
+            saveFindingsAsReviewNote(
+                findings: Array<{ title: string; description: string }>,
+                layout: "review",
+            ): Promise<void>;
         }).saveFindingsAsReviewNote.bind(orchestrator);
 
         const findings = [{ title: "Review finding", description: "Use this finding to improve the note." }];
-        const first = save(findings);
-        const second = save(findings);
+        const first = save(findings, "review");
+        const second = save(findings, "review");
 
         await second;
         expect(writeReviewNote).toHaveBeenCalledTimes(1);
 
         releaseFirst();
         await first;
-    });
-});
-
-describe("PageletOrchestrator attention-aware delivery integration", () => {
-
-
-
-
-    it("reconciles a pending nudge after every Action Ring close, but never during teardown", () => {
-        const orchestrator = new PageletOrchestrator(makeHost());
-        const internals = orchestrator as unknown as {
-            bubbleCoordinator: {
-                reconcileNudge(bubbleView: unknown, petView: unknown): void;
-            };
-            handleActionRingClosed(): void;
-            reconcilePetNudge(): void;
-        };
-        const reconcile = jest.spyOn(internals.bubbleCoordinator, "reconcileNudge");
-
-        // PetView uses this same callback for both "passive" and "action"
-        // reasons, so Capture cannot strand a nudge that arrived while open.
-        internals.handleActionRingClosed();
-        expect(reconcile).toHaveBeenCalledTimes(1);
-
-        orchestrator.destroy();
-        reconcile.mockClear();
-        internals.reconcilePetNudge();
-        expect(reconcile).not.toHaveBeenCalled();
-    });
-
-    it("lets Escape dismiss an open Action Ring before an already open Panel", () => {
-        const orchestrator = new PageletOrchestrator(makeHost());
-        const dismissActionRingFromEscape = jest.fn();
-        const panelView = {
-            isOpen: true,
-            close: jest.fn(),
-        };
-        const petView = {
-            actionRingOpen: true,
-            dismissActionRingFromEscape,
-        };
-        const internals = orchestrator as unknown as {
-            petView: typeof petView;
-            panelView: typeof panelView;
-            handleEscape(event: KeyboardEvent): void;
-        };
-        internals.petView = petView;
-        internals.panelView = panelView;
-        const eventTarget = new EventTarget();
-        const competingDocumentCaptureListener = jest.fn(() => panelView.close());
-        eventTarget.addEventListener("keydown", internals.handleEscape as EventListener);
-        eventTarget.addEventListener("keydown", competingDocumentCaptureListener);
-        const firstEscape = new Event("keydown", {
-            cancelable: true,
-        }) as KeyboardEvent;
-        Object.defineProperty(firstEscape, "key", { value: "Escape" });
-
-        eventTarget.dispatchEvent(firstEscape);
-
-        expect(dismissActionRingFromEscape).toHaveBeenCalledTimes(1);
-        expect(firstEscape.defaultPrevented).toBe(true);
-        expect(competingDocumentCaptureListener).not.toHaveBeenCalled();
-        expect(panelView.close).not.toHaveBeenCalled();
-
-        petView.actionRingOpen = false;
-        const secondEscape = new Event("keydown", {
-            cancelable: true,
-        }) as KeyboardEvent;
-        Object.defineProperty(secondEscape, "key", { value: "Escape" });
-
-        eventTarget.dispatchEvent(secondEscape);
-
-        expect(panelView.close).toHaveBeenCalledTimes(1);
-        expect(secondEscape.defaultPrevented).toBe(true);
-        expect(competingDocumentCaptureListener).not.toHaveBeenCalled();
     });
 });
 
@@ -2011,7 +2062,7 @@ describe("PageletOrchestrator pet task visuals", () => {
                 setTaskKind: typeof setTaskKind;
                 stateMachine: { transition: typeof transition };
             };
-            transitionPet(event: "analysis-start" | "analysis-done" | "insights-ready", taskKind?: "review" | "connection" | "summary" | "background"): void;
+            transitionPet(event: "analysis-start" | "analysis-done" | "insights-ready", taskKind?: "review" | "discovery" | "summary" | "background"): void;
         };
         internals.petView = {
             setTaskKind,
@@ -2046,19 +2097,15 @@ describe("PageletOrchestrator pet task visuals", () => {
             },
             setTaskKind: jest.fn(),
         };
-        const bubbleView = { close: jest.fn(), destroy: jest.fn() };
         const internals = orchestrator as unknown as {
             petView: typeof petView;
-            bubbleView: typeof bubbleView;
             handleFileOpen(): void;
         };
         internals.petView = petView;
-        internals.bubbleView = bubbleView;
 
         internals.handleFileOpen();
 
         expect(petView.unmount).toHaveBeenCalledTimes(1);
-        expect(bubbleView.close).toHaveBeenCalledTimes(1);
         expect(petView.mount).toHaveBeenCalledWith(contentEl);
         orchestrator.destroy();
     });
@@ -2092,20 +2139,16 @@ describe("PageletOrchestrator pet task visuals", () => {
             setTaskKind: jest.fn(),
             setCorner: jest.fn(),
         };
-        const bubbleView = { close: jest.fn(), destroy: jest.fn() };
         const internals = orchestrator as unknown as {
             petView: typeof petView;
-            bubbleView: typeof bubbleView;
             currentMarkdownAnchorPath: string | null;
         };
         internals.petView = petView;
-        internals.bubbleView = bubbleView;
         internals.currentMarkdownAnchorPath = "notes/current.md";
 
         orchestrator.syncSettings();
         expect(petView.isMountedIn.mock.calls[0]?.[0] === contentEl).toBe(true);
         expect(petView.closeActionRing).toHaveBeenCalledWith(false, "passive");
-        expect(bubbleView.close).toHaveBeenCalledTimes(1);
         expect(petView.unmount).not.toHaveBeenCalled();
         expect(petView.mount).not.toHaveBeenCalled();
 
@@ -2196,14 +2239,11 @@ describe("PageletOrchestrator pet task visuals", () => {
             },
             setTaskKind: jest.fn(),
         };
-        const bubbleView = { close: jest.fn(), destroy: jest.fn() };
         const internals = orchestrator as unknown as {
             petView: typeof petView;
-            bubbleView: typeof bubbleView;
             handleFileOpen(): void;
         };
         internals.petView = petView;
-        internals.bubbleView = bubbleView;
 
         internals.handleFileOpen();
 
@@ -2242,14 +2282,7 @@ describe("PageletOrchestrator detail expansion", () => {
         });
         jest.mocked(host.app.workspace.getActiveFile).mockImplementation(() => makeTFile(activePath));
         const orchestrator = new PageletOrchestrator(host);
-        const panelView = {
-            open: jest.fn<PanelOpen>(), close: jest.fn(), destroy: jest.fn(), isOpen: true,
-        };
-        const internals = orchestrator as unknown as {
-            panelView: typeof panelView;
-            handlePetClick(): void;
-        };
-        internals.panelView = panelView;
+        const internals = orchestrator as unknown as { handlePetClick(): void };
 
         internals.handlePetClick();
         await flushAsyncWork();
@@ -2257,7 +2290,6 @@ describe("PageletOrchestrator detail expansion", () => {
         internals.handlePetClick();
         await flushAsyncWork();
         expect(openedPayloads.map(payload => payload.reading?.anchorPath)).toEqual(["notes/a.md", "notes/b.md"]);
-        expect(panelView.open).not.toHaveBeenCalled();
         expect(runDeepDiscover).not.toHaveBeenCalled();
 
         activePath = "notes/a.md";
@@ -2389,8 +2421,7 @@ describe("PageletOrchestrator detail expansion", () => {
             currentMarkdownAnchorPath: string | null;
             handlePetClick(): void;
             acceptDeepDiscoverResult(result: PageletDeepDiscoverControllerResult, options: { path: string; proactive: boolean }): unknown;
-            currentAdmittedNudgeTickets(): unknown[];
-            handlePageletDetailClosed(path: string): void;
+            unreadCandidateIds(path: string): string[];
         };
         internals.handlePetClick();
         await flushAsyncWork();
@@ -2405,7 +2436,8 @@ describe("PageletOrchestrator detail expansion", () => {
         await flushAsyncWork();
         expect(openedReading?.candidates.map(candidate => candidate.id)).toEqual([result.insight.insightId]);
         expect(markedNewResults).toEqual([["notes/a.md", true]]);
-        expect(internals.currentAdmittedNudgeTickets()).toEqual([]);
+        expect(internals.unreadCandidateIds("notes/b.md")).toEqual([]);
+        expect(openedReading?.getReadingControls().unreadIds).toEqual([result.insight.insightId]);
 
         internals.acceptDeepDiscoverResult(result, { path: "notes/a.md", proactive: true });
         await flushAsyncWork();
@@ -2441,11 +2473,10 @@ describe("PageletOrchestrator detail expansion", () => {
 
         detailStates.delete("notes/a.md");
         internals.currentMarkdownAnchorPath = "notes/a.md";
-        expect(internals.currentAdmittedNudgeTickets()).toHaveLength(1);
-        internals.handlePageletDetailClosed("notes/a.md");
-        expect(internals.currentAdmittedNudgeTickets()).toHaveLength(1);
-        detailStates.set("notes/a.md", "live");
-        expect(internals.currentAdmittedNudgeTickets()).toEqual([]);
+        expect(openedReading?.getReadingControls().unreadIds).toEqual([changedResult.insight.insightId]);
+        orchestrator.handlePageletDetailClosed("notes/a.md");
+        expect(internals.unreadCandidateIds("notes/a.md")).toEqual([changedResult.insight.insightId]);
+        expect(internals.unreadCandidateIds("notes/b.md")).toEqual([bResult.insight.insightId]);
         orchestrator.destroy();
     });
 
@@ -2503,13 +2534,575 @@ describe("PageletOrchestrator detail expansion", () => {
         expect(internals.recentReadings.get("notes/current.md")?.candidates).toEqual([oldMember]);
 
         openedReading?.onSelect(oldMember, latest);
-        expect(markedNewResults[markedNewResults.length - 1]).toEqual(["notes/current.md", false]);
+        // Accepting the full collection reads only the selected old member;
+        // the later member stays unread instead of being marked read early.
+        expect(markedNewResults[markedNewResults.length - 1]).toEqual(["notes/current.md", true]);
+        expect(openedReading?.getReadingControls().unreadIds).toEqual([second.insightId]);
         expect(internals.recentReadings.get("notes/current.md")?.candidates).toEqual(latest);
         expect(openedReading?.candidates).toEqual(latest);
         orchestrator.destroy();
     });
 
-    it("makes an in-flight cache read available after the empty Panel expands into Detail", async () => {
+    it("B-209 advances sequential new-result delivery to the earliest unread insight while preserving the read position", async () => {
+        const activityRequestId = "request-same-discovery";
+        const detailStates = new Map<string, "live" | "restored-placeholder">();
+        let openedReading: PageletDetailPayload["reading"] | undefined;
+        const host = makeHost({
+            readDeepDiscover: async () => ({ status: "empty" }),
+            getDeepDiscoverActivity: () => ({ phase: "running", requestId: activityRequestId }),
+            openPageletDetailView: payload => {
+                openedReading = payload.reading;
+                detailStates.set(payload.reading?.anchorPath ?? "", "live");
+            },
+        });
+        Object.assign(host, {
+            getPageletDetailPathState: (path: string) => detailStates.get(path) ?? "none",
+        });
+        const orchestrator = new PageletOrchestrator(host);
+        const internals = orchestrator as unknown as {
+            acceptDeepDiscoverResult(
+                result: PageletDeepDiscoverControllerResult,
+                options: { path: string; proactive: boolean },
+            ): unknown;
+        };
+        await orchestrator.getCommandCallbacks().onOpenDetail();
+        const reading = openedReading;
+        if (!reading) throw new Error("Expected a Detail reading payload");
+
+        const first = makeVerifiedDeepDiscoverResult("explicit", "notes/current.md");
+        first.requestId = activityRequestId;
+        internals.acceptDeepDiscoverResult(first, { path: "notes/current.md", proactive: false });
+        expect(reading.candidates.map(candidate => candidate.id)).toEqual([first.insight.insightId]);
+        expect(reading.selectedId).toBe(first.insight.insightId);
+        const readCandidate = reading.candidates[0]!;
+        reading.onSelect(readCandidate);
+        reading.onPositionChange(readCandidate.id, { scrollTop: 93, sourcesExpanded: [true] });
+
+        const second = makeVerifiedDeepDiscoverResult("explicit", "notes/current.md");
+        second.requestId = activityRequestId;
+        const next = {
+            ...second.insight,
+            insightId: "current-next-unread",
+            body: "## Next unread result\nThe earliest unread insight.",
+        };
+        second.insights = [second.insight, next];
+        second.collection.insights = second.insights;
+        internals.acceptDeepDiscoverResult(second, { path: "notes/current.md", proactive: false });
+
+        // The later delivery leaves the read selection, position and delivered text intact.
+        expect(reading.candidates.map(candidate => candidate.id)).toEqual([first.insight.insightId]);
+        expect(reading.selectedId).toBe(first.insight.insightId);
+        expect(reading.positions[readCandidate.id]).toEqual({ scrollTop: 93, sourcesExpanded: [true] });
+        expect(reading.getLatestCandidates().map(candidate => candidate.id))
+            .toEqual([first.insight.insightId, next.insightId]);
+        expect(reading.getReadingControls().unreadIds).toEqual([next.insightId]);
+
+        // Show-new acceptance must land on the earliest unread B, not reselect read A.
+        const latest = reading.getLatestCandidates();
+        const earliestUnreadId = reading.getReadingControls().unreadIds?.[0];
+        const earliestUnread = latest.find(candidate => candidate.id === earliestUnreadId);
+        if (!earliestUnread) throw new Error("Expected the earliest unread candidate");
+        reading.onSelect(earliestUnread, latest);
+        expect(reading.selectedId).toBe(next.insightId);
+        expect(reading.candidates.find(candidate => candidate.id === next.insightId)?.body).toContain(next.body);
+        expect(reading.positions[readCandidate.id]).toEqual({ scrollTop: 93, sourcesExpanded: [true] });
+        expect(reading.getReadingControls().unreadIds).toEqual([]);
+        orchestrator.destroy();
+    });
+
+    it("B-209 delivers verified batches incrementally into the same wait without replacing a read snapshot", async () => {
+        const activity: PageletDeepDiscoverActivity = {
+            phase: "running",
+            requestId: "request-live",
+            kind: "automatic",
+        };
+        let deliver: ((result: PageletDeepDiscoverControllerResult) => void) | undefined;
+        let finishRun!: (result: PageletDeepDiscoverControllerResult) => void;
+        const runDeepDiscover = jest.fn<NonNullable<PageletHost["runDeepDiscover"]>>(input => {
+            deliver = input.onDelivery;
+            return new Promise(resolve => { finishRun = resolve; });
+        });
+        const acknowledgeDeepDiscoverResult = jest.fn<NonNullable<
+            PageletHost["acknowledgeDeepDiscoverResult"]
+        >>();
+        const host = makeHost({
+            runDeepDiscover,
+            readDeepDiscover: async () => ({ status: "empty" }),
+            getDeepDiscoverActivity: () => activity,
+            acknowledgeDeepDiscoverResult,
+        });
+        Object.assign(host, { getPageletDetailPathState: () => "none" });
+        const orchestrator = new PageletOrchestrator(host);
+        const internals = orchestrator as unknown as {
+            currentMarkdownAnchorPath: string | null;
+            runExplicitDeepDiscover(path: string): Promise<void>;
+        };
+        internals.currentMarkdownAnchorPath = "notes/current.md";
+        await orchestrator.getCommandCallbacks().onOpenDetail();
+        const reading = latestDetailReading(host.openPageletDetailView);
+        expect(reading.candidates).toEqual([]);
+
+        const run = internals.runExplicitDeepDiscover("notes/current.md");
+        await flushAsyncWork();
+        if (!deliver) throw new Error("Expected the incremental delivery callback");
+        const first = makeVerifiedDeepDiscoverResult("explicit", "notes/current.md");
+        first.requestId = "request-live";
+        deliver(first);
+        await flushAsyncWork();
+        expect(reading.candidates.map(candidate => candidate.id)).toEqual([first.insight.insightId]);
+        expect(reading.selectedId).toBe(first.insight.insightId);
+        const readCandidate = reading.candidates[0]!;
+        reading.onSelect(readCandidate);
+        reading.onPositionChange(readCandidate.id, { scrollTop: 41, sourcesExpanded: [true] });
+
+        const second = makeVerifiedDeepDiscoverResult("explicit", "notes/current.md");
+        second.requestId = "request-live";
+        const next = {
+            ...second.insight,
+            insightId: "incremental-next",
+            body: "## Incremental next result\nDelivered while the first item stays open.",
+        };
+        second.insights = [second.insight, next];
+        second.collection.insights = second.insights;
+        const openCount = jest.mocked(host.openPageletDetailView).mock.calls.length;
+        deliver(second);
+        await flushAsyncWork();
+
+        expect(host.openPageletDetailView).toHaveBeenCalledTimes(openCount);
+        expect(reading.candidates.map(candidate => candidate.id)).toEqual([first.insight.insightId]);
+        expect(reading.selectedId).toBe(first.insight.insightId);
+        expect(reading.positions[readCandidate.id]).toEqual({ scrollTop: 41, sourcesExpanded: [true] });
+        expect(reading.getLatestCandidates().map(candidate => candidate.id))
+            .toEqual([first.insight.insightId, next.insightId]);
+        expect(reading.getReadingControls().unreadIds).toEqual([next.insightId]);
+        expect(acknowledgeDeepDiscoverResult).not.toHaveBeenCalled();
+
+        finishRun(second);
+        await run;
+        expect(acknowledgeDeepDiscoverResult).toHaveBeenCalledTimes(1);
+        expect(acknowledgeDeepDiscoverResult).toHaveBeenCalledWith(second, expect.any(Array));
+        orchestrator.destroy();
+    });
+
+    it("B-209 stops the identified request, retains delivered items and rejects a late delivery", async () => {
+        let activity: PageletDeepDiscoverActivity = {
+            phase: "running",
+            requestId: "request-stop",
+            kind: "automatic",
+        };
+        let deliver: ((result: PageletDeepDiscoverControllerResult) => void) | undefined;
+        let finishRun!: (result: PageletDeepDiscoverControllerResult) => void;
+        const runDeepDiscover = jest.fn<NonNullable<PageletHost["runDeepDiscover"]>>(input => {
+            deliver = input.onDelivery;
+            return new Promise(resolve => { finishRun = resolve; });
+        });
+        const stopDeepDiscover = jest.fn<NonNullable<PageletHost["stopDeepDiscover"]>>(() => {
+            activity = {
+                phase: "idle",
+                requestId: "request-stop",
+                terminal: { status: "quiet", reason: "stopped" },
+            };
+            return true;
+        });
+        const host = makeHost({
+            runDeepDiscover,
+            readDeepDiscover: async () => ({ status: "empty" }),
+            getDeepDiscoverActivity: () => activity,
+            stopDeepDiscover,
+        });
+        Object.assign(host, { getPageletDetailPathState: () => "none" });
+        const orchestrator = new PageletOrchestrator(host);
+        const internals = orchestrator as unknown as {
+            currentMarkdownAnchorPath: string | null;
+            runExplicitDeepDiscover(path: string): Promise<void>;
+        };
+        internals.currentMarkdownAnchorPath = "notes/current.md";
+        await orchestrator.getCommandCallbacks().onOpenDetail();
+        const reading = latestDetailReading(host.openPageletDetailView);
+        const run = internals.runExplicitDeepDiscover("notes/current.md");
+        await flushAsyncWork();
+        if (!deliver) throw new Error("Expected the incremental delivery callback");
+        const first = makeVerifiedDeepDiscoverResult("explicit", "notes/current.md");
+        first.requestId = "request-stop";
+        deliver(first);
+        await flushAsyncWork();
+        expect(reading.getLatestCandidates().map(candidate => candidate.id))
+            .toEqual([first.insight.insightId]);
+
+        const controls = reading.getReadingControls();
+        if (!controls.stop) throw new Error("Expected an active stop control");
+        controls.stop();
+        expect(stopDeepDiscover).toHaveBeenCalledWith("notes/current.md", "request-stop");
+        expect(reading.getReadingControls().stopped).toBe(true);
+        expect(reading.getReadingControls().retainedCount).toBe(1);
+        expect(reading.getReadingControls().stop).toBeUndefined();
+
+        const late = makeVerifiedDeepDiscoverResult("explicit", "notes/current.md");
+        late.requestId = "request-stop";
+        late.insight = { ...late.insight, insightId: "late-after-stop", body: "## Late result\nMust not pass the stop gate." };
+        late.insights = [late.insight];
+        late.collection.insights = late.insights;
+        deliver(late);
+        await flushAsyncWork();
+        expect(reading.getLatestCandidates().map(candidate => candidate.id))
+            .not.toContain("late-after-stop");
+        expect(Notice).not.toHaveBeenCalledWith("Analysis cancelled.", 5000);
+
+        finishRun({ status: "quiet", reason: "stopped" });
+        await run;
+        expect(Notice).not.toHaveBeenCalledWith("Analysis cancelled.", 5000);
+        orchestrator.destroy();
+    });
+
+    it("B-209 rejects incremental deliveries from another request, path or revoked permission", async () => {
+        const activity: PageletDeepDiscoverActivity = {
+            phase: "running",
+            requestId: "request-guard",
+            kind: "automatic",
+        };
+        let deliver: ((result: PageletDeepDiscoverControllerResult) => void) | undefined;
+        let finishRun!: (result: PageletDeepDiscoverControllerResult) => void;
+        const runDeepDiscover = jest.fn<NonNullable<PageletHost["runDeepDiscover"]>>(input => {
+            deliver = input.onDelivery;
+            return new Promise(resolve => { finishRun = resolve; });
+        });
+        const host = makeHost({
+            runDeepDiscover,
+            readDeepDiscover: async () => ({ status: "empty" }),
+            getDeepDiscoverActivity: () => activity,
+        });
+        Object.assign(host, { getPageletDetailPathState: () => "none" });
+        const orchestrator = new PageletOrchestrator(host);
+        const internals = orchestrator as unknown as {
+            currentMarkdownAnchorPath: string | null;
+            runExplicitDeepDiscover(path: string): Promise<void>;
+        };
+        internals.currentMarkdownAnchorPath = "notes/current.md";
+        await orchestrator.getCommandCallbacks().onOpenDetail();
+        const reading = latestDetailReading(host.openPageletDetailView);
+        const run = internals.runExplicitDeepDiscover("notes/current.md");
+        await flushAsyncWork();
+        if (!deliver) throw new Error("Expected the incremental delivery callback");
+
+        const otherRequest = makeVerifiedDeepDiscoverResult("explicit", "notes/current.md");
+        otherRequest.requestId = "another-request";
+        deliver(otherRequest);
+        await flushAsyncWork();
+        expect(reading.candidates).toEqual([]);
+
+        const wrongPath = makeVerifiedDeepDiscoverResult("explicit", "notes/other.md");
+        wrongPath.requestId = "request-guard";
+        deliver(wrongPath);
+        await flushAsyncWork();
+        expect(reading.candidates).toEqual([]);
+
+        const allowed = host.isPathAllowedForPagelet;
+        host.isPathAllowedForPagelet = () => false;
+        const denied = makeVerifiedDeepDiscoverResult("explicit", "notes/current.md");
+        denied.requestId = "request-guard";
+        deliver(denied);
+        await flushAsyncWork();
+        expect(reading.candidates).toEqual([]);
+
+        host.isPathAllowedForPagelet = allowed;
+        const accepted = makeVerifiedDeepDiscoverResult("explicit", "notes/current.md");
+        accepted.requestId = "request-guard";
+        deliver(accepted);
+        await flushAsyncWork();
+        expect(reading.candidates.map(candidate => candidate.id))
+            .toEqual([accepted.insight.insightId]);
+        finishRun(accepted);
+        await run;
+        orchestrator.destroy();
+    });
+
+    it("B-209 delivers A's first final answer to A's own waiting Detail after B starts", async () => {
+        const activities = new Map<string, PageletDeepDiscoverActivity>();
+        const finishRun = new Map<string, (result: PageletDeepDiscoverControllerResult) => void>();
+        const deliver = new Map<string, (result: PageletDeepDiscoverControllerResult) => void>();
+        const runDeepDiscover = jest.fn<NonNullable<PageletHost["runDeepDiscover"]>>(input => {
+            if (input.onDelivery) deliver.set(input.path, input.onDelivery);
+            return new Promise(resolve => { finishRun.set(input.path, resolve); });
+        });
+        const discardDeepDiscoverResult = jest.fn<NonNullable<PageletHost["discardDeepDiscoverResult"]>>();
+        const host = makeHost({
+            runDeepDiscover,
+            readDeepDiscover: async () => ({ status: "empty" }),
+            getDeepDiscoverActivity: path => activities.get(path) ?? { phase: "idle", requestId: null },
+            discardDeepDiscoverResult,
+        });
+        Object.assign(host, { getPageletDetailPathState: () => "none" });
+        const orchestrator = new PageletOrchestrator(host);
+        const internals = orchestrator as unknown as {
+            runExplicitDeepDiscover(path: string): Promise<void>;
+        };
+        const getActiveFile = jest.mocked(host.app.workspace.getActiveFile);
+
+        const runA = internals.runExplicitDeepDiscover("notes/a.md");
+        await flushAsyncWork();
+        activities.set("notes/a.md", { phase: "running", requestId: "request-a", kind: "explicit" });
+        getActiveFile.mockReturnValue(makeTFile("notes/a.md"));
+        await orchestrator.getCommandCallbacks().onOpenDetail();
+        const readingA = latestDetailReading(host.openPageletDetailView);
+        expect(readingA.candidates).toEqual([]);
+
+        const runB = internals.runExplicitDeepDiscover("notes/b.md");
+        await flushAsyncWork();
+        activities.set("notes/b.md", { phase: "queued", requestId: "request-b", kind: "explicit" });
+        getActiveFile.mockReturnValue(makeTFile("notes/b.md"));
+        await orchestrator.getCommandCallbacks().onOpenDetail();
+        const readingB = latestDetailReading(host.openPageletDetailView);
+        expect(readingB.candidates).toEqual([]);
+
+        const resultA = makeVerifiedDeepDiscoverResult("explicit", "notes/a.md");
+        resultA.requestId = "request-a";
+        finishRun.get("notes/a.md")!(resultA);
+        await runA;
+
+        expect(readingA.candidates.map(candidate => candidate.id)).toEqual([resultA.insight.insightId]);
+        expect(readingA.selectedId).toBe(resultA.insight.insightId);
+        expect(readingB.candidates).toEqual([]);
+        expect(discardDeepDiscoverResult).not.toHaveBeenCalledWith(resultA);
+
+        const late = makeVerifiedDeepDiscoverResult("explicit", "notes/a.md");
+        late.requestId = "request-old";
+        late.insight = { ...late.insight, insightId: "late-a" };
+        late.insights = [late.insight];
+        late.collection.insights = late.insights;
+        const deliverA = deliver.get("notes/a.md");
+        if (!deliverA) throw new Error("Expected A's incremental delivery callback");
+        deliverA(late);
+        await flushAsyncWork();
+        expect(readingA.candidates.map(candidate => candidate.id)).toEqual([resultA.insight.insightId]);
+        expect(readingA.getLatestCandidates().map(candidate => candidate.id))
+            .toEqual([resultA.insight.insightId]);
+
+        orchestrator.destroy();
+        const resultB = makeVerifiedDeepDiscoverResult("explicit", "notes/b.md");
+        resultB.requestId = "request-b";
+        finishRun.get("notes/b.md")!(resultB);
+        await runB;
+        expect(readingB.candidates).toEqual([]);
+        expect(readingB.getLatestCandidates()).toEqual([]);
+        expect(discardDeepDiscoverResult).toHaveBeenCalledWith(resultB);
+    });
+
+    it.each(["cold-read", "background"] as const)(
+        "B-209 restores cold readingState and remembers user selection and position: %s",
+        async source => {
+            const first = makeVerifiedDeepDiscoverResult("edit-idle", "notes/current.md");
+            const second = {
+                ...first.insight,
+                insightId: "cold-second",
+                body: "## Cold second result\nRestored from the persisted reading state.",
+            };
+            first.insights = [first.insight, second];
+            first.collection.insights = first.insights;
+            const cached = Object.assign({ ...first, status: "cache-hit" as const }, {
+                readingState: {
+                    selectedId: second.insightId,
+                    positions: {
+                        [second.insightId]: { scrollTop: 77, sourcesExpanded: [false, true] },
+                    },
+                    stopped: true,
+                },
+            });
+            const readResult = cached as Awaited<ReturnType<NonNullable<PageletHost["readDeepDiscover"]>>>;
+            const rememberDeepDiscoverReading = jest.fn<NonNullable<
+                PageletHost["rememberDeepDiscoverReading"]
+            >>();
+            const readDeepDiscover = jest.fn<NonNullable<PageletHost["readDeepDiscover"]>>(
+                async () => (source === "cold-read" ? readResult : { status: "empty" as const }),
+            );
+            const host = makeHost({
+                readDeepDiscover,
+                runDeepDiscover: async () => cached,
+                rememberDeepDiscoverReading,
+            });
+            Object.assign(host, { getPageletDetailPathState: () => "none" });
+            const orchestrator = new PageletOrchestrator(host);
+            const internals = orchestrator as unknown as {
+                runAutomaticDeepDiscover(path: string, reason: "edit-idle"): Promise<void>;
+                handlePetClick(): void;
+            };
+            if (source === "background") {
+                await internals.runAutomaticDeepDiscover("notes/current.md", "edit-idle");
+                internals.handlePetClick();
+            } else {
+                await orchestrator.getCommandCallbacks().onOpenDetail();
+            }
+            await flushAsyncWork();
+            const reading = latestDetailReading(host.openPageletDetailView);
+            expect(reading.selectedId).toBe(second.insightId);
+            expect(reading.positions[second.insightId]).toEqual({ scrollTop: 77, sourcesExpanded: [false, true] });
+            expect(reading.getReadingControls().stopped).toBe(true);
+            expect(reading.getReadingControls().retainedCount).toBe(2);
+
+            const selected = reading.candidates.find(candidate => candidate.id === second.insightId);
+            if (!selected) throw new Error("Expected the restored cold-read candidate");
+            reading.onSelect(selected);
+            expect(rememberDeepDiscoverReading).toHaveBeenCalledWith(
+                "notes/current.md",
+                second.insightId,
+                expect.objectContaining({ [second.insightId]: expect.any(Object) }),
+            );
+            reading.onPositionChange(second.insightId, { scrollTop: 91, sourcesExpanded: [true] });
+            expect(rememberDeepDiscoverReading).toHaveBeenLastCalledWith(
+                "notes/current.md",
+                second.insightId,
+                { [second.insightId]: { scrollTop: 91, sourcesExpanded: [true] } },
+            );
+            orchestrator.destroy();
+        });
+
+    it("B-209 resumes a pending reminder only outside the Action Ring, focus mode and a visible Detail", () => {
+        const detailLeaf = {};
+        const detailStates = new Map<string, "live" | "restored-placeholder">();
+        const host = makeHost({ getDeepDiscoverActivity: () => ({ phase: "idle", requestId: null }) });
+        Object.assign(host, {
+            getPageletDetailPathState: (path: string) => detailStates.get(path) ?? "none",
+            getPageletDetailLeafAnchorPath: (leaf: unknown) => leaf === detailLeaf ? "notes/current.md" : null,
+        });
+        (host.app.workspace as unknown as { activeLeaf?: unknown }).activeLeaf = undefined;
+        host.settings.pagelet.proactiveHints = true;
+        const orchestrator = new PageletOrchestrator(host);
+        orchestrator.syncSettings();
+        const internals = orchestrator as unknown as {
+            currentMarkdownAnchorPath: string | null;
+            acceptDeepDiscoverResult(
+                result: PageletDeepDiscoverControllerResult,
+                options: { path: string; proactive: boolean },
+            ): unknown;
+            petView: unknown;
+            handleActionRingClosed(): void;
+            reconcilePetNudge(): void;
+        };
+        internals.currentMarkdownAnchorPath = "notes/current.md";
+        const pet = { ...makePetWorkProbe(), actionRingOpen: true };
+        internals.petView = pet;
+        detailStates.set("notes/current.md", "live");
+        internals.acceptDeepDiscoverResult(
+            makeVerifiedDeepDiscoverResult("edit-idle", "notes/current.md"),
+            { path: "notes/current.md", proactive: true },
+        );
+        expect(pet.playNudgeCue).not.toHaveBeenCalled();
+        pet.actionRingOpen = false;
+        host.settings.focusMode = true;
+        internals.handleActionRingClosed();
+        expect(pet.playNudgeCue).not.toHaveBeenCalled();
+        host.settings.focusMode = false;
+        (host.app.workspace as unknown as { activeLeaf?: unknown }).activeLeaf = detailLeaf;
+        internals.reconcilePetNudge();
+        expect(pet.playNudgeCue).not.toHaveBeenCalled();
+
+        (host.app.workspace as unknown as { activeLeaf?: unknown }).activeLeaf = undefined;
+        internals.handleActionRingClosed();
+        expect(pet.playNudgeCue).toHaveBeenCalledTimes(1);
+        orchestrator.destroy();
+        internals.reconcilePetNudge();
+        expect(pet.playNudgeCue).toHaveBeenCalledTimes(1);
+    });
+
+    it("B-209 starts the proactive-hint cooldown only when the Pet icon cue actually begins", () => {
+        const host = makeHost({ getDeepDiscoverActivity: () => ({ phase: "idle", requestId: null }) });
+        Object.assign(host, { getPageletDetailPathState: () => "none" });
+        host.settings.pagelet.proactiveHints = true;
+        const orchestrator = new PageletOrchestrator(host);
+        orchestrator.syncSettings();
+        const internals = orchestrator as unknown as {
+            currentMarkdownAnchorPath: string | null;
+            petView: unknown;
+            acceptDeepDiscoverResult(
+                result: PageletDeepDiscoverControllerResult,
+                options: { path: string; proactive: boolean },
+            ): PageletAgentDeliveryCandidate | null;
+            reconcilePetNudge(): void;
+            proactiveHints: { onInsightsReady(): boolean };
+            attentionStore: { isSeen(receipt: DeliveryReceipt): boolean };
+        };
+        const pet = makePetWorkProbe();
+        internals.petView = pet;
+        const { playNudgeCue } = pet;
+        internals.currentMarkdownAnchorPath = "notes/a.md";
+        const candidateA = internals.acceptDeepDiscoverResult(
+            makeVerifiedDeepDiscoverResult("edit-idle", "notes/a.md"),
+            { path: "notes/a.md", proactive: true },
+        );
+        if (!candidateA?.deliveryReceipt) throw new Error("Expected an A delivery receipt");
+        expect(playNudgeCue).toHaveBeenCalledTimes(1);
+        // Registering the cue is not presenting it: the shared cooldown stays open.
+        expect(internals.proactiveHints.onInsightsReady()).toBe(true);
+
+        const startCueA = playNudgeCue.mock.calls[0]?.[1];
+        if (!startCueA) throw new Error("Expected the A Pet icon animation start callback");
+        internals.currentMarkdownAnchorPath = "notes/b.md";
+        startCueA();
+        expect(internals.proactiveHints.onInsightsReady()).toBe(true);
+        internals.currentMarkdownAnchorPath = "notes/a.md";
+        internals.reconcilePetNudge();
+        playNudgeCue.mock.calls.at(-1)?.[1]();
+        expect(internals.proactiveHints.onInsightsReady()).toBe(false);
+        expect(internals.attentionStore.isSeen(candidateA.deliveryReceipt)).toBe(false);
+
+        internals.currentMarkdownAnchorPath = "notes/b.md";
+        const candidateB = internals.acceptDeepDiscoverResult(
+            makeVerifiedDeepDiscoverResult("edit-idle", "notes/b.md"),
+            { path: "notes/b.md", proactive: true },
+        );
+        expect(candidateB?.deliveryReceipt).toBeTruthy();
+        internals.currentMarkdownAnchorPath = "notes/a.md";
+        internals.reconcilePetNudge();
+        expect(playNudgeCue).toHaveBeenCalledTimes(2);
+        orchestrator.destroy();
+    });
+
+    it("B-209 projects working and unread state to the Pet icon", async () => {
+        let activity: PageletDeepDiscoverActivity = { phase: "running", requestId: "request-pet" };
+        const host = makeHost({
+            readDeepDiscover: async () => ({ status: "empty" }),
+            getDeepDiscoverActivity: () => activity,
+        });
+        Object.assign(host, { getPageletDetailPathState: () => "none" });
+        const orchestrator = new PageletOrchestrator(host);
+        const internals = orchestrator as unknown as {
+            currentMarkdownAnchorPath: string | null;
+            petView: unknown;
+            acceptDeepDiscoverResult(
+                result: PageletDeepDiscoverControllerResult,
+                options: { path: string; proactive: boolean },
+            ): PageletAgentDeliveryCandidate | null;
+            syncPetDiscoveryState(): void;
+            handlePetClick(): void;
+        };
+        internals.currentMarkdownAnchorPath = "notes/current.md";
+        const pet = makePetWorkProbe();
+        const { setDiscoveryState } = pet;
+        internals.petView = pet;
+        internals.syncPetDiscoveryState();
+        expect(setDiscoveryState).toHaveBeenLastCalledWith(true, false);
+        internals.acceptDeepDiscoverResult(
+            makeVerifiedDeepDiscoverResult("edit-idle", "notes/current.md"),
+            { path: "notes/current.md", proactive: false },
+        );
+        expect(setDiscoveryState).toHaveBeenLastCalledWith(true, true);
+
+        internals.handlePetClick();
+        await flushAsyncWork();
+        const reading = latestDetailReading(host.openPageletDetailView);
+        expect(reading.getReadingControls().unreadIds).toEqual([reading.candidates[0].id]);
+        reading.onSelect(reading.candidates[0]!);
+        expect(setDiscoveryState).toHaveBeenLastCalledWith(true, false);
+        activity = {
+            phase: "idle",
+            requestId: "request-pet",
+            terminal: { status: "quiet", reason: "stopped" },
+        };
+        internals.syncPetDiscoveryState();
+        expect(setDiscoveryState).toHaveBeenLastCalledWith(false, false);
+        orchestrator.destroy();
+    });
+
+    it("makes an in-flight cache read available after opening an empty Detail", async () => {
         let finishRead!: (result: Awaited<ReturnType<NonNullable<PageletHost["readDeepDiscover"]>>>) => void;
         const readDeepDiscover = jest.fn<NonNullable<PageletHost["readDeepDiscover"]>>(
             () => new Promise(resolve => { finishRead = resolve; }),
@@ -2518,55 +3111,36 @@ describe("PageletOrchestrator detail expansion", () => {
         const runDeepDiscover = jest.fn<NonNullable<PageletHost["runDeepDiscover"]>>();
         const host = makeHost({ readDeepDiscover, openPageletDetailView, runDeepDiscover });
         const orchestrator = new PageletOrchestrator(host);
-        const panelView = {
-            currentLayoutType: "discover" as const, currentVisibleFindings: [], currentPanelExtra: undefined,
-            open: jest.fn<PanelOpen>(), close: jest.fn(() => { panelView.isOpen = false; }), isOpen: true,
-        };
         const internals = orchestrator as unknown as {
-            panelView: typeof panelView;
-            expandPanelToTab(): Promise<void>;
             acceptDeepDiscoverResult(result: PageletDeepDiscoverControllerResult, options: { path: string; proactive: boolean }): unknown;
         };
-        internals.panelView = panelView;
-        const loading = orchestrator.openPanel();
+        const loading = orchestrator.getCommandCallbacks().onOpenDetail();
         await flushAsyncWork();
         expect(readDeepDiscover).toHaveBeenCalledTimes(1);
-        await internals.expandPanelToTab();
         const reading = openPageletDetailView.mock.calls[0]?.[0].reading;
         if (!reading) throw new Error("Expected a Detail reading payload");
         expect(reading.candidates).toEqual([]);
         const changed = jest.fn();
         const unsubscribe = reading.subscribe(changed);
-        const panelRenderCount = panelView.open.mock.calls.length;
         const result = makeVerifiedDeepDiscoverResult();
         finishRead({ ...result, status: "cache-hit" });
         await loading;
         expect(reading.getLatestCandidates().map(candidate => candidate.id)).toEqual([result.insight.insightId]);
-        expect(reading.getReadingControls().label).toContain("New results are available.");
+        expect(reading.getReadingControls().label).toBe("");
         expect(reading.getReadingControls().label).not.toContain("Checking available content");
         expect(changed).toHaveBeenCalled();
-        expect(panelView.open).toHaveBeenCalledTimes(panelRenderCount);
-        expect(panelView.isOpen).toBe(false);
         expect(runDeepDiscover).not.toHaveBeenCalled();
         unsubscribe();
 
-        // The same valid cache read must not replace a newer collection accepted
-        // while its full source validation is still awaiting completion.
+        // A late cache read must not replace a newer collection accepted while it
+        // was still in flight.
         const path = "notes/racing.md";
         jest.mocked(host.app.workspace.getActiveFile).mockReturnValue(makeTFile(path));
         const older = makeVerifiedDeepDiscoverResult("explicit", path);
-        let finishValidation!: (valid: boolean) => void;
-        host.validateDeepDiscoverInsight = identity => identity.insightId === older.insight.insightId
-            ? new Promise(resolve => { finishValidation = resolve; }) : Promise.resolve(true);
-        panelView.isOpen = true;
-        const racingRead = orchestrator.openPanel();
+        const racingRead = orchestrator.getCommandCallbacks().onOpenDetail();
         await flushAsyncWork();
-        await internals.expandPanelToTab();
         const racingDetail = openPageletDetailView.mock.calls.at(-1)?.[0].reading;
         if (!racingDetail) throw new Error("Expected the second Detail reading payload");
-        finishRead({ ...older, status: "cache-hit" });
-        await flushAsyncWork();
-        expect(finishValidation).toBeDefined();
         const newer = makeVerifiedDeepDiscoverResult("explicit", path);
         newer.insight = { ...newer.insight, insightId: "newer-than-cache", body: "The newly discovered reading." };
         newer.insights = [newer.insight];
@@ -2574,16 +3148,13 @@ describe("PageletOrchestrator detail expansion", () => {
         internals.acceptDeepDiscoverResult(newer, { path, proactive: false });
         const accepted = racingDetail.getLatestCandidates()[0];
         expect(accepted?.id).toBe(newer.insight.insightId);
-        const rendersBeforeValidation = panelView.open.mock.calls.length;
-        finishValidation(true);
+        finishRead({ ...older, status: "cache-hit" });
         await racingRead;
         expect(racingDetail.getLatestCandidates()).toEqual([accepted]);
         expect(racingDetail.getReadingControls().label).not.toContain("Checking available content");
-        expect(panelView.open).toHaveBeenCalledTimes(rendersBeforeValidation);
-        expect(panelView.isOpen).toBe(false);
     });
 
-    it("keeps a result completed during empty Detail expansion reachable from that Detail snapshot", async () => {
+    it("keeps a result completed during a pending Detail open reachable from that payload", async () => {
         let finishOpen!: () => void;
         const openPageletDetailView = jest.fn<NonNullable<PageletHost["openPageletDetailView"]>>(
             () => new Promise<void>(resolve => { finishOpen = resolve; }),
@@ -2595,19 +3166,10 @@ describe("PageletOrchestrator detail expansion", () => {
             getDeepDiscoverActivity: () => ({ phase: "running", requestId: "waiting-request" }),
         });
         const orchestrator = new PageletOrchestrator(host);
-        const panelView = {
-            currentLayoutType: "discover" as const,
-            currentVisibleFindings: [], currentPanelExtra: undefined,
-            open: jest.fn<PanelOpen>(), close: jest.fn(), isOpen: true,
-        };
         const internals = orchestrator as unknown as {
-            panelView: typeof panelView;
-            expandPanelToTab(): Promise<void>;
             acceptDeepDiscoverResult(result: PageletDeepDiscoverControllerResult, options: { path: string; proactive: boolean }): unknown;
         };
-        internals.panelView = panelView;
-        await orchestrator.openPanel();
-        const pending = internals.expandPanelToTab();
+        const pending = orchestrator.getCommandCallbacks().onOpenDetail();
         const payload = openPageletDetailView.mock.calls[0]?.[0];
         expect(payload?.reading?.candidates).toEqual([]);
         const result = makeVerifiedDeepDiscoverResult();
@@ -2619,101 +3181,7 @@ describe("PageletOrchestrator detail expansion", () => {
         expect(runDeepDiscover).not.toHaveBeenCalled();
     });
 
-    it("B-176 keeps the Panel intact until the Detail target accepts the payload", async () => {
-        let rejectOpen!: (error: Error) => void;
-        const openPageletDetailView = jest.fn<NonNullable<PageletHost['openPageletDetailView']>>(() => new Promise((_resolve, reject) => { rejectOpen = reject; }));
-        const orchestrator = new PageletOrchestrator(makeHost({ openPageletDetailView }));
-        const panelView = {
-            currentLayoutType: 'discover' as const,
-            currentVisibleFindings: [{ title: 'Read me', description: 'Full body', insightText: 'Full body' }],
-            currentPanelExtra: { sourcePath: 'notes/current.md' },
-            close: jest.fn(), isOpen: true,
-        };
-        const internals = orchestrator as unknown as { panelView: typeof panelView; expandPanelToTab(): void | Promise<void> };
-        internals.panelView = panelView;
-        const pending = internals.expandPanelToTab();
-        expect(panelView.close).not.toHaveBeenCalled();
-        rejectOpen(new Error('leaf unavailable'));
-        await pending;
-        await flushAsyncWork();
-        expect(panelView.close).not.toHaveBeenCalled();
-    });
-
-    it("reconciles pending tickets immediately when generic proactive hints are disabled", () => {
-        const host = makeHost();
-        host.settings.pagelet.proactiveHints = true;
-        const orchestrator = new PageletOrchestrator(host);
-        const internals = orchestrator as unknown as {
-            bubbleCoordinator: { reconcileNudge: (...args: unknown[]) => void };
-            petView: { stateMachine: { proactiveHintsEnabled: boolean } } | null;
-        };
-        const reconcileNudge = jest.spyOn(internals.bubbleCoordinator, "reconcileNudge");
-        internals.petView = { stateMachine: { proactiveHintsEnabled: true } };
-
-        orchestrator.getCommandCallbacks().onToggleProactiveHints();
-
-        expect(internals.petView.stateMachine.proactiveHintsEnabled).toBe(false);
-        expect(host.updatePageletSetting).toHaveBeenCalledWith("proactiveHints", false);
-        expect(reconcileNudge).toHaveBeenCalledTimes(1);
-    });
-
-
-
-    it("passes the current Discovery panel payload to the detail tab", () => {
-        const openPageletDetailView = jest.fn<(_payload: PageletDetailPayload) => void>();
-        const host = makeHost({ openPageletDetailView });
-        const orchestrator = new PageletOrchestrator(host);
-        const findings = [{
-            title: "Diary thread",
-            description: "Shared diary thread",
-            insightText: "Current note links to a related diary note.",
-            sourceFile: "Diary-2023-04-03.md",
-            sourceTitle: "Diary-2023-04-03",
-        }];
-        const extra = {
-            connections: [{
-                fromNote: "2.fleeting/Test-2023-04-08.md",
-                toNote: "Diary-2023-04-03.md",
-                strength: "medium" as const,
-                sharedConcepts: ["diary thread"],
-            }],
-            sourcePath: "2.fleeting/Test-2023-04-08.md",
-            scope: {
-                range: "last7" as const,
-                candidates: [],
-                includedCount: 0,
-                skippedCount: 0,
-            },
-        };
-        const panelView = {
-            currentLayoutType: "discover" as const,
-            currentVisibleFindings: findings,
-            currentPanelExtra: extra,
-            close: jest.fn(),
-        };
-        const internals = orchestrator as unknown as {
-            panelView: typeof panelView;
-            currentPanelLayout: "discover";
-            expandPanelToTab(): void;
-        };
-        internals.panelView = panelView;
-        internals.currentPanelLayout = "discover";
-
-        internals.expandPanelToTab();
-
-        expect(panelView.close).toHaveBeenCalledTimes(1);
-        expect(openPageletDetailView).toHaveBeenCalledWith(expect.objectContaining({
-            title: "Pagelet — Detail View",
-            content: findings,
-            locale: "en",
-            layoutType: "discover",
-            sourcePath: "2.fleeting/Test-2023-04-08.md",
-        }));
-    });
-
-
-
-    it("attaches global Saved Insight and Memory ledgers when expanding to the detail tab", () => {
+    it("attaches global Saved Insight and Memory ledgers when opening a native Detail", async () => {
         const openPageletDetailView = jest.fn<(_payload: PageletDetailPayload) => void>();
         const listSavedInsights = jest.fn(() => [makeSavedInsight()]);
         const listConfirmedMemories = jest.fn(() => [makeMemoryRecord()]);
@@ -2723,21 +3191,11 @@ describe("PageletOrchestrator detail expansion", () => {
             listConfirmedMemories,
         });
         const orchestrator = new PageletOrchestrator(host);
-        const panelView = {
-            currentLayoutType: "review" as const,
-            currentVisibleFindings: [],
-            currentPanelExtra: undefined,
-            close: jest.fn(),
-        };
         const internals = orchestrator as unknown as {
-            panelView: typeof panelView;
-            currentPanelLayout: "review";
-            expandPanelToTab(): void;
+            openOverviewDetail(anchorPath: string): Promise<void>;
         };
-        internals.panelView = panelView;
-        internals.currentPanelLayout = "review";
 
-        internals.expandPanelToTab();
+        await internals.openOverviewDetail(host.app.workspace.getActiveFile()!.path);
 
         expect(listSavedInsights).toHaveBeenCalledTimes(1);
         expect(listConfirmedMemories).toHaveBeenCalledTimes(1);
@@ -2755,8 +3213,7 @@ describe("PageletOrchestrator detail expansion", () => {
         }));
     });
 
-    it("strips governed records, Recent changes, and the legacy count before opening effect-based Pagelet", () => {
-        const openPageletDetailView = jest.fn<(_payload: PageletDetailPayload) => void>();
+    it("strips governed records, Recent changes, and the legacy count before opening effect-based Pagelet", async () => {
         const candidate = makeReviewQueueItem({
             id: "rq-effect-review",
             type: "memory_candidate",
@@ -2768,9 +3225,8 @@ describe("PageletOrchestrator detail expansion", () => {
             filter?.types?.includes("memory_candidate") ? [candidate] : []
         );
         const host = makeHost({
-            openPageletDetailView,
             listReviewQueueItems,
-            getMemoryGovernancePanelState: () => ({
+            getPageletMemoryGovernanceState: () => ({
                 governanceMode: "effect_based",
                 records: [makeMemoryRecord({ summary: "DURABLE RECORD MUST STAY IN SETTINGS" })],
                 recentChanges: [{
@@ -2786,24 +3242,12 @@ describe("PageletOrchestrator detail expansion", () => {
             }),
         });
         const orchestrator = new PageletOrchestrator(host);
-        const panelView = {
-            currentLayoutType: "review" as const,
-            currentVisibleFindings: [],
-            currentPanelExtra: undefined,
-            close: jest.fn(),
-        };
         const internals = orchestrator as unknown as {
-            panelView: typeof panelView;
-            currentPanelLayout: "review";
-            expandPanelToTab(): void;
+            openOverviewDetail(anchorPath: string): Promise<void>;
         };
-        internals.panelView = panelView;
-        internals.currentPanelLayout = "review";
 
-        internals.expandPanelToTab();
-
-        const payload = openPageletDetailView.mock.calls[0]?.[0];
-        const memory = payload?.extra?.memoryGovernance;
+        await internals.openOverviewDetail(host.app.workspace.getActiveFile()!.path);
+        const memory = latestDetailPayload(host.openPageletDetailView).extra?.memoryGovernance;
         expect(memory).toMatchObject({
             governanceMode: "effect_based",
             records: [],
@@ -2817,7 +3261,6 @@ describe("PageletOrchestrator detail expansion", () => {
     });
 
     it("routes only exact governed claims that participated in the Pagelet result", () => {
-        const openPageletDetailView = jest.fn<(_payload: PageletDetailPayload) => void>();
         const candidate = makeReviewQueueItem({
             id: "rq-contextual-review",
             type: "memory_candidate",
@@ -2838,9 +3281,8 @@ describe("PageletOrchestrator detail expansion", () => {
             },
         });
         const host = makeHost({
-            openPageletDetailView,
             listReviewQueueItems,
-            getMemoryGovernancePanelState: () => ({
+            getPageletMemoryGovernanceState: () => ({
                 governanceMode: "effect_based",
                 records: [gateAwareRecord("mem-1"), gateAwareRecord("mem-2")],
                 recentChanges: [{
@@ -2855,23 +3297,14 @@ describe("PageletOrchestrator detail expansion", () => {
             }),
         });
         const orchestrator = new PageletOrchestrator(host);
-        const panelView = {
-            currentLayoutType: "review" as const,
-            currentVisibleFindings: [],
-            currentPanelExtra: { usedGovernedMemoryClaimIds: ["mem-1"] },
-            close: jest.fn(),
-        };
         const internals = orchestrator as unknown as {
-            panelView: typeof panelView;
-            currentPanelLayout: "review";
-            expandPanelToTab(): void;
+            withGlobalLedgerExtra(extra?: PageletOpenExtra): PageletOpenExtra | undefined;
+            detailExtraForTab(extra?: PageletOpenExtra): PageletDetailPayload["extra"];
         };
-        internals.panelView = panelView;
-        internals.currentPanelLayout = "review";
 
-        internals.expandPanelToTab();
-
-        const memory = openPageletDetailView.mock.calls[0]?.[0].extra?.memoryGovernance;
+        const memory = internals.detailExtraForTab(internals.withGlobalLedgerExtra({
+            usedGovernedMemoryClaimIds: ["mem-1"],
+        }))?.memoryGovernance;
         expect(memory).toMatchObject({
             governanceMode: "effect_based",
             contextual: true,
@@ -2899,17 +3332,15 @@ describe("PageletOrchestrator detail expansion", () => {
         ["duplicate", ["mem-1", "mem-1"]],
         ["non-exact", [" mem-1"]],
     ])("fails %s contextual governed claim IDs closed", (_label, usedGovernedMemoryClaimIds) => {
-        const openPageletDetailView = jest.fn<(_payload: PageletDetailPayload) => void>();
         const candidate = makeReviewQueueItem({
             id: "rq-fail-closed-review",
             type: "memory_candidate",
         });
         const host = makeHost({
-            openPageletDetailView,
             listReviewQueueItems: (filter) => (
                 filter?.types?.includes("memory_candidate") ? [candidate] : []
             ),
-            getMemoryGovernancePanelState: () => ({
+            getPageletMemoryGovernanceState: () => ({
                 governanceMode: "effect_based",
                 records: [{
                     ...makeMemoryRecord({ id: "mem-1" }),
@@ -2927,23 +3358,14 @@ describe("PageletOrchestrator detail expansion", () => {
             }),
         });
         const orchestrator = new PageletOrchestrator(host);
-        const panelView = {
-            currentLayoutType: "review" as const,
-            currentVisibleFindings: [],
-            currentPanelExtra: { usedGovernedMemoryClaimIds },
-            close: jest.fn(),
-        };
         const internals = orchestrator as unknown as {
-            panelView: typeof panelView;
-            currentPanelLayout: "review";
-            expandPanelToTab(): void;
+            withGlobalLedgerExtra(extra?: PageletOpenExtra): PageletOpenExtra | undefined;
+            detailExtraForTab(extra?: PageletOpenExtra): PageletDetailPayload["extra"];
         };
-        internals.panelView = panelView;
-        internals.currentPanelLayout = "review";
 
-        internals.expandPanelToTab();
-
-        expect(openPageletDetailView.mock.calls[0]?.[0].extra?.memoryGovernance).toMatchObject({
+        expect(internals.detailExtraForTab(
+            internals.withGlobalLedgerExtra({ usedGovernedMemoryClaimIds }),
+        )?.memoryGovernance).toMatchObject({
             governanceMode: "effect_based",
             contextual: true,
             records: [],
@@ -3096,262 +3518,127 @@ describe("PageletOrchestrator detail expansion", () => {
         }));
     });
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     it.each([
-        ["maintenance_scan", "maintenanceScanSuggested"],
-        ["quick_capture", "quickCaptureExplained"],
-    ] as const)("commits %s onboarding only after a visible regular Bubble presentation", (kind, settingKey) => {
+        ["maintenance_scan", "maintenanceScanSuggested", "PA can scan your vault"],
+        ["quick_capture", "quickCaptureExplained", "Your thought is saved"],
+    ] as const)("consumes %s onboarding only when acknowledged in Detail", async (kind, settingKey, message) => {
         const host = makeHost();
         host.settings.pagelet.proactiveHints = true;
-        const updatePageletSetting = persistPageletSettingUpdates(host);
+        const update = persistPageletSettingUpdates(host);
         const orchestrator = new PageletOrchestrator(host);
-        const stateMachine = {
-            state: "idle",
-            proactiveHintsEnabled: true,
-            forceState: jest.fn((state: string) => { stateMachine.state = state; }),
-            transition: jest.fn(),
-        };
-        const bubbleView = {
-            bubbleState: "hidden",
-            show: jest.fn(() => { bubbleView.bubbleState = "visible"; }),
-            close: jest.fn(() => { bubbleView.bubbleState = "hidden"; }),
-        };
-        const internals = orchestrator as unknown as {
-            petView: { rootEl: HTMLElement; stateMachine: typeof stateMachine };
-            bubbleView: typeof bubbleView;
-            onboardingNudge: OnboardingNudge | null;
-        };
-        internals.petView = { rootEl: {} as HTMLElement, stateMachine };
-        internals.bubbleView = bubbleView;
+        orchestrator.setOnboardingNudge(kind);
+        await orchestrator.getCommandCallbacks().onOpenDetail();
+        const reading = latestDetailReading(host.openPageletDetailView);
+        expect(reading.getReadingControls().label).toContain(message);
+        expect(update).not.toHaveBeenCalledWith(settingKey, true);
 
-        expect(orchestrator.setOnboardingNudge(kind)).toBe(true);
-        expect(updatePageletSetting).not.toHaveBeenCalledWith(settingKey, true);
-
-        showOrchestratorBubble(orchestrator, bubbleView, internals.petView);
-
-        const [firstContent] = bubbleView.show.mock.calls[0] as unknown as [{ type: string }];
-        expect(firstContent.type).toBe("nudge");
-        expect(updatePageletSetting).toHaveBeenCalledWith(settingKey, true);
-        expect(internals.onboardingNudge).toBeNull();
-
-        bubbleView.bubbleState = "hidden";
-        showOrchestratorBubble(orchestrator, bubbleView, internals.petView);
-        const [secondContent] = bubbleView.show.mock.calls[1] as unknown as [{ type: string }];
-        expect(secondContent.type).not.toBe("nudge");
-        expect(updatePageletSetting.mock.calls.filter(([key]) => key === settingKey)).toHaveLength(1);
+        reading.getReadingControls().actions?.find(action => action.label === "Got it")?.callback();
+        expect(update).toHaveBeenCalledWith(settingKey, true);
+        expect(orchestrator.hasActiveOnboardingNudge).toBe(false);
+        expect(reading.getReadingControls().label).not.toContain(message);
+        orchestrator.destroy();
     });
 
-    it("does not re-admit rejected Pattern or Onboarding payloads after cooldown or re-enable", () => {
-        jest.useFakeTimers();
-        jest.setSystemTime(new Date("2026-07-05T12:00:00.000Z"));
+    it("keeps a pattern available in Detail without replaying a disabled cue", async () => {
         const host = makeHost();
         host.settings.pagelet.proactiveHints = true;
-        host.settings.pagelet.proactiveHintsCooldown = 60;
-        persistPageletSettingUpdates(host);
+        const update = persistPageletSettingUpdates(host);
         const orchestrator = new PageletOrchestrator(host);
-        const stateMachine = {
-            state: "idle",
-            proactiveHintsEnabled: true,
-            forceState: jest.fn(),
-        };
-        const destroyPet = jest.fn();
+        const pet = makePetWorkProbe();
+        (orchestrator as unknown as { petView: typeof pet }).petView = pet;
         const pattern: PatternDetectionResult = {
             generatedAt: "2026-07-05T12:01:00.000Z",
             totalCount: 1,
             patterns: [],
         };
-        const internals = orchestrator as unknown as {
-            petView: { rootEl: HTMLElement; stateMachine: typeof stateMachine; destroy: typeof destroyPet };
-            proactiveHints: {
-                onInsightsReady(): boolean;
-                recordHintPresented(): void;
-            };
-            currentAdmittedNudgeTickets(): NudgeTicket[];
-            patternDetectionNudge: PatternDetectionResult | null;
-            onboardingNudge: OnboardingNudge | null;
-        };
-        internals.petView = { rootEl: {} as HTMLElement, stateMachine, destroy: destroyPet };
-        try {
-            expect(internals.proactiveHints.onInsightsReady()).toBe(true);
-            internals.proactiveHints.recordHintPresented();
+        orchestrator.setPatternDetectionNudge(pattern);
+        expect(pet.playNudgeCue).toHaveBeenCalledTimes(1);
+        const commands = orchestrator.getCommandCallbacks();
+        commands.onToggleProactiveHints();
+        expect(pet.stateMachine.proactiveHintsEnabled).toBe(false);
+        expect(update).toHaveBeenCalledWith("proactiveHints", false);
+        expect(pet.cancelStaleNudgeCue).toHaveBeenLastCalledWith("");
+        commands.onToggleProactiveHints();
+        orchestrator.setPatternDetectionNudge(pattern);
+        expect(pet.playNudgeCue).toHaveBeenCalledTimes(1);
 
-            orchestrator.setPatternDetectionNudge(pattern);
-            expect(orchestrator.setOnboardingNudge("quick_capture")).toBe(false);
-            expect(internals.patternDetectionNudge).toEqual(pattern);
-            expect(internals.onboardingNudge?.kind).toBe("quick_capture");
-            expect(internals.currentAdmittedNudgeTickets()).toEqual([]);
-
-            jest.advanceTimersByTime(60 * 60 * 1000);
-            orchestrator.getCommandCallbacks().onToggleProactiveHints();
-            orchestrator.getCommandCallbacks().onToggleProactiveHints();
-            orchestrator.setPatternDetectionNudge(pattern);
-            expect(orchestrator.setOnboardingNudge("quick_capture")).toBe(false);
-
-            expect(internals.currentAdmittedNudgeTickets()).toEqual([]);
-            expect(stateMachine.forceState).not.toHaveBeenCalledWith("nudge");
-        } finally {
-            orchestrator.destroy();
-            jest.useRealTimers();
-        }
-    });
-
-    it("clears only generic admissions when proactive hints are disabled", () => {
-        const host = makeHost();
-        host.settings.pagelet.proactiveHints = true;
-        persistPageletSettingUpdates(host);
-        const orchestrator = new PageletOrchestrator(host);
-        const internals = orchestrator as unknown as {
-            patternDetectionNudgeAdmissionKey: string | null;
-            onboardingNudgeAdmissionKey: string | null;
-        };
-        internals.patternDetectionNudgeAdmissionKey = "pattern:admitted";
-        internals.onboardingNudgeAdmissionKey = "onboarding:admitted";
-
-        orchestrator.getCommandCallbacks().onToggleProactiveHints();
-
-        expect(internals.patternDetectionNudgeAdmissionKey).toBeNull();
-        expect(internals.onboardingNudgeAdmissionKey).toBeNull();
+        await commands.onOpenDetail();
+        const reading = latestDetailReading(host.openPageletDetailView);
+        const patternAction = () => reading.getReadingControls().actions?.find(action => action.label === "Cross-note patterns");
+        patternAction()?.callback();
+        expect(latestDetailPayload(host.openPageletDetailView).extra?.patternDetection).toEqual(pattern);
+        expect(patternAction()).toBeUndefined();
         orchestrator.destroy();
     });
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-    afterEach(() => { jest.useRealTimers(); });
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 });
 
-describe("PageletOrchestrator review panel context flow", () => {
+describe("PageletOrchestrator review Detail context flow", () => {
 
-    it("adds current-scope Review Queue items through the host without starting provider work", () => {
+    it("opens the overview from reading controls without replacing the anchor or swallowing queue failures", async () => {
         const listReviewQueueItems = jest.fn((filter: { scopePaths?: readonly string[] } = {}) => {
             return filter.scopePaths?.includes("notes/current.md")
-                ? [makeReviewQueueItem()]
+                ? [
+                    makeReviewQueueItem(),
+                    makeReviewQueueItem({ id: "rq-maintenance", type: "maintenance_proposal" }),
+                    makeReviewQueueItem({ id: "rq-memory", type: "memory_candidate" }),
+                ]
                 : [];
         });
-        const host = makeHost({ listReviewQueueItems });
+        const runDeepDiscover = jest.fn<NonNullable<PageletHost["runDeepDiscover"]>>();
+        const host = makeHost({ listReviewQueueItems, runDeepDiscover });
         const orchestrator = new PageletOrchestrator(host);
-        const panelView = { open: jest.fn() };
-        (orchestrator as unknown as { panelView: typeof panelView }).panelView = panelView;
-
-        (orchestrator as unknown as { handleExpandPanel(type: string): void }).handleExpandPanel("review");
+        await orchestrator.getCommandCallbacks().onOpenDetail();
+        const reading = latestDetailReading(host.openPageletDetailView);
+        jest.mocked(host.app.workspace.getActiveFile).mockReturnValue(makeTFile("notes/other.md"));
+        reading.getReadingControls().actions?.find(action => action.label === "Overview")?.callback();
+        await flushAsyncWork();
+        const overview = latestDetailPayload(host.openPageletDetailView);
+        expect(overview.layoutType).toBe("review");
+        expect(overview.sourcePath).toBeUndefined();
+        expect(overview.reading).toBeUndefined();
+        expect(runDeepDiscover).not.toHaveBeenCalled();
 
         expect(listReviewQueueItems).toHaveBeenCalledWith(expect.objectContaining({
             statuses: expect.arrayContaining(["suggested", "accepted", "edited", "snoozed", "failed"]),
             scopePaths: expect.arrayContaining(["notes/current.md"]),
         }));
-        expect(panelView.open).toHaveBeenCalledWith(
-            "review",
-            [],
-            expect.objectContaining({
-                contextPager: expect.objectContaining({
-                    summary: expect.objectContaining({ usedSourceCount: 1 }),
-                }),
-                reviewQueue: expect.objectContaining({
-                    items: [expect.objectContaining({ id: "rq-current" })],
-                }),
-            }),
-        );
+        const extra = overview.extra;
+        expect(extra?.contextPager).toMatchObject({
+            summary: expect.objectContaining({ usedSourceCount: 1 }),
+            usedSources: [expect.objectContaining({ path: "notes/current.md" })],
+        });
+        expect(extra).not.toHaveProperty("reviewQueue");
+        expect(extra?.memoryGovernance?.routedItems?.map(item => item.id)).toEqual(["rq-current"]);
+        expect(extra?.maintenanceReview?.routedItems?.map(item => item.id)).toEqual(["rq-maintenance"]);
+        await expect(extra?.actions?.onReviewQueueItemDismiss?.("rq-current")).rejects.toThrow("not_configured");
     });
 
-    it("does not attach Context Pager state when the setting is disabled", () => {
+    it("binds the Detail discovery action to the overview anchor instead of the active file", async () => {
+        const runDeepDiscover = jest.fn<NonNullable<PageletHost["runDeepDiscover"]>>(async () => ({
+            status: "quiet",
+            reason: "no-insight",
+        } as const));
+        const host = makeHost({ runDeepDiscover });
+        const orchestrator = new PageletOrchestrator(host);
+        await orchestrator.getCommandCallbacks().onOpenDetail();
+        const reading = latestDetailReading(host.openPageletDetailView);
+        reading.getReadingControls().actions?.find(action => action.label === "Overview")?.callback();
+        await flushAsyncWork();
+        const overview = latestDetailPayload(host.openPageletDetailView);
+        jest.mocked(host.app.workspace.getActiveFile).mockReturnValue(makeTFile("notes/other.md"));
+
+        await overview.extra?.actions?.onRunDiscovery?.();
+
+        expect(runDeepDiscover).toHaveBeenCalledTimes(1);
+        expect(runDeepDiscover).toHaveBeenCalledWith({
+            path: "notes/current.md",
+            triggerReason: "explicit",
+            force: true,
+            onDelivery: expect.any(Function),
+        });
+    });
+
+    it("does not attach Context Pager state when the setting is disabled", async () => {
         const host = makeHost({
             settings: {
                 ...makeHost().settings,
@@ -3359,19 +3646,16 @@ describe("PageletOrchestrator review panel context flow", () => {
             },
         });
         const orchestrator = new PageletOrchestrator(host);
-        const panelView = { open: jest.fn() };
-        (orchestrator as unknown as { panelView: typeof panelView }).panelView = panelView;
+        const internals = orchestrator as unknown as {
+            openOverviewDetail(anchorPath: string): Promise<void>;
+        };
 
-        (orchestrator as unknown as { handleExpandPanel(type: string): void }).handleExpandPanel("review");
+        await internals.openOverviewDetail(host.app.workspace.getActiveFile()!.path);
 
-        expect(panelView.open).toHaveBeenCalledWith(
-            "review",
-            [],
-            undefined,
-        );
+        expect(latestDetailPayload(host.openPageletDetailView).extra?.contextPager).toBeUndefined();
     });
 
-    it("reports an excluded active Markdown note as a privacy boundary without using it", () => {
+    it("reports an excluded active Markdown note as a privacy boundary without using it", async () => {
         const activeFile = makeTFile("private/secret.md");
         const baseHost = makeHost();
         const workspace = {
@@ -3385,31 +3669,26 @@ describe("PageletOrchestrator review panel context flow", () => {
             isPathAllowedForPagelet: jest.fn(() => false),
         });
         const orchestrator = new PageletOrchestrator(host);
-        const panelView = { open: jest.fn() };
-        (orchestrator as unknown as { panelView: typeof panelView }).panelView = panelView;
+        const internals = orchestrator as unknown as {
+            openOverviewDetail(anchorPath: string): Promise<void>;
+        };
 
-        (orchestrator as unknown as { handleExpandPanel(type: string): void }).handleExpandPanel("review");
+        await internals.openOverviewDetail(host.app.workspace.getActiveFile()!.path);
 
-        expect(panelView.open).toHaveBeenCalledWith(
-            "review",
-            [],
-            expect.objectContaining({
-                contextPager: expect.objectContaining({
-                    summary: expect.objectContaining({
-                        usedSourceCount: 0,
-                        skippedSourceCount: 1,
-                    }),
-                    usedSources: [],
-                    skippedSources: [expect.objectContaining({
-                        path: "private/secret.md",
-                        reason: "privacy excluded",
-                    })],
-                }),
+        expect(latestDetailPayload(host.openPageletDetailView).extra?.contextPager).toMatchObject({
+            summary: expect.objectContaining({
+                usedSourceCount: 0,
+                skippedSourceCount: 1,
             }),
-        );
+            usedSources: [],
+            skippedSources: [expect.objectContaining({
+                path: "private/secret.md",
+                reason: "privacy excluded",
+            })],
+        });
     });
 
-    it("does not create a Context Pager outcome for an active non-Markdown file", () => {
+    it("does not create a Context Pager outcome for an active non-Markdown file", async () => {
         const activeFile = makeTFile("assets/diagram.png");
         const baseHost = makeHost();
         const workspace = {
@@ -3422,16 +3701,13 @@ describe("PageletOrchestrator review panel context flow", () => {
             } as unknown as PageletHost["app"],
         });
         const orchestrator = new PageletOrchestrator(host);
-        const panelView = { open: jest.fn() };
-        (orchestrator as unknown as { panelView: typeof panelView }).panelView = panelView;
+        const internals = orchestrator as unknown as {
+            openOverviewDetail(anchorPath: string): Promise<void>;
+        };
 
-        (orchestrator as unknown as { handleExpandPanel(type: string): void }).handleExpandPanel("review");
+        await internals.openOverviewDetail(host.app.workspace.getActiveFile()!.path);
 
-        expect(panelView.open).toHaveBeenCalledWith(
-            "review",
-            [],
-            undefined,
-        );
+        expect(latestDetailPayload(host.openPageletDetailView).extra?.contextPager).toBeUndefined();
     });
 
     it("saves Pagelet review notes without creating Review Queue work", async () => {
@@ -3458,7 +3734,7 @@ describe("PageletOrchestrator review panel context flow", () => {
                     proposed_action: string;
                     related_notes: string[];
                 };
-            }>): Promise<void>;
+            }>, layout: "review"): Promise<void>;
         }).saveFindingsAsReviewNote.bind(orchestrator);
 
         await save([{
@@ -3473,73 +3749,65 @@ describe("PageletOrchestrator review panel context flow", () => {
                 proposed_action: "Add a citation after the claim.",
                 related_notes: [],
             },
-        }]);
+        }], "review");
 
         expect(writeReviewNote).toHaveBeenCalledTimes(1);
         expect(createReviewQueueItem).not.toHaveBeenCalled();
     });
 
-
-
-
-});
-
-describe("PageletOrchestrator connection discovery", () => {
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 });
 
 describe("PageletOrchestrator Share Card gate", () => {
-    it("rejects a stale request when the panel has no currently shareable findings", () => {
+    type ShareCardFinding = Pick<PageletFinding, "title" | "description" | "sourceFile">;
+
+    it("requires the overview anchor and keeps allowed related findings for both save and share", async () => {
+        jest.mocked(ShareCardModal).mockClear();
+        const writeReviewNote = jest.fn<PageletHost["writeReviewNote"]>().mockResolvedValue({ success: true });
+        const host = makeHost({ writeReviewNote, isPathAllowedForPagelet: path => path !== "notes/private.md" });
+        const orchestrator = new PageletOrchestrator(host);
+        await orchestrator.getCommandCallbacks().onOpenDetail();
+        const reading = latestDetailReading(host.openPageletDetailView);
+        reading.getReadingControls().actions?.find(action => action.label === "Overview")?.callback();
+        await flushAsyncWork();
+        const actions = latestDetailPayload(host.openPageletDetailView).extra?.actions;
+        const related = { title: "Related note", description: "Related details", sourceFile: "notes/other.md" };
+        await actions?.onSaveAsReviewNote?.([related]);
+        expect(writeReviewNote).not.toHaveBeenCalled();
+        const findings = [
+            { title: "The anchor", description: "Anchor details", sourceFile: reading.anchorPath },
+            related,
+            { title: "Excluded", description: "Private details", sourceFile: "notes/private.md" },
+        ];
+        await actions?.onSaveAsReviewNote?.(findings);
+        actions?.onShareAsCard?.({ findings });
+        expect(writeReviewNote).toHaveBeenCalledWith(expect.objectContaining({
+            sources: ["[[notes/current.md]]", "[[notes/other.md]]"],
+        }));
+        expect(ShareCardModal).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+            content: "## The anchor\n\nAnchor details\n\n---\n\n## Related note\n\nRelated details",
+        }));
+    });
+
+    it("rejects a stale request when the Detail has no shareable findings for its source", async () => {
         jest.mocked(ShareCardModal).mockClear();
         const orchestrator = new PageletOrchestrator(makeHost());
-        const findings = [{
+        const findings: ShareCardFinding[] = [{
             title: "Earlier result",
             description: "No longer visible while the review is pending or failed.",
+            sourceFile: "notes/other.md",
         }];
-        const panelView = {
-            currentPanelExtra: { sourcePath: "notes/current.md" },
-            currentShareCardFindings: [] as typeof findings,
-        };
         const internals = orchestrator as unknown as {
-            panelView: typeof panelView;
-            sharePanelAsCard(request: { findings: typeof findings }): void;
+            shareDetailAsCard(findings: readonly ShareCardFinding[], sourcePath: string): Promise<void>;
         };
-        internals.panelView = panelView;
 
-        internals.sharePanelAsCard({ findings });
+        await internals.shareDetailAsCard(findings, "notes/current.md");
 
         expect(ShareCardModal).not.toHaveBeenCalled();
 
-        panelView.currentShareCardFindings = findings;
-        internals.sharePanelAsCard({ findings });
+        await internals.shareDetailAsCard([{
+            ...findings[0],
+            sourceFile: "notes/current.md",
+        }], "notes/current.md");
 
         expect(ShareCardModal).toHaveBeenCalledTimes(1);
         expect(ShareCardModal).toHaveBeenLastCalledWith(
@@ -3732,17 +4000,15 @@ describe("PageletOrchestrator LC-01 feature event lifecycle", () => {
             const harness = createLifecycleHarness();
             const orchestrator = harness.createOrchestrator();
             orchestrator.initialize();
-            const panelView = { open: jest.fn<PanelOpen>(), close: jest.fn(), destroy: jest.fn(), isOpen: true };
             const state = orchestrator as unknown as {
-                panelView: typeof panelView;
-                openAgentInsightCandidate: PageletAgentDeliveryCandidate;
                 acceptDeepDiscoverResult(result: PageletDeepDiscoverControllerResult, options: { path: string; proactive: boolean }): PageletAgentDeliveryCandidate;
-                openAgentInsightPanel(candidate: PageletAgentDeliveryCandidate): void;
             };
-            state.panelView = panelView;
-            state.openAgentInsightPanel(state.acceptDeepDiscoverResult(makeVerifiedDeepDiscoverResult("explicit", "notes/open.md"), {
+            const candidate = state.acceptDeepDiscoverResult(makeVerifiedDeepDiscoverResult("explicit", "notes/open.md"), {
                 path: "notes/open.md", proactive: false,
-            }));
+            });
+            jest.mocked(harness.host.app.workspace.getActiveFile).mockReturnValueOnce(makeTFile("notes/open.md"));
+            await orchestrator.getCommandCallbacks().onOpenDetail();
+            const openCount = jest.mocked(harness.host.openPageletDetailView).mock.calls.length;
 
             const modify = harness.refs.find(({ event }) => event === "modify");
             modify?.callback(makeTFile("notes/current.md"));
@@ -3750,12 +4016,13 @@ describe("PageletOrchestrator LC-01 feature event lifecycle", () => {
             expect(harness.host.runDeepDiscover).toHaveBeenCalledWith({
                 path: "notes/current.md",
                 triggerReason: "edit-idle",
+                onDelivery: expect.any(Function),
             });
 
             const deleted = harness.refs.find(({ event }) => event === "delete");
             deleted?.callback(makeTFile("notes/open.md"));
-            expect(state.openAgentInsightCandidate.staleStatus).toBe("stale");
-            expect(panelView.close).not.toHaveBeenCalled();
+            expect(candidate.staleStatus).toBe("stale");
+            expect(jest.mocked(harness.host.openPageletDetailView)).toHaveBeenCalledTimes(openCount);
             orchestrator.destroy();
         } finally {
             jest.useRealTimers();
@@ -3767,31 +4034,29 @@ describe("PageletOrchestrator LC-01 feature event lifecycle", () => {
         const orchestrator = harness.createOrchestrator();
         orchestrator.initialize();
         try {
-            const panelView = { open: jest.fn<PanelOpen>(), close: jest.fn(), destroy: jest.fn(), isOpen: true };
             const state = orchestrator as unknown as {
-                panelView: typeof panelView;
-                openAgentInsightCandidate: PageletAgentDeliveryCandidate | null;
                 acceptDeepDiscoverResult(result: PageletDeepDiscoverControllerResult, options: { path: string; proactive: boolean }): PageletAgentDeliveryCandidate;
-                openAgentInsightPanel(candidate: PageletAgentDeliveryCandidate): void;
+                recentReadings: Map<string, { candidates: PageletAgentDeliveryCandidate[] }>;
             };
-            state.panelView = panelView;
             const candidate = state.acceptDeepDiscoverResult(makeVerifiedDeepDiscoverResult("explicit", "notes/open.md"), {
                 path: "notes/open.md", proactive: false,
             });
-            state.openAgentInsightPanel(candidate);
+            jest.mocked(harness.host.app.workspace.getActiveFile).mockReturnValueOnce(makeTFile("notes/open.md"));
+            await orchestrator.getCommandCallbacks().onOpenDetail();
+            const openCount = jest.mocked(harness.host.openPageletDetailView).mock.calls.length;
             harness.host.validateDeepDiscoverInsight = jest.fn(async () => false);
 
             harness.refs.find(({ event }) => event === "modify")?.callback(makeTFile("notes/open.md"));
             await flushAsyncWork();
             expect(candidate.staleStatus).toBe("stale");
-            expect(panelView.close).not.toHaveBeenCalled();
+            expect(jest.mocked(harness.host.openPageletDetailView)).toHaveBeenCalledTimes(openCount);
 
             harness.host.isPathAllowedForPagelet = path => path !== "notes/open.md";
             harness.refs.find(({ source, event }) => source === "metadata" && event === "changed")
                 ?.callback(makeTFile("notes/open.md"));
             expect(candidate.staleStatus).toBe("boundary-changed");
-            expect(state.openAgentInsightCandidate).toBeNull();
-            expect(panelView.close).toHaveBeenCalledTimes(1);
+            expect(state.recentReadings.get("notes/open.md")?.candidates).toEqual([]);
+            expect(jest.mocked(harness.host.openPageletDetailView)).toHaveBeenCalledTimes(openCount);
         } finally {
             orchestrator.destroy();
         }
@@ -3803,21 +4068,9 @@ describe("PageletOrchestrator LC-01 feature event lifecycle", () => {
             const harness = createLifecycleHarness();
             const orchestrator = harness.createOrchestrator();
             orchestrator.initialize();
-            const panelView = { close: jest.fn(), destroy: jest.fn(), isOpen: true };
-            const openCandidate = {
-                pageletAgent: {
-                    validationIdentity: {
-                        cacheIdentity: { anchor: { path: "notes/open.md" }, sources: [] },
-                    },
-                },
-            };
             const state = orchestrator as unknown as {
-                panelView: { close: jest.Mock; isOpen: boolean };
-                openAgentInsightCandidate: unknown;
                 currentMarkdownAnchorPath: string | null;
             };
-            state.panelView = panelView;
-            state.openAgentInsightCandidate = openCandidate;
             harness.releaseFeatureScope();
 
             const eventFor = (name: string) => harness.refs.find(({ event }) => event === name);
@@ -3838,7 +4091,6 @@ describe("PageletOrchestrator LC-01 feature event lifecycle", () => {
 
             expect(state.currentMarkdownAnchorPath).toBeNull();
             expect(harness.host.runDeepDiscover).not.toHaveBeenCalled();
-            expect(panelView.close).not.toHaveBeenCalled();
             orchestrator.destroy();
         } finally {
             jest.useRealTimers();

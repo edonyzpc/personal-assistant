@@ -12,10 +12,13 @@ import type { App } from "obsidian";
 
 import { getPageletUiLanguage, pageletT } from "../locales/pagelet";
 
-import type { PanelFinding, PanelLayoutType } from "./panel/types";
-import type { GeneratedReviewNote, WriteResult } from "./output/types";
+import type { PageletAgentDeliveryCandidate } from "./agent/delivery-adapter";
+import type { PageletFinding, PageletLayoutType } from "./tab/detail-types";
+import type { PageletHost } from "./PageletHost";
 import {
     assembleReviewNote,
+    sanitizeSourceBaseName,
+    serializeFrontmatter,
     buildReviewMetadata,
     formatPageletDate,
     formatPageletIsoTimestamp,
@@ -30,7 +33,7 @@ import { PAGELET_SCHEMA_VERSION, type PageletReviewResult } from "./pa-review-sc
  * Narrow callback surface for the save flow.
  * The orchestrator (or any future caller) implements this.
  */
-export interface ReviewNoteSaveHost {
+export interface ReviewNoteSaveHost extends Pick<PageletHost, "writeReviewNote"> {
     readonly app: App;
 
     readonly settings: {
@@ -40,7 +43,6 @@ export interface ReviewNoteSaveHost {
     };
 
     log(message: string, ...args: unknown[]): void;
-    writeReviewNote(note: GeneratedReviewNote): Promise<WriteResult>;
 }
 
 // ---------------------------------------------------------------------------
@@ -55,8 +57,6 @@ export interface ReviewNoteSaveCallbacks {
     petTransition(event: SaveFlowPetEvent): void;
     /** Flash an error indicator on the Pet. */
     petFlashError(): void;
-    /** Close the panel after a successful write. */
-    closePanel(): void;
 }
 
 // ---------------------------------------------------------------------------
@@ -64,7 +64,7 @@ export interface ReviewNoteSaveCallbacks {
 // ---------------------------------------------------------------------------
 
 export class ReviewNoteSaveFlow {
-    private saveInProgress = false;
+    private activeSave?: { candidate?: PageletAgentDeliveryCandidate; controller: AbortController };
 
     constructor(
         private readonly host: ReviewNoteSaveHost,
@@ -76,7 +76,12 @@ export class ReviewNoteSaveFlow {
     // ======================================================================
 
     get isSaveInProgress(): boolean {
-        return this.saveInProgress;
+        return Boolean(this.activeSave);
+    }
+
+    cancelReadingSave(touches?: (candidate: PageletAgentDeliveryCandidate) => boolean): void {
+        const save = this.activeSave;
+        if (save?.candidate && (!touches || touches(save.candidate))) save.controller.abort();
     }
 
     // ======================================================================
@@ -84,72 +89,69 @@ export class ReviewNoteSaveFlow {
     // ======================================================================
 
     async saveFindingsAsReviewNote(
-        findings: PanelFinding[],
-        currentPanelLayout: PanelLayoutType | null,
+        findings: PageletFinding[],
+        currentDetailLayout: PageletLayoutType | null,
+        reading?: {
+            candidate: PageletAgentDeliveryCandidate;
+            validate: (signal: AbortSignal) => Promise<boolean>;
+        },
     ): Promise<void> {
-        if (this.saveInProgress) {
-            new Notice(this.t("pagelet.panel.status.saving"), 3000);
+        if (this.activeSave) {
+            new Notice(this.t("pagelet.detail.status.saving"), 3000);
             return;
         }
-        this.saveInProgress = true;
 
         // Build the layout-specific review note from current findings.
         if (findings.length === 0) {
             new Notice(this.t("pagelet.notice.noFindingsToSave"), 3000);
-            this.saveInProgress = false;
             return;
         }
 
+        const controller = new AbortController();
+        this.activeSave = { candidate: reading?.candidate, controller };
         this.callbacks.petTransition("analysis-start");
 
         try {
             const s = this.host.settings.pagelet;
             const now = new Date();
-            const activeFile = this.host.app.workspace.getActiveFile?.();
-            const layout = currentPanelLayout ?? "review";
-
-            let markdown: string;
-            let fileName: string;
-            const reviewResult = this.buildReviewResultFromFindings(findings);
-            const sourcePath = this.resolveReviewSourcePath(findings, activeFile?.path);
-
-            switch (layout) {
-                case "discover": {
-                    const noteName = activeFile?.basename ?? "Unknown";
-                    markdown = this.buildCanonicalReviewMarkdown(sourcePath, reviewResult, now);
-                    fileName = `pagelet-discovery-${noteName}-${formatPageletDate(now)}.md`;
-                    break;
-                }
-                case "current": {
-                    const noteName = activeFile?.basename ?? "Unknown";
-                    markdown = this.buildCanonicalReviewMarkdown(sourcePath, reviewResult, now);
-                    fileName = `pagelet-analysis-${noteName}-${formatPageletDate(now)}.md`;
-                    break;
-                }
-                case "review":
-                default: {
-                    markdown = this.buildCanonicalReviewMarkdown(sourcePath, reviewResult, now);
-                    fileName = `pagelet-review-${formatPageletDate(now)}.md`;
-                    break;
-                }
-            }
+            const layout = currentDetailLayout ?? "review";
+            const sourcePath = findings.find(finding => finding.sourceFile)?.sourceFile
+                ?? this.host.app.workspace.getActiveFile?.()?.path ?? "pagelet";
+            const name = sanitizeSourceBaseName(sourcePath);
+            const date = formatPageletDate(now);
+            const fileName = layout === "discover" ? `pagelet-discovery-${name}-${date}.md`
+                : layout === "current" ? `pagelet-analysis-${name}-${date}.md`
+                    : `pagelet-review-${date}.md`;
+            const sources = reading
+                ? [...new Set(reading.candidate.sourceRefs.map(ref => ref.path))].map(path => `[[${path}]]`)
+                : findings.filter(f => f.sourceFile).map(f => `[[${f.sourceTitle || f.sourceFile}]]`);
+            const markdown = reading
+                ? this.buildReadingMarkdown(sourcePath, reading.candidate.body, sources, now)
+                : this.buildCanonicalReviewMarkdown(sourcePath, this.buildReviewResultFromFindings(findings), now);
 
             // Write the note
             const targetFolder = s.reviewsFolder;
             const targetPath = `${targetFolder}/${fileName}`;
-            const result = await this.host.writeReviewNote({
+            const note = {
                 markdown,
                 fileName,
                 targetFolder,
                 targetPath,
-                sources: findings.filter(f => f.sourceFile).map(f => `[[${f.sourceTitle || f.sourceFile}]]`),
+                sources,
                 tokenCost: { input: 0, output: 0 },
-            });
+            };
+            const result = reading
+                ? await this.host.writeReviewNote(note, {
+                    signal: controller.signal,
+                    validateReading: () => reading.validate(controller.signal),
+                })
+                : await this.host.writeReviewNote(note);
 
             this.callbacks.petTransition("analysis-done");
             if (result.success) {
-                this.callbacks.closePanel();
                 new Notice(this.t("pagelet.reviewNote.created", { path: result.filePath ?? "" }), 5000);
+            } else if (reading && (controller.signal.aborted || reading.candidate.staleStatus !== "fresh")) {
+                new Notice(this.t("pagelet.reading.stale"), 4000);
             } else {
                 new Notice(this.t("pagelet.reviewNote.failed", { error: result.error ?? "" }), 5000);
                 this.callbacks.petFlashError();
@@ -159,7 +161,7 @@ export class ReviewNoteSaveFlow {
             this.callbacks.petFlashError();
             this.host.log("Save findings failed", error);
         } finally {
-            this.saveInProgress = false;
+            this.activeSave = undefined;
         }
     }
 
@@ -181,7 +183,7 @@ export class ReviewNoteSaveFlow {
         return assembleReviewNote(metadata, reviewResult);
     }
 
-    private buildReviewResultFromFindings(findings: PanelFinding[]): PageletReviewResult {
+    private buildReviewResultFromFindings(findings: PageletFinding[]): PageletReviewResult {
         const detectedLanguage = getPageletUiLanguage();
         return {
             schema_version: PAGELET_SCHEMA_VERSION,
@@ -209,10 +211,15 @@ export class ReviewNoteSaveFlow {
         };
     }
 
-    private resolveReviewSourcePath(findings: PanelFinding[], activePath?: string): string {
-        return findings.find((finding) => finding.sourceFile)?.sourceFile
-            ?? activePath
-            ?? "pagelet";
+    private buildReadingMarkdown(sourcePath: string, body: string, sources: string[], date: Date): string {
+        const metadata = buildReviewMetadata({
+            sourcePath,
+            mode: "basic",
+            detectedLanguage: getPageletUiLanguage(),
+            createdAtIso: formatPageletIsoTimestamp(date),
+        });
+        const footer = sources.length ? `\n\n## ${this.t("pagelet.recap.detail.sources")}\n\n${sources.join(" · ")}` : "";
+        return `${serializeFrontmatter(metadata)}\n\n${body}${footer}\n`;
     }
 
     private normalizeReviewField(

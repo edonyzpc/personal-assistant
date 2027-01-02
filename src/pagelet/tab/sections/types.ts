@@ -23,6 +23,9 @@ export interface TabSectionCallbacks {
     requestRerender: () => void;
     canCommitActionState?: () => boolean;
     confirmAction?: (options: { title: string; message: string }) => Promise<boolean>;
+    onOpenSource?: (path: string) => void;
+    onReviewQueueItemDismiss?: (id: string) => void | Promise<void>;
+    routedReviewDismissState?: Map<string, "dismissing" | "dismissed">;
 }
 
 // ---------------------------------------------------------------------------

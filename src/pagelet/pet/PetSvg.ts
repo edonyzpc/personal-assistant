@@ -74,7 +74,7 @@ const LIGHT_STROKE: Readonly<Record<PetState, string>> = {
 
 const TASK_STROKE: Readonly<Record<PetTaskKind, string>> = {
     review: "#4f73e6",
-    connection: "#14936b",
+    discovery: "#14936b",
     summary: "#c77700",
     background: "#7c3aed",
 };

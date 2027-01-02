@@ -11,7 +11,7 @@ function createOwner() {
         notifySettingsChanged: async () => undefined,
         readActionBoundary: async () => true,
         readCommittedState: async () => undefined,
-        getPanelRecord: () => undefined,
+        getPageletRecord: () => undefined,
         pageletMessage: (key) => key,
         pluginMessage: (key) => key,
         log: jest.fn(),

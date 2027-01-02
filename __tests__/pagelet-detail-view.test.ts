@@ -1,15 +1,13 @@
 /* Copyright 2023 edonyzpc */
 
 /**
- * Regression coverage for Pagelet's raw-DOM panel/tab views.
- *
- * The project does not depend on jsdom, so this file installs the tiny DOM
- * subset those bounded view classes need before importing them.
+ * Pagelet Detail regressions with a small DOM and an observable Obsidian menu.
  */
 
 import { afterAll, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { installObsidianDocumentHelpers } from "./helpers/obsidian-dom";
 import type { SavedInsightListProps } from '../src/pagelet/ui/SavedInsightList';
+import { pageletT } from "../src/locales/pagelet";
 
 const mockSavedLists: Array<{ props: SavedInsightListProps; update: jest.Mock<(props: SavedInsightListProps) => void>; notifyLayout: jest.Mock;
     rebindDocument: jest.Mock; unmount: jest.Mock }> = [];
@@ -36,9 +34,39 @@ const mockMarkdownRender = jest.fn((
     return Promise.resolve();
 });
 
+type ReadingMenuItem = { title: string; disabled: boolean; checked: boolean; click?: () => void };
+let mockReadingMenu: ReadingMenuItem[] = [];
+
 jest.mock("obsidian", () => ({
     Notice: jest.fn(),
     addIcon: jest.fn(),
+    Menu: class {
+        private readonly items: ReadingMenuItem[] = [];
+        addItem(callback: (item: {
+            setTitle(title: string): void;
+            setIcon(icon: string): void;
+            setChecked(checked: boolean): void;
+            setDisabled(disabled: boolean): void;
+            onClick(listener: () => void): void;
+        }) => void): this {
+            const entry: ReadingMenuItem = { title: "", disabled: false, checked: false };
+            callback({
+                setTitle: title => { entry.title = title; },
+                setIcon: () => undefined,
+                setChecked: checked => { entry.checked = checked; },
+                setDisabled: disabled => { entry.disabled = disabled; },
+                onClick: listener => { entry.click = listener; },
+            });
+            this.items.push(entry);
+            return this;
+        }
+        addSeparator(): void {}
+        showAtMouseEvent(): void { mockReadingMenu = this.items; }
+    },
+    setIcon: (element: HTMLElement) => {
+        element.textContent = "";
+        return element;
+    },
     Component: class {
         load(): void {}
         unload(): void {}
@@ -52,7 +80,7 @@ jest.mock("obsidian", () => ({
         contentEl: unknown;
 
         constructor(leaf: unknown) {
-            this.app = {};
+            this.app = { vault: { getFileByPath: () => null } };
             this.leaf = leaf;
             this.contentEl = (globalThis as unknown as { document: Document }).document.createElement("div");
             (this.contentEl as FakeElement).isConnected = true;
@@ -84,6 +112,7 @@ class FakeElement {
     hidden = false;
     clientHeight = 220;
     scrollHeight = 2000;
+    readonly style = { setProperty: jest.fn() };
 
     readonly ownerDocument = globalThis.document;
     contains(target: FakeElement | null): boolean {
@@ -206,6 +235,12 @@ class FakeElement {
         return this.attrs.get(name) ?? null;
     }
 
+    toggleAttribute(name: string, force = !this.attrs.has(name)): boolean {
+        if (force) this.setAttribute(name, "");
+        else this.removeAttribute(name);
+        return force;
+    }
+
     removeAttribute(name: string): void {
         this.attrs.delete(name);
     }
@@ -298,6 +333,11 @@ class FakeElement {
 
     private matchesSimpleSelector(node: FakeElement, selector: string): boolean {
         if (selector === "*") return true;
+        const valued = selector.match(/^\[([\w-]+)(?:=["']([^"']*)["'])?\]$/);
+        if (valued) {
+            const actual = node.getAttribute(valued[1]!);
+            return valued[2] === undefined ? actual !== null : actual === valued[2];
+        }
         if (selector.startsWith('[data-') && selector.endsWith(']')) return node.getAttribute(selector.slice(1, -1)) !== null;
         if (selector === "[data-pa-memory-focus-key]") {
             return node.getAttribute("data-pa-memory-focus-key") !== null;
@@ -372,12 +412,12 @@ globalRecord.requestAnimationFrame = (callback: FrameRequestCallback): number =>
     return 0;
 };
 
-import { PanelView } from "../src/pagelet/panel/PanelView";
 import { TabView } from "../src/pagelet/tab/TabView";
 import * as confirmation from "../src/confirm";
 import type { PageletDetailReadingPayload } from "../src/pagelet/tab/types";
 import type { PageletAgentDeliveryCandidate } from "../src/pagelet/agent/delivery-adapter";
-import { PAGELET_DEEP_DISCOVER_WEB_CACHE_TTL_MS } from "../src/pagelet/agent/types";
+import type { PageletFinding, PageletReadingControls } from "../src/pagelet/tab/detail-types";
+import { renderDiscoveryLayout } from "../src/pagelet/tab/DetailLayouts";
 import {
     createContextPagerStateFromRetrievalOutcome,
     type ConfirmedMemoryRecord,
@@ -395,7 +435,32 @@ import {
     clearPageletDetailSessionCache,
 } from "../src/pagelet/tab/PageletDetailView";
 
-describe("Pagelet panel and tab view regressions", () => {
+describe("Pagelet Detail view regressions", () => {
+    function readingButton(content: FakeElement, label: string): FakeElement {
+        const button = content.querySelector(".pa-pagelet-reading-header-actions")
+            ?.querySelectorAll("button").find(node => node.getAttribute("aria-label") === label);
+        if (!button) throw new Error(`Missing reading control: ${label}`);
+        return button;
+    }
+
+    async function readingMenu(content: FakeElement, label: string): Promise<ReadingMenuItem[]> {
+        const button = readingButton(content, label);
+        expect(button.disabled).toBe(false);
+        expect(button.hidden).toBe(false);
+        mockReadingMenu = [];
+        await button.click();
+        return mockReadingMenu;
+    }
+
+    async function chooseReadingAction(content: FakeElement, title: string): Promise<void> {
+        const items = await readingMenu(content, "More reading actions");
+        const item = items.find(option => option.title === title);
+        expect(item?.disabled).toBe(false);
+        expect(item?.click).toBeDefined();
+        item!.click!();
+        await new Promise<void>(resolve => setImmediate(resolve));
+    }
+
     function readingCandidate(id: string, bodyHash = `hash-${id}`): PageletAgentDeliveryCandidate {
         return {
             id,
@@ -444,15 +509,49 @@ describe("Pagelet panel and tab view regressions", () => {
         await view.onOpen();
         expect(discover).not.toHaveBeenCalled();
         expect(content.textContent).toContain("No content is available");
-        const candidates = content.querySelector(".pa-pagelet-reading-candidates");
-        expect(candidates?.getAttribute("hidden")).toBe("");
-        expect(content.querySelector(".pa-pagelet-reading-candidate-list")?.children).toHaveLength(0);
-        const sectionPicker = content.querySelector(".pa-pagelet-reading-section-picker");
-        expect(sectionPicker?.querySelector("select")?.getAttribute("hidden")).toBe("");
-        const button = content.querySelector(".pa-pagelet-reading-controls")?.querySelector("button");
+        expect(content.querySelector(".pa-pagelet-reading-header")?.getAttribute("hidden")).toBe("");
+        const emptyActions = content.querySelector(".pa-pagelet-reading-empty-actions");
+        expect(emptyActions?.getAttribute("hidden")).toBeNull();
+        expect(emptyActions?.querySelectorAll("button")).toHaveLength(1);
+        const button = emptyActions?.querySelector("button");
         expect(button?.textContent).toBe("Start discovery");
         await button?.click();
         expect(discover).toHaveBeenCalledTimes(1);
+        await view.onClose();
+    });
+
+    it("B-209 keeps empty-state actions mounted while a progress-only update refreshes status", async () => {
+        let update: ((event?: "progress") => void) | undefined;
+        let label = "No content is available for this note yet. You can start a discovery.";
+        const reading = readingPayload({
+            candidates: [],
+            selectedId: "",
+            positions: {},
+            getReadingControls: () => ({
+                anchorPath: "notes/anchor.md",
+                label,
+                actions: [
+                    { label: "Start discovery", callback: jest.fn(), busy: true, disabled: true },
+                    { label: "Overview", callback: jest.fn() },
+                ],
+            }),
+            subscribe: listener => { update = listener; return () => undefined; },
+        });
+        const view = new PageletDetailView({} as never, () => "en");
+        const content = view.contentEl as unknown as FakeElement;
+        content.isConnected = true;
+        view.setPayload({ title: "Pagelet", content: [], locale: "en", reading });
+        await view.onOpen();
+        const emptyActions = content.querySelector(".pa-pagelet-reading-empty-actions")!;
+        const overview = emptyActions.querySelectorAll("button").find(node => node.textContent === "Overview");
+        expect(overview).toBeDefined();
+        const status = content.querySelector(".pa-pagelet-reading-status")!;
+        expect(status.textContent).toContain("No content is available");
+        label = "Reading notes… 2 steps completed";
+        update!("progress");
+        expect(status.textContent).toBe("Reading notes… 2 steps completed");
+        expect(content.querySelector(".pa-pagelet-reading-empty-actions")).toBe(emptyActions);
+        expect(emptyActions.querySelectorAll("button").find(node => node.textContent === "Overview")).toBe(overview);
         await view.onClose();
     });
 
@@ -472,16 +571,16 @@ describe("Pagelet panel and tab view regressions", () => {
         await view.onOpen();
         await Promise.resolve();
         const body = content.querySelector(".pa-pagelet-tab-body")!;
-        const markdown = content.querySelector(".pa-pagelet-panel-timeline-insight");
+        const markdown = content.querySelector(".pa-pagelet-detail-timeline-insight");
         body.scrollTop = 512;
         current = false;
         update();
         await Promise.resolve();
         await Promise.resolve();
-        expect(content.querySelector(".pa-pagelet-panel-timeline-insight")).toBe(markdown);
+        expect(content.querySelector(".pa-pagelet-detail-timeline-insight")).toBe(markdown);
         expect(body.scrollTop).toBe(512);
         expect(content.textContent).toContain("out of date");
-        const action = body.querySelector(".pa-pagelet-panel-timeline-action-btn");
+        const action = readingButton(content, "Discuss in Chat");
         expect(action?.disabled).toBe(true);
         await action?.click();
         expect(discuss).not.toHaveBeenCalled();
@@ -519,27 +618,23 @@ describe("Pagelet panel and tab view regressions", () => {
         await Promise.resolve();
         await Promise.resolve();
         await Promise.resolve();
-        const sectionNavigation = content.querySelector(".pa-pagelet-reading-sections");
-        const sectionSelect = content.querySelector(".pa-pagelet-reading-section-picker")
-            ?.querySelector("select");
-        expect(sectionNavigation?.querySelectorAll("button").map((button) => button.textContent))
-            .toEqual(["First permission-checked section", "Second permission-checked section"]);
-        expect(sectionSelect?.children).toHaveLength(2);
-        const navigation = content.querySelector(".pa-pagelet-reading-navigation");
-        const updateRegion = navigation?.querySelector(".pa-pagelet-reading-update");
-        expect(updateRegion?.getAttribute("hidden")).toBeNull();
-        expect(updateRegion?.querySelector("button")?.textContent).toBe("Show new results");
-        await updateRegion?.querySelector("button")?.click();
+        const sectionTitles = async () => (await readingMenu(content, "Sections on this page")).map(item => item.title);
+        expect(await sectionTitles()).toEqual(["First permission-checked section", "Second permission-checked section"]);
+        expect(content.querySelector(".pa-pagelet-reading-count-button")?.hidden).toBe(true);
+        const showNew = content.querySelector('[data-pagelet-reading-action="show-new"]');
+        expect(showNew).not.toBeNull();
+        await showNew!.click();
         await Promise.resolve();
         await Promise.resolve();
         await Promise.resolve();
         await Promise.resolve();
         expect(reading.onSelect).toHaveBeenCalledWith(latest, [latest]);
-        expect(sectionNavigation?.querySelectorAll("button").map((button) => button.textContent))
-            .toEqual(["First permission-checked section", "Second permission-checked section"]);
-        expect(sectionSelect?.children).toHaveLength(2);
+        expect(await sectionTitles()).toEqual(["First permission-checked section", "Second permission-checked section"]);
+        expect((await readingMenu(content, "More reading actions")).map(item => item.title)).not.toContain("View new insights");
         latest.staleStatus = "boundary-changed";
         update();
+        expect(content.querySelector(".pa-pagelet-detail-timeline-insight")).toBeNull();
+        expect(content.querySelector("[data-pagelet-source-graph]")).toBeNull();
         await Promise.resolve();
         await Promise.resolve();
         await Promise.resolve();
@@ -548,187 +643,374 @@ describe("Pagelet panel and tab view regressions", () => {
         expect(content.querySelector(".pa-pagelet-reading-navigation")?.textContent).not.toContain(selected.title);
         expect(content.querySelector(".pa-pagelet-tab-body")?.textContent).not.toContain("First permission-checked section");
         expect(content.querySelector(".pa-pagelet-tab-body")?.textContent).not.toContain("Second permission-checked section");
-        expect(sectionNavigation?.querySelectorAll("button")).toHaveLength(0);
-        expect(sectionSelect?.children).toHaveLength(0);
-        expect(sectionNavigation?.getAttribute("hidden")).toBe("");
-        expect(sectionSelect?.getAttribute("hidden")).toBe("");
+        expect(content.querySelector(".pa-pagelet-reading-header")?.getAttribute("hidden")).toBe("");
+        expect(content.querySelector("[data-pagelet-source-graph]")).toBeNull();
+        expect(content.querySelector(".pa-pagelet-reading-empty-actions")?.textContent).not.toContain("Show new results");
         await view.onClose();
     });
 
-    it("marks an open web reading stale at its existing expiry and clears the timer on close", async () => {
-        jest.useFakeTimers();
+    it("B-209 keeps the read insight in place while a later delivery surfaces the next unread result", async () => {
+        const first = readingCandidate("first");
+        const second = readingCandidate("second");
+        let update: ((event?: "progress") => void) | undefined;
+        const reading = readingPayload({
+            candidates: [first],
+            selectedId: first.id,
+            positions: { [first.id]: { scrollTop: 371, sourcesExpanded: [true] } },
+            getLatestCandidates: () => [first, second],
+            subscribe: listener => { update = listener; return () => undefined; },
+        });
         const view = new PageletDetailView({} as never, () => "en");
-        try {
-            const expiresAt = Date.now() + 50;
-            const candidate = readingCandidate("web");
-            Object.assign(candidate.pageletAgent, { validationIdentity: {
-                preparedAt: expiresAt - PAGELET_DEEP_DISCOVER_WEB_CACHE_TTL_MS,
-                webObservations: [{ url: "https://example.com/source", observationHash: "web-source" }],
-            } });
-            const validate = jest.fn<PageletDetailReadingPayload["validate"]>(async () => Date.now() < expiresAt);
-            const reading = readingPayload({ candidates: [candidate], selectedId: candidate.id, validate });
-            const content = view.contentEl as unknown as FakeElement;
-            content.isConnected = true;
-            view.setPayload({ title: "Pagelet", content: [], locale: "en", reading });
-            await view.onOpen();
-            await Promise.resolve();
-            const markdown = content.querySelector(".pa-pagelet-panel-timeline-insight");
-            await jest.advanceTimersByTimeAsync(50);
-            expect(validate).toHaveBeenCalledTimes(2);
-            expect(content.querySelector(".pa-pagelet-panel-timeline-insight")).toBe(markdown);
-            expect(content.querySelector(".pa-pagelet-panel-finding-actions")?.querySelector("button")?.disabled).toBe(true);
-            await view.onClose();
-            expect(jest.getTimerCount()).toBe(0);
-        } finally {
-            await view.onClose();
-            jest.useRealTimers();
-        }
+        const content = view.contentEl as unknown as FakeElement;
+        content.isConnected = true;
+        view.setPayload({ title: "Pagelet", content: [], locale: "en", reading });
+        await view.onOpen();
+        await Promise.resolve();
+        await new Promise<void>(resolve => setImmediate(resolve));
+        const body = content.querySelector(".pa-pagelet-tab-body")!;
+        const originalInsight = content.querySelector(".pa-pagelet-detail-timeline-insight");
+        const sourceToggle = body.querySelector(".pa-pagelet-detail-source-toggle");
+        expect(body.scrollTop).toBe(371);
+        expect(sourceToggle?.getAttribute("aria-expanded")).toBe("true");
+
+        // The same Discovery delivers A, then A+B while A stays selected.
+        update!();
+        await Promise.resolve();
+        await Promise.resolve();
+        await Promise.resolve();
+        await Promise.resolve();
+
+        // The read text, selection, scroll and disclosure state must not move.
+        expect(content.querySelector(".pa-pagelet-detail-timeline-insight")).toBe(originalInsight);
+        expect(body.scrollTop).toBe(371);
+        expect(body.querySelector(".pa-pagelet-detail-source-toggle")).toBe(sourceToggle);
+        expect(sourceToggle?.getAttribute("aria-expanded")).toBe("true");
+
+        // A clickable new-insight action appears directly at the top, not only in a menu.
+        const showNew = content.querySelector('[data-pagelet-reading-action="show-new"]');
+        expect(showNew).not.toBeNull();
+        expect(showNew!.closest(".pa-pagelet-reading-navigation")).not.toBeNull();
+        expect(showNew!.hidden).toBe(false);
+
+        // Navigation reflects the latest A+B even though A is still being read.
+        expect(content.querySelector(".pa-pagelet-reading-count-text")?.textContent).toBe("1/2");
+        expect(content.querySelector(".pa-pagelet-reading-count-button")?.hidden).toBe(false);
+
+        // Accepting the new insight enters the earliest unread B, never the already-read A.
+        await showNew!.click();
+        await Promise.resolve();
+        await Promise.resolve();
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(reading.onSelect).toHaveBeenCalledWith(second, [first, second]);
+        expect(content.querySelector(".pa-pagelet-tab-body")?.textContent).toContain(second.body);
+        await view.onClose();
     });
 
-    it("preserves Panel reading DOM and position when the same content receives activity updates", async () => {
-        const container = new FakeElement("div");
-        container.isConnected = true;
-        const panel = new PanelView({
-            app: {} as never,
-            callbacks: {
-                onClose: () => undefined,
-                onExpandToTab: () => undefined,
-                onSaveAsReviewNote: async () => undefined,
-                onSourceClick: () => undefined,
-            },
-            getLocale: () => "en",
-        });
-        const candidate = readingCandidate("selected");
-        const finding = { title: candidate.title, description: candidate.body,
-            insightText: candidate.body, sourceFile: "notes/anchor.md" };
-        panel.mount(container as unknown as HTMLElement);
-        panel.open("discover", [finding], {
-            entityId: candidate.id,
-            sourcePath: "notes/anchor.md",
-            reading: { anchorPath: "notes/anchor.md", label: "Analyzing" },
-        });
-        await Promise.resolve();
-        const body = container.querySelector(".pa-pagelet-panel-body");
-        const markdown = container.querySelector(".pa-pagelet-panel-timeline-insight");
-        const sourceToggle = container.querySelector(".pa-pagelet-panel-source-toggle");
-        await sourceToggle?.click();
-        if (body) body.scrollTop = 487;
-        panel.open("discover", [{ ...finding, actionStatus: { label: "Ready to discuss" } }], {
-            entityId: candidate.id,
-            sourcePath: "notes/anchor.md",
-            reading: { anchorPath: "notes/anchor.md", label: "New results are available" },
-        });
-        expect(container.querySelector(".pa-pagelet-panel-timeline-insight")).toBe(markdown);
-        expect(container.querySelector(".pa-pagelet-panel-source-toggle")).toBe(sourceToggle);
-        expect(panel.getReadingPosition()).toMatchObject({ scrollTop: 487, sourcesExpanded: [true] });
-        expect(container.textContent).toContain("New results are available");
-        expect(container.textContent).toContain("Ready to discuss");
-        expect(mockMarkdownRender).toHaveBeenCalledTimes(1);
-        (globalRecord.document as FakeDocument).dispatch('pointerdown', { target: markdown });
-        const updateBody = (text: string, entityId = candidate.id) => panel.open('discover', [{
-            ...finding, description: text, insightText: text,
-        }], { entityId, sourcePath: 'notes/anchor.md' });
-        updateBody('An intermediate update.');
-        updateBody('The latest complete update.');
-        expect(container.querySelector('.pa-pagelet-panel-timeline-insight')).toBe(markdown);
-        expect(markdown?.textContent).toBe(candidate.body);
-        expect(container.querySelector('.pa-pagelet-native-update')?.hidden).toBe(false);
-        await container.querySelector('.pa-pagelet-native-show-latest')?.click();
-        expect(markdown?.textContent).toBe('The latest complete update.');
-        expect(mockMarkdownRender).toHaveBeenCalledTimes(2);
-        updateBody('A different entity.', 'replacement');
-        await Promise.resolve();
-        expect(container.querySelector('.pa-pagelet-panel-timeline-insight')).not.toBe(markdown);
-        expect(container.querySelector('.pa-pagelet-panel-timeline-insight')?.textContent).toBe('A different entity.');
-        panel.destroy();
-    });
-
-    it('captures expanded Sources without a scroll event before the Panel close callback reads its position', async () => {
-        const container = new FakeElement('div');
-        container.isConnected = true;
-        let closedPosition: ReturnType<PanelView['getReadingPosition']> | undefined;
-        const panel: PanelView = new PanelView({
-            app: {} as never,
-            callbacks: {
-                onClose: () => { closedPosition = panel.getReadingPosition(); },
-                onExpandToTab: () => undefined,
-                onSaveAsReviewNote: async () => undefined,
-                onSourceClick: () => undefined,
-            },
-            getLocale: () => 'en',
-        });
-        const candidate = readingCandidate('close-disclosure');
-        panel.mount(container as unknown as HTMLElement);
-        panel.open('discover', [{ title: candidate.title, description: candidate.body,
-            insightText: candidate.body, sourceFile: 'notes/anchor.md' }], {
-            entityId: candidate.id, sourcePath: 'notes/anchor.md',
-        });
-        await Promise.resolve();
-        await container.querySelector('.pa-pagelet-panel-source-toggle')?.click();
-        panel.close();
-        expect(closedPosition).toMatchObject({ scrollTop: 0, sourcesExpanded: [true], disclosures: ['sources'] });
-        panel.destroy();
-    });
-
-    it("restores Panel position after Markdown layout and isolates a late renderer from a reopened reading", async () => {
-        const container = new FakeElement("div");
-        container.isConnected = true;
-        const panel = new PanelView({
-            app: {} as never,
-            callbacks: {
-                onClose: () => undefined,
-                onExpandToTab: () => undefined,
-                onSaveAsReviewNote: async () => undefined,
-                onSourceClick: () => undefined,
-            },
-            getLocale: () => "en",
-        });
-        panel.mount(container as unknown as HTMLElement);
-        const candidate = readingCandidate("selected");
-        const openDeferred = (scrollTop: number): (() => void) => {
-            let finish!: () => void;
-            mockMarkdownRender.mockImplementationOnce((_app, markdown, target) => {
-                const body = container.querySelector(".pa-pagelet-panel-body")!;
-                let ready = false;
-                let actualScrollTop = 0;
-                Object.defineProperty(body, "scrollTop", {
-                    configurable: true,
-                    get: () => actualScrollTop,
-                    set: (value: number) => { actualScrollTop = ready ? value : 0; },
-                });
-                return new Promise<void>((resolve) => {
-                    finish = () => { ready = true; target.textContent = markdown; resolve(); };
-                });
-            });
-            panel.open("discover", [{ title: candidate.title, description: candidate.body,
-                insightText: candidate.body, sourceFile: "notes/anchor.md" }], {
-                sourcePath: "notes/anchor.md",
-                reading: { anchorPath: "notes/anchor.md", label: "" },
-            });
-            panel.restoreReadingPosition({ scrollTop, sourcesExpanded: [true] });
-            return () => finish();
+    it("B-209 keeps stop bound to the empty wait and turns it into a quiet retained status", async () => {
+        let stops = 0;
+        let update: ((event?: "progress") => void) | undefined;
+        let controls: PageletReadingControls = {
+            anchorPath: "notes/anchor.md",
+            label: "Exploring this note…",
+            busy: true,
+            stop: () => { stops += 1; },
         };
-        const finishFirst = openDeferred(371);
-        expect(container.querySelector('.pa-pagelet-panel-body')?.scrollTop).toBe(0);
-        finishFirst();
-        await Promise.resolve();
-        await Promise.resolve();
-        expect(panel.getReadingPosition()).toMatchObject({ scrollTop: 371, sourcesExpanded: [true] });
+        const reading = readingPayload({
+            candidates: [],
+            selectedId: "",
+            positions: {},
+            getReadingControls: () => controls,
+            subscribe: listener => { update = listener; return () => undefined; },
+        });
+        const view = new PageletDetailView({} as never, () => "en");
+        const content = view.contentEl as unknown as FakeElement;
+        content.isConnected = true;
+        view.setPayload({ title: "Pagelet", content: [], locale: "en", reading });
+        await view.onOpen();
+        const stop = content.querySelector('[data-pagelet-reading-action="stop"]')!;
+        expect(stop).not.toBeNull();
+        expect(stop.hidden).toBe(false);
+        expect(stop.closest(".pa-pagelet-reading-navigation")).not.toBeNull();
+        await stop.click();
+        expect(stops).toBe(1);
 
-        panel.close();
-        const finishOld = openDeferred(412);
-        panel.close();
-        const finishCurrent = openDeferred(219);
-        finishOld();
+        controls = { anchorPath: "notes/anchor.md", label: "", busy: false, stopped: true, retainedCount: 2 };
+        update!("progress");
+        expect(content.querySelector(".pa-pagelet-reading-status")?.textContent)
+            .toBe("Stopped. Kept 2 on this device.");
+        expect(content.querySelector('[data-pagelet-reading-action="stop"]')?.hidden).toBe(true);
+        await view.onClose();
+    });
+
+    it("B-209 refreshes status and unread on progress without revalidating or rebuilding", async () => {
+        const first = readingCandidate("first");
+        const second = readingCandidate("second");
+        let update: ((event?: "progress") => void) | undefined;
+        let validations = 0;
+        const reading = readingPayload({
+            candidates: [first],
+            selectedId: first.id,
+            validate: async candidate => {
+                validations += 1;
+                return candidate.staleStatus !== "boundary-changed";
+            },
+            getReadingControls: () => ({
+                anchorPath: "notes/anchor.md",
+                label: "Exploring this note… Step 2 complete",
+                busy: true,
+            }),
+            getLatestCandidates: () => [first, second],
+            subscribe: listener => { update = listener; return () => undefined; },
+        });
+        const view = new PageletDetailView({} as never, () => "en");
+        const content = view.contentEl as unknown as FakeElement;
+        content.isConnected = true;
+        view.setPayload({ title: "Pagelet", content: [], locale: "en", reading });
+        await view.onOpen();
+        await new Promise<void>(resolve => setImmediate(resolve));
+        const insight = content.querySelector(".pa-pagelet-detail-timeline-insight");
+        const status = content.querySelector(".pa-pagelet-reading-status")!;
+        const before = validations;
+        update!("progress");
+        expect(validations).toBe(before);
+        expect(content.querySelector(".pa-pagelet-detail-timeline-insight")).toBe(insight);
+        expect(status.textContent).toContain("Exploring this note… Step 2 complete");
+        expect(content.querySelector(".pa-pagelet-reading-progress-button")?.getAttribute("data-busy")).toBe("true");
+        const showNew = content.querySelector('[data-pagelet-reading-action="show-new"]')!;
+        expect(showNew.hidden).toBe(false);
+        expect(showNew.textContent).toContain("New insights: 1");
+        await view.onClose();
+    });
+
+    it("B-209 keeps an older selected reading when a new round replaces latest", async () => {
+        const first = readingCandidate("first");
+        const second = readingCandidate("second");
+        const reading = readingPayload({
+            candidates: [first],
+            selectedId: first.id,
+            getLatestCandidates: () => [second],
+        });
+        const view = new PageletDetailView({} as never, () => "en");
+        const content = view.contentEl as unknown as FakeElement;
+        content.isConnected = true;
+        view.setPayload({ title: "Pagelet", content: [], locale: "en", reading });
+        await view.onOpen();
+        await new Promise<void>(resolve => setImmediate(resolve));
+        expect(content.querySelector(".pa-pagelet-tab-body")?.textContent).toContain(first.body);
+        const showNew = content.querySelector('[data-pagelet-reading-action="show-new"]')!;
+        expect(showNew.hidden).toBe(false);
+        expect(showNew.textContent).toContain("New insights: 1");
+        expect(content.querySelector(".pa-pagelet-reading-count-button")?.hidden).toBe(true);
+        await showNew.click();
+        await new Promise<void>(resolve => setImmediate(resolve));
+        expect(reading.onSelect).toHaveBeenCalledWith(second, [second]);
+        expect(content.querySelector(".pa-pagelet-tab-body")?.textContent).toContain(second.body);
+        await view.onClose();
+    });
+
+    it("keeps pagination on the open edition until a new delivery is chosen", async () => {
+        const old = ["one", "two", "three"].map(id => readingCandidate(id));
+        const latest = [{ ...old[2]!, preparedAt: "2026-10-16T00:01:00Z" }, readingCandidate("four")];
+        const reading = readingPayload({ candidates: old, selectedId: "three", getLatestCandidates: () => latest });
+        const view = new PageletDetailView({} as never, () => "en");
+        const content = view.contentEl as unknown as FakeElement;
+        content.isConnected = true;
+        view.setPayload({ title: "Pagelet", content: [], locale: "en", reading });
+        await view.onOpen();
+        expect((await readingMenu(content, "Reading 3 of 3")).map(item => item.title))
+            .toEqual(["Reading one", "Reading two", "Reading three"]);
+        await readingButton(content, "Previous result").click();
+        expect(reading.onSelect).toHaveBeenCalledWith(old[1]);
+        await content.querySelector('[data-pagelet-reading-action="show-new"]')!.click();
+        expect(reading.onSelect).toHaveBeenCalledWith(latest[0], latest);
+        await view.onClose();
+    });
+
+    it("marks a validated selection read only after the native leaf is visible again", async () => {
+        const validate = jest.fn<PageletDetailReadingPayload["validate"]>().mockResolvedValue(true);
+        const reading = readingPayload({ validate });
+        const view = new PageletDetailView({} as never, () => "en");
+        const content = view.contentEl as unknown as FakeElement;
+        content.isConnected = true;
+        let displayed = true;
+        (view as unknown as { containerEl: { isShown: () => boolean } }).containerEl = {
+            isShown: () => displayed,
+        };
+        view.setPayload({ title: "Pagelet", content: [], locale: "en", reading });
+        await view.onOpen();
         await Promise.resolve();
-        await Promise.resolve();
-        expect(container.querySelector('.pa-pagelet-panel-body')?.scrollTop).toBe(0);
-        finishCurrent();
-        await Promise.resolve();
-        await Promise.resolve();
-        expect(panel.getReadingPosition()).toMatchObject({ scrollTop: 219, sourcesExpanded: [true] });
-        expect(container.querySelector(".pa-pagelet-panel-timeline-insight")?.textContent).toBe(candidate.body);
-        panel.destroy();
+        let finish!: (valid: boolean) => void;
+        validate.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+        await readingButton(content, "Previous result").click();
+        displayed = false;
+        finish(true);
+        await new Promise<void>(resolve => setImmediate(resolve));
+        expect(reading.onSelect).toHaveBeenCalledTimes(1);
+        displayed = true;
+        view.notifyDisplayed();
+        await new Promise<void>(resolve => setImmediate(resolve));
+        expect(reading.onSelect).toHaveBeenCalledTimes(2);
+        expect(reading.onSelect).toHaveBeenLastCalledWith(reading.candidates[0]);
+        await view.onClose();
+    });
+
+    it("B-209 distinguishes stopped, retained and storage-failure quiet statuses", async () => {
+        const candidate = readingCandidate("status");
+        let update: ((event?: "progress") => void) | undefined;
+        let controls: Record<string, unknown> = { anchorPath: "notes/anchor.md", label: "" };
+        const reading = readingPayload({
+            candidates: [candidate],
+            selectedId: candidate.id,
+            getReadingControls: () => controls as never,
+            subscribe: listener => { update = listener; return () => undefined; },
+        });
+        const view = new PageletDetailView({} as never, () => "en");
+        const content = view.contentEl as unknown as FakeElement;
+        content.isConnected = true;
+        view.setPayload({ title: "Pagelet", content: [], locale: "en", reading });
+        await view.onOpen();
+        const cases: Array<[Record<string, unknown>, string]> = [
+            [{ stopped: true, retainedCount: 0 }, "Stopped. No new insights."],
+            [{ stopped: true, retainedCount: 2 }, "Stopped. Kept 2 on this device."],
+            [{ stopped: true, retentionFailed: true }, "Stopped. These results couldn't be kept on this device."],
+            [{ retainedCount: 3 }, "Kept 3 on this device."],
+            [{ retentionFailed: true }, "These results couldn't be kept on this device."],
+        ];
+        for (const [next, expected] of cases) {
+            controls = { anchorPath: "notes/anchor.md", label: "", ...next };
+            update!("progress");
+            const status = content.querySelector(".pa-pagelet-reading-status")!;
+            expect(status.textContent).toBe(expected);
+            expect(status.getAttribute("data-quiet")).not.toBeNull();
+        }
+        await view.onClose();
+    });
+
+    it("B-209 keeps unread available after stopping", async () => {
+        const first = readingCandidate("first");
+        const second = readingCandidate("second");
+        const reading = readingPayload({
+            candidates: [first],
+            selectedId: first.id,
+            getLatestCandidates: () => [first, second],
+            getReadingControls: () => ({
+                anchorPath: "notes/anchor.md",
+                label: "",
+                stopped: true,
+                retainedCount: 1,
+            }),
+        });
+        const view = new PageletDetailView({} as never, () => "en");
+        const content = view.contentEl as unknown as FakeElement;
+        content.isConnected = true;
+        view.setPayload({ title: "Pagelet", content: [], locale: "en", reading });
+        await view.onOpen();
+        await new Promise<void>(resolve => setImmediate(resolve));
+        expect(content.querySelector('[data-pagelet-reading-action="stop"]')?.hidden).toBe(true);
+        expect(content.querySelector('[data-pagelet-reading-action="show-new"]')?.hidden).toBe(false);
+        expect(content.querySelector(".pa-pagelet-reading-status")?.textContent)
+            .toBe("Stopped. Kept 1 on this device.");
+        await view.onClose();
+    });
+
+    it("B-209 surfaces unread and stop inside an empty wait", async () => {
+        const first = readingCandidate("first");
+        let update: ((event?: "progress") => void) | undefined;
+        const reading = readingPayload({
+            candidates: [],
+            selectedId: "",
+            positions: {},
+            getReadingControls: () => ({
+                anchorPath: "notes/anchor.md",
+                label: "Exploring this note…",
+                busy: true,
+                stop: () => undefined,
+                unreadIds: [first.id],
+            }),
+            getLatestCandidates: () => [first],
+            subscribe: listener => { update = listener; return () => undefined; },
+        });
+        const view = new PageletDetailView({} as never, () => "en");
+        const content = view.contentEl as unknown as FakeElement;
+        content.isConnected = true;
+        view.setPayload({ title: "Pagelet", content: [], locale: "en", reading });
+        await view.onOpen();
+        const emptyActions = content.querySelector(".pa-pagelet-reading-empty-actions")!;
+        const stop = content.querySelector('[data-pagelet-reading-action="stop"]')!;
+        expect(stop.hidden).toBe(false);
+        expect(stop.closest(".pa-pagelet-reading-empty-actions")).toBe(emptyActions);
+        update!("progress");
+        const showNew = content.querySelector('[data-pagelet-reading-action="show-new"]')!;
+        expect(showNew.hidden).toBe(false);
+        expect(showNew.closest(".pa-pagelet-reading-empty-actions")).toBe(emptyActions);
+        await view.onClose();
+    });
+
+    it("B-209 shows the exploring status while an empty wait has no stage yet", async () => {
+        const reading = readingPayload({
+            candidates: [],
+            selectedId: "",
+            positions: {},
+            getReadingControls: () => ({
+                anchorPath: "notes/anchor.md",
+                label: "",
+                busy: true,
+                stop: () => undefined,
+            }),
+        });
+        const view = new PageletDetailView({} as never, () => "en");
+        const content = view.contentEl as unknown as FakeElement;
+        content.isConnected = true;
+        view.setPayload({ title: "Pagelet", content: [], locale: "en", reading });
+        await view.onOpen();
+        const status = content.querySelector(".pa-pagelet-reading-status")!;
+        expect(status.textContent).toBe("Exploring");
+        expect(status.getAttribute("data-busy")).toBe("true");
+        await view.onClose();
+    });
+
+    it("B-209 marks unread candidates in the native catalog and opens the earliest unread", async () => {
+        const first = readingCandidate("first");
+        const second = readingCandidate("second");
+        const reading = readingPayload({
+            candidates: [first],
+            selectedId: first.id,
+            getLatestCandidates: () => [first, second],
+        });
+        const view = new PageletDetailView({} as never, () => "en");
+        const content = view.contentEl as unknown as FakeElement;
+        content.isConnected = true;
+        view.setPayload({ title: "Pagelet", content: [], locale: "en", reading });
+        await view.onOpen();
+        await new Promise<void>(resolve => setImmediate(resolve));
+        const openedBeforeCatalog = (reading.onSelect as jest.Mock).mock.calls.length;
+        const items = await readingMenu(content, "Reading 1 of 2");
+        expect(items.map(item => item.title)).toEqual(["Reading first", "● Reading second"]);
+        expect((reading.onSelect as jest.Mock).mock.calls.length).toBe(openedBeforeCatalog);
+        items[1]!.click!();
+        await new Promise<void>(resolve => setImmediate(resolve));
+        expect(reading.onSelect).toHaveBeenCalledWith(second, [first, second]);
+        expect(content.querySelector(".pa-pagelet-tab-body")?.textContent).toContain(second.body);
+        await view.onClose();
+    });
+
+    it("B-209 moves hidden toolbar actions into the native more menu", async () => {
+        const reading = readingPayload();
+        const view = new PageletDetailView({} as never, () => "en");
+        const content = view.contentEl as unknown as FakeElement;
+        content.isConnected = true;
+        view.setPayload({ title: "Pagelet", content: [], locale: "en", reading });
+        await view.onOpen();
+        const source = content.querySelector('[data-pagelet-reading-action="source"]') as FakeElement;
+        source.hidden = true;
+        const sections = readingButton(content, "Sections on this page");
+        sections.hidden = true;
+        expect(sections.disabled).toBe(true);
+        const items = await readingMenu(content, "More reading actions");
+        expect(items.map(item => item.title)).toContain("Open source");
+        expect(items.map(item => item.title)).not.toContain("Sections on this page");
+        await view.onClose();
     });
 
     it("carries selected full reading, anchor, order and position into Detail", async () => {
@@ -743,15 +1025,17 @@ describe("Pagelet panel and tab view regressions", () => {
 
         const body = content.querySelector(".pa-pagelet-tab-body");
         expect(body?.textContent).toContain(reading.candidates[1]!.body);
-        expect(content.textContent).toContain("notes/anchor.md");
+        expect(content.textContent).not.toContain("notes/anchor.md");
+        expect(body?.querySelector(".pa-pagelet-detail-source-chip")?.getAttribute("title"))
+            .toBe("notes/anchor.md");
         expect(body?.scrollTop).toBe(371);
-        expect(body?.querySelector(".pa-pagelet-panel-source-toggle")?.getAttribute("aria-expanded"))
+        expect(body?.querySelector(".pa-pagelet-detail-source-toggle")?.getAttribute("aria-expanded"))
             .toBe("true");
-        const navigation = content.querySelector(".pa-pagelet-reading-navigation");
-        const buttons = navigation?.querySelectorAll("button") ?? [];
-        expect(buttons.map((button) => button.textContent)).toEqual(["Reading first", "Reading second"]);
-        await buttons[0]?.click();
-        await Promise.resolve();
+        const candidates = await readingMenu(content, "Reading 2 of 2");
+        expect(candidates.map(item => item.title)).toEqual(["Reading first", "Reading second"]);
+        expect(candidates.map(item => item.checked)).toEqual([false, true]);
+        candidates[0]!.click!();
+        await new Promise<void>(resolve => setImmediate(resolve));
         expect(reading.onSelect).toHaveBeenCalledWith(reading.candidates[0]);
         expect(body?.textContent).toContain(reading.candidates[0]!.body);
         const state = view.getState();
@@ -766,6 +1050,484 @@ describe("Pagelet panel and tab view regressions", () => {
         expect(restoredContent.querySelector(".pa-pagelet-tab-body")?.scrollTop).toBe(219);
         expect(restoredContent.textContent).toContain(reading.candidates[0]!.body);
         await restored.onClose();
+    });
+
+    it("B-177 renders an interactive real source graph for a multi-source reading", async () => {
+        const candidate = {
+            ...readingCandidate("multi-source"),
+            sourceRefs: [
+                { path: "notes/anchor.md", title: "Anchor" },
+                { path: "first.md", title: "First source" },
+                { path: "notes/second.md", title: "Second source" },
+            ],
+        } as PageletAgentDeliveryCandidate;
+        const reading = readingPayload({
+            candidates: [candidate],
+            selectedId: candidate.id,
+            positions: {},
+        });
+        const files = new Map([
+            ["notes/anchor.md", { path: "notes/anchor.md", extension: "md" }],
+            ["first.md", { path: "first.md", extension: "md" }],
+            ["notes/second.md", { path: "notes/second.md", extension: "md" }],
+        ]);
+        const openedPaths: string[] = [];
+        const app = {
+            workspace: {
+                getLeaf: () => ({
+                    openFile: async (file: { path: string }) => { openedPaths.push(file.path); },
+                }),
+            },
+            vault: {
+                getAbstractFileByPath: (path: string) => files.get(path) ?? null,
+                getFileByPath: (path: string) => files.get(path) ?? null,
+            },
+            metadataCache: {
+                getFirstLinkpathDest: () => ({ path: "wrong/first.md", extension: "md" }),
+                getFileCache: () => null,
+            },
+        };
+        const view = new PageletDetailView({} as never, () => "en");
+        (view as unknown as { app: unknown }).app = app;
+        const content = view.contentEl as unknown as FakeElement;
+        content.isConnected = true;
+        view.setPayload({ title: "Pagelet", content: [], locale: "en", reading });
+        await view.onOpen();
+
+        const body = content.querySelector(".pa-pagelet-tab-body");
+        expect(body?.textContent).toContain(candidate.body);
+        const sources = content.querySelector(".pa-pagelet-detail-source-chips");
+        expect(sources?.textContent).toContain("first");
+        expect(sources?.textContent).toContain("second");
+        const graph = content.querySelector("[data-pagelet-source-graph]");
+        expect(graph).not.toBeNull();
+        const sourcePath = "first.md";
+        const sourceNode = (graph?.querySelectorAll("*") ?? []).find(node => {
+            const interactive = node.tagName === "BUTTON" || node.tagName === "A" || node.tagName === "G"
+                || node.getAttribute("role") === "button";
+            const nodePath = node.getAttribute("data-pagelet-source-path")
+                ?? node.getAttribute("data-note-path");
+            return interactive && (nodePath === sourcePath || node.textContent === sourcePath);
+        });
+        expect(sourceNode).toBeDefined();
+        await sourceNode?.click();
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(openedPaths).toEqual([sourcePath]);
+        await view.onClose();
+    });
+
+    it("B-209 turns verified inline-code source paths in reading Markdown into native internal links", async () => {
+        const sourcePaths = ["目录/原文.md", "归档/原文.md", "独立/唯一.md"];
+        const candidate = {
+            ...readingCandidate("inline-code-sources"),
+            title: "来源引用",
+            body: [
+                "依据 `目录/原文.md`、`归档/原文.md` 与 `独立/唯一.md`。",
+                "",
+                "| 来源 | 说明 |",
+                "| --- | --- |",
+                "| `目录/原文.md` | 主证据 |",
+                "| `归档/原文.md` | 同名补充 |",
+                "| `独立/唯一.md` | 独立来源 |",
+            ].join("\n"),
+            sourceRefs: [
+                { path: "目录/原文.md", title: "原文" },
+                { path: "归档/原文.md", title: "原文" },
+                { path: "独立/唯一.md", title: "唯一" },
+            ],
+        } as PageletAgentDeliveryCandidate;
+        const reading = readingPayload({
+            anchorPath: "目录/原文.md",
+            candidates: [candidate],
+            selectedId: candidate.id,
+            positions: {},
+        });
+        const sourceClick = jest.fn();
+        const container = new FakeElement("div");
+        container.isConnected = true;
+        const tab = new TabView("en", { app: {} as never, onSourcePathClick: sourceClick });
+
+        const fakeDocument = (globalThis as unknown as { document: FakeDocument }).document;
+        const append = (tag: string, text: string | undefined, parent: FakeElement): FakeElement => {
+            const node = fakeDocument.createElement(tag);
+            if (text !== undefined) node.textContent = text;
+            parent.appendChild(node);
+            return node;
+        };
+        const renderNative = (_app: unknown, _markdown: string, target: HTMLElement): Promise<void> => {
+            const root = target as unknown as FakeElement;
+            root.textContent = "";
+
+            const paragraph = append("p", undefined, root);
+            append("span", "依据 ", paragraph);
+            append("code", "目录/原文.md", paragraph);
+            append("span", "、", paragraph);
+            append("code", "归档/原文.md", paragraph);
+            append("span", " 与 ", paragraph);
+            append("code", "独立/唯一.md", paragraph);
+            append("span", "。", paragraph);
+
+            const table = append("table", undefined, root);
+            const head = append("thead", undefined, table);
+            const headRow = append("tr", undefined, head);
+            append("th", "来源", headRow);
+            append("th", "说明", headRow);
+            const bodyRows = append("tbody", undefined, table);
+            for (const [path, note] of [
+                ["目录/原文.md", "主证据"],
+                ["归档/原文.md", "同名补充"],
+                ["独立/唯一.md", "独立来源"],
+            ] as const) {
+                const row = append("tr", undefined, bodyRows);
+                const cell = append("td", undefined, row);
+                append("code", path, cell);
+                append("td", note, row);
+            }
+
+            const normal = append("p", undefined, root);
+            append("span", "命令 ", normal);
+            append("code", "printf", normal);
+
+            const unmatched = append("p", undefined, root);
+            append("span", "未匹配 ", unmatched);
+            append("code", "未匹配/原文.md", unmatched);
+
+            const fenced = append("pre", undefined, root);
+            append("code", "目录/原文.md", fenced);
+
+            const existing = append("p", undefined, root);
+            const existingLink = append("a", "外部链接", existing);
+            existingLink.className = "internal-link";
+            existingLink.setAttribute("data-href", "外部/链接.md");
+            existingLink.setAttribute("href", "外部/链接.md");
+
+            const embed = append("span", undefined, root);
+            embed.className = "internal-embed";
+            append("code", "目录/原文.md", embed);
+            return Promise.resolve();
+        };
+
+        const originalRender = mockMarkdownRender.getMockImplementation();
+        mockMarkdownRender.mockReset();
+        mockMarkdownRender.mockImplementation(renderNative);
+
+        try {
+            tab.mount(container as unknown as HTMLElement);
+            tab.open("Pagelet — Detail View", [], { reading });
+            await new Promise<void>(resolve => setImmediate(resolve));
+
+            expect(container.querySelector(".pa-pagelet-tab--reading")).not.toBeNull();
+            const body = container.querySelector(".pa-pagelet-tab-body")!;
+            expect(body.textContent).toContain("依据");
+            const internalLinks = (): FakeElement[] => body.querySelectorAll("a")
+                .filter(link => link.classList.contains("internal-link"));
+            const sourceLinks = internalLinks()
+                .filter(link => sourcePaths.includes(link.getAttribute("data-href") ?? ""));
+            expect(sourceLinks).toHaveLength(6);
+            const table = body.querySelector("table");
+            expect(table?.querySelector("thead")).not.toBeNull();
+            expect(table?.querySelector("tbody")?.querySelectorAll("tr")).toHaveLength(3);
+            const tableLinks = table?.querySelectorAll("a")
+                .filter(link => link.classList.contains("internal-link")
+                    && sourcePaths.includes(link.getAttribute("data-href") ?? "")) ?? [];
+            expect(tableLinks).toHaveLength(3);
+            for (const path of sourcePaths) {
+                const pathLinks = sourceLinks.filter(link => link.getAttribute("data-href") === path);
+                expect(pathLinks).toHaveLength(2);
+            }
+            const uniqueLinks = sourceLinks.filter(link => link.getAttribute("data-href") === "独立/唯一.md");
+            expect(uniqueLinks.map(link => link.textContent)).toEqual(["唯一", "唯一"]);
+            const sameNameTexts = sourceLinks
+                .filter(link => link.getAttribute("data-href") !== "独立/唯一.md")
+                .map(link => link.textContent ?? "");
+            expect(sameNameTexts).toHaveLength(4);
+            for (const text of sameNameTexts) {
+                expect(text).toContain("原文");
+                expect(text).not.toContain(".md");
+            }
+            expect(new Set(sameNameTexts).size).toBe(2);
+            expect(sameNameTexts.some(text => text.includes("目录"))).toBe(true);
+            expect(sameNameTexts.some(text => text.includes("归档"))).toBe(true);
+
+            for (const path of sourcePaths) {
+                for (const link of sourceLinks.filter(item => item.getAttribute("data-href") === path)) {
+                    await link.click();
+                    expect(sourceClick).toHaveBeenLastCalledWith(path);
+                }
+            }
+            expect(sourceClick).toHaveBeenCalledTimes(6);
+
+            sourceClick.mockClear();
+            const normalCode = body.querySelectorAll("code").find(code => code.textContent === "printf")!;
+            const unmatchedCode = body.querySelectorAll("code")
+                .find(code => code.textContent === "未匹配/原文.md")!;
+            const fencedCode = body.querySelector("pre")?.querySelector("code") ?? null;
+            const embedCode = body.querySelector(".internal-embed")?.querySelector("code") ?? null;
+            const existingLink = internalLinks()
+                .find(link => link.getAttribute("data-href") === "外部/链接.md") ?? null;
+            expect(body.contains(normalCode)).toBe(true);
+            expect(body.contains(unmatchedCode)).toBe(true);
+            expect(body.contains(fencedCode)).toBe(true);
+            expect(body.contains(embedCode)).toBe(true);
+            expect(body.contains(existingLink)).toBe(true);
+            for (const code of [normalCode, unmatchedCode, fencedCode, embedCode]) {
+                expect(code?.closest("a")).toBeNull();
+            }
+            expect(internalLinks()
+                .filter(link => link.getAttribute("data-href") === "未匹配/原文.md")).toHaveLength(0);
+            await normalCode.click();
+            await unmatchedCode.click();
+            await fencedCode?.click();
+            await embedCode?.click();
+            await existingLink?.click();
+            expect(sourceClick).not.toHaveBeenCalled();
+        } finally {
+            mockMarkdownRender.mockReset();
+            if (originalRender) mockMarkdownRender.mockImplementation(originalRender);
+            tab.destroy();
+        }
+    });
+
+    it("B-209 drops stale source links when the same reading candidate changes its source refs", async () => {
+        const candidate = {
+            ...readingCandidate("inline-code-refresh"),
+            title: "来源刷新",
+            body: "依据 `目录/原文.md`。",
+            sourceRefs: [{ path: "目录/原文.md", title: "原文" }],
+        } as PageletAgentDeliveryCandidate;
+        const reading = readingPayload({
+            anchorPath: "目录/原文.md",
+            candidates: [candidate],
+            selectedId: candidate.id,
+            positions: {},
+        });
+        const container = new FakeElement("div");
+        container.isConnected = true;
+        const tab = new TabView("en", { app: {} as never, onSourcePathClick: jest.fn() });
+        const renderNative = (_app: unknown, _markdown: string, target: HTMLElement): Promise<void> => {
+            const root = target as unknown as FakeElement;
+            const fakeDocument = (globalThis as unknown as { document: FakeDocument }).document;
+            root.textContent = "";
+            const paragraph = fakeDocument.createElement("p");
+            const code = fakeDocument.createElement("code");
+            code.textContent = "目录/原文.md";
+            paragraph.appendChild(code);
+            root.appendChild(paragraph);
+            return Promise.resolve();
+        };
+        const originalRender = mockMarkdownRender.getMockImplementation();
+        mockMarkdownRender.mockReset();
+        mockMarkdownRender.mockImplementation(renderNative);
+
+        try {
+            tab.mount(container as unknown as HTMLElement);
+            tab.open("Pagelet — Detail View", [], { reading });
+            await new Promise<void>(resolve => setImmediate(resolve));
+            const body = container.querySelector(".pa-pagelet-tab-body")!;
+            const linksFor = (path: string): FakeElement[] => body.querySelectorAll("a")
+                .filter(link => link.classList.contains("internal-link")
+                    && link.getAttribute("data-href") === path);
+            expect(linksFor("目录/原文.md")).toHaveLength(1);
+
+            candidate.sourceRefs = [{ path: "归档/原文.md", title: "原文" }];
+            tab.open("Pagelet — Detail View", [], { reading });
+            await new Promise<void>(resolve => setImmediate(resolve));
+            expect(linksFor("目录/原文.md")).toHaveLength(0);
+            expect(body.querySelectorAll("code").some(code => code.textContent === "目录/原文.md")).toBe(true);
+        } finally {
+            mockMarkdownRender.mockReset();
+            if (originalRender) mockMarkdownRender.mockImplementation(originalRender);
+            tab.destroy();
+        }
+    });
+
+    it("B-209 removes reading source links when a displayed reading is revoked", async () => {
+        let valid = true;
+        let update = (): void => undefined;
+        const candidate = {
+            ...readingCandidate("inline-code-revoked"),
+            title: "来源撤权",
+            body: "依据 `目录/原文.md`。",
+            sourceRefs: [{ path: "目录/原文.md", title: "原文" }],
+        } as PageletAgentDeliveryCandidate;
+        const reading = readingPayload({
+            anchorPath: "目录/原文.md",
+            candidates: [candidate],
+            selectedId: candidate.id,
+            positions: {},
+            validate: async () => valid,
+            subscribe: listener => { update = listener; return () => undefined; },
+        });
+        const container = new FakeElement("div");
+        container.isConnected = true;
+        const tab = new TabView("en", { app: {} as never, onSourcePathClick: jest.fn() });
+        const renderNative = (_app: unknown, _markdown: string, target: HTMLElement): Promise<void> => {
+            const root = target as unknown as FakeElement;
+            const fakeDocument = (globalThis as unknown as { document: FakeDocument }).document;
+            root.textContent = "";
+            const paragraph = fakeDocument.createElement("p");
+            const code = fakeDocument.createElement("code");
+            code.textContent = "目录/原文.md";
+            paragraph.appendChild(code);
+            root.appendChild(paragraph);
+            return Promise.resolve();
+        };
+        const originalRender = mockMarkdownRender.getMockImplementation();
+        mockMarkdownRender.mockReset();
+        mockMarkdownRender.mockImplementation(renderNative);
+
+        try {
+            tab.mount(container as unknown as HTMLElement);
+            tab.open("Pagelet — Detail View", [], { reading });
+            await new Promise<void>(resolve => setImmediate(resolve));
+            const body = container.querySelector(".pa-pagelet-tab-body")!;
+            const sourceLinks = (): FakeElement[] => body.querySelectorAll("a")
+                .filter(link => link.classList.contains("internal-link")
+                    && link.getAttribute("data-href") === "目录/原文.md");
+            expect(sourceLinks()).toHaveLength(1);
+
+            valid = false;
+            update();
+            await new Promise<void>(resolve => setImmediate(resolve));
+            await new Promise<void>(resolve => setImmediate(resolve));
+            expect(sourceLinks()).toHaveLength(0);
+            expect(body.querySelectorAll("code").some(code => code.textContent === "目录/原文.md")).toBe(true);
+        } finally {
+            mockMarkdownRender.mockReset();
+            if (originalRender) mockMarkdownRender.mockImplementation(originalRender);
+            tab.destroy();
+        }
+    });
+
+    it("B-209 marks the reading status busy from control actions without changing its live region", async () => {
+        let busy = true;
+        const reading = readingPayload({
+            getReadingControls: () => ({
+                anchorPath: "notes/anchor.md",
+                label: "Discovering sources in this note…",
+                actions: [{ label: "Discover", busy, disabled: true, callback: () => undefined }],
+            }),
+        });
+        const container = new FakeElement("div");
+        container.isConnected = true;
+        const tab = new TabView("en", { app: {} as never });
+
+        tab.mount(container as unknown as HTMLElement);
+        tab.open("Pagelet — Detail View", [], { reading });
+        await new Promise<void>(resolve => setImmediate(resolve));
+        const status = container.querySelector(".pa-pagelet-reading-status")!;
+        expect(status.getAttribute("data-busy")).toBe("true");
+        expect(status.getAttribute("role")).toBe("status");
+        expect(status.getAttribute("aria-live")).toBe("polite");
+        expect(status.textContent).toContain("Discovering sources in this note…");
+
+        busy = false;
+        tab.open("Pagelet — Detail View", [], { reading });
+        expect(container.querySelector(".pa-pagelet-reading-status")?.getAttribute("data-busy")).toBeNull();
+        tab.destroy();
+    });
+
+    it("routes validated reading save/share and keeps transient Detail actions out of state", async () => {
+        const save = jest.fn((findings: PageletFinding[]) => undefined);
+        const share = jest.fn((request: { findings: PageletFinding[] }) => undefined);
+        const reading = readingPayload();
+        const view = new PageletDetailView({} as never, () => "en");
+        const content = view.contentEl as unknown as FakeElement;
+        content.isConnected = true;
+        view.setPayload({
+            title: "Pagelet",
+            content: [],
+            locale: "en",
+            reading,
+            extra: {
+                actions: {
+                    onSaveAsReviewNote: save,
+                    onShareAsCard: share,
+                },
+            },
+        });
+        await view.onOpen();
+
+        await chooseReadingAction(content, "Save discovery");
+        await chooseReadingAction(content, "Share as card");
+
+        const finding = {
+            title: reading.candidates[1]!.title,
+            description: reading.candidates[1]!.body,
+            sourceFile: reading.anchorPath,
+        };
+        expect(save).toHaveBeenCalledWith([finding]);
+        expect(share).toHaveBeenCalledWith({ findings: [finding] });
+        const state = view.getState();
+        expect(state).not.toHaveProperty("extra");
+
+        const restored = new PageletDetailView({} as never, () => "en");
+        await restored.setState(state, {} as never);
+        await restored.onOpen();
+        await chooseReadingAction(restored.contentEl as unknown as FakeElement, "Share as card");
+        expect(share).toHaveBeenCalledTimes(2);
+        expect(share).toHaveBeenLastCalledWith({ findings: [finding] });
+        clearPageletDetailSessionCache();
+        const cold = new PageletDetailView({} as never, () => "en");
+        await cold.setState(state, {} as never);
+        await cold.onOpen();
+        expect((cold.contentEl as unknown as FakeElement).querySelector(".pa-pagelet-reading-header")).toBeNull();
+        await cold.onClose();
+        await view.onClose();
+        await restored.onClose();
+    });
+
+    it("does not save or share a reading after its validation fails", async () => {
+        const save = jest.fn((findings: PageletFinding[]) => undefined);
+        const share = jest.fn((request: { findings: PageletFinding[] }) => undefined);
+        const reading = readingPayload({
+            validate: async (_candidate, _signal, purpose) => purpose !== "action",
+        });
+        const view = new PageletDetailView({} as never, () => "en");
+        const content = view.contentEl as unknown as FakeElement;
+        content.isConnected = true;
+        view.setPayload({
+            title: "Pagelet",
+            content: [],
+            locale: "en",
+            reading,
+            extra: {
+                actions: { onSaveAsReviewNote: save, onShareAsCard: share },
+            },
+        });
+        await view.onOpen();
+
+        await chooseReadingAction(content, "Save discovery");
+        await chooseReadingAction(content, "Share as card");
+        expect(content.textContent).toContain("You can keep reading this insight");
+        expect(content.textContent).toContain("The complete ending for second.");
+        expect(save).not.toHaveBeenCalled();
+        expect(share).not.toHaveBeenCalled();
+        await view.onClose();
+    });
+
+    it("drops a pending save when the reader switches results before validation finishes", async () => {
+        const save = jest.fn<(findings: PageletFinding[]) => void>();
+        let finishValidation!: (valid: boolean) => void;
+        const validate = jest.fn<PageletDetailReadingPayload["validate"]>().mockResolvedValue(true);
+        const reading = readingPayload({ validate });
+        const view = new PageletDetailView({} as never, () => "en");
+        const content = view.contentEl as unknown as FakeElement;
+        view.setPayload({
+            title: "Pagelet", content: [], locale: "en", reading,
+            extra: { actions: { onSaveAsReviewNote: save } },
+        });
+        await view.onOpen();
+        validate.mockImplementationOnce(() => new Promise(resolve => { finishValidation = resolve; }));
+        const menu = await readingMenu(content, "More reading actions");
+        menu.find(item => item.title === "Save discovery")!.click!();
+        await readingButton(content, "Previous result").click();
+        expect(reading.selectedId).toBe("first");
+        finishValidation(true);
+        await new Promise<void>(resolve => setImmediate(resolve));
+        expect(save).not.toHaveBeenCalled();
+        await view.onClose();
     });
 
     it("renders the reading hierarchy, candidate selection and rendered-section positioning", async () => {
@@ -797,26 +1559,32 @@ describe("Pagelet panel and tab view regressions", () => {
         const root = content.querySelector(".pa-pagelet-tab");
         expect(root?.classList.contains("pa-pagelet-tab--reading")).toBe(true);
         const navigation = content.querySelector(".pa-pagelet-reading-navigation");
-        expect(navigation?.textContent).toContain("Reading");
-        expect(navigation?.textContent).toContain("notes/anchor.md");
-        expect(navigation?.textContent).toContain("Reading 2 of 2");
-        const candidateButtons = navigation
-            ?.querySelector(".pa-pagelet-reading-candidate-list")
-            ?.querySelectorAll("button") ?? [];
-        expect(candidateButtons.map((button) => button.textContent)).toEqual(["Reading first", "Reading second"]);
-        expect(candidateButtons[1]?.getAttribute("aria-pressed")).toBe("true");
-        const candidateSelect = navigation?.querySelector("select");
-        expect(candidateSelect?.value).toBe("second");
-        expect(content.querySelector(".pa-pagelet-tab-body")?.querySelectorAll("h2, h3").map((heading) => heading.textContent))
-            .toEqual(["First h2", "Interleaved h3", "Second h2"]);
-        const sectionButtons = navigation
-            ?.querySelector(".pa-pagelet-reading-sections")
-            ?.querySelectorAll("button") ?? [];
-        expect(sectionButtons.map((button) => button.textContent))
-            .toEqual(["First h2", "Interleaved h3", "Second h2"]);
-        expect(sectionButtons[0]?.getAttribute("aria-current")).toBe("true");
-        expect(navigation?.querySelectorAll("select")[1]?.getAttribute("aria-label"))
-            .toBe("Sections on this page");
+        const header = navigation?.querySelector(".pa-pagelet-reading-header");
+        expect(header?.querySelector(".pa-pagelet-reading-count-text")?.textContent).toBe("2/2");
+        expect(navigation?.textContent).not.toContain("notes/anchor.md");
+        expect(navigation?.textContent).not.toContain("Reading 2 of 2");
+        expect(navigation?.querySelectorAll("select")).toHaveLength(0);
+        const body = content.querySelector(".pa-pagelet-tab-body")!;
+        const headings = body.querySelectorAll("h2, h3");
+        expect(headings.map(item => item.textContent)).toEqual(["First h2", "Interleaved h3", "Second h2"]);
+        const rect = body.getBoundingClientRect();
+        headings.forEach((heading, index) => {
+            heading.getBoundingClientRect = () => ({ ...rect, top: index * 200 });
+        });
+        const scrollIntoView = jest.fn();
+        Object.assign(headings[1]!, { scrollIntoView });
+        const sections = await readingMenu(content, "Sections on this page");
+        expect(sections.map(item => item.title)).toEqual(["First h2", "Interleaved h3", "Second h2"]);
+        expect(sections.map(item => item.checked)).toEqual([true, false, false]);
+        sections[1]!.click!();
+        expect(scrollIntoView).toHaveBeenCalledWith({ behavior: "smooth", block: "start" });
+
+        expect(readingButton(content, "Next result").disabled).toBe(true);
+        await readingButton(content, "Previous result").click();
+        expect(readingButton(content, "Previous result").disabled).toBe(true);
+        expect((await readingMenu(content, "Reading 1 of 2")).map(item => item.checked)).toEqual([true, false]);
+        await readingButton(content, "Next result").click();
+        expect((await readingMenu(content, "Reading 2 of 2")).map(item => item.checked)).toEqual([false, true]);
         await view.onClose();
     });
 
@@ -844,9 +1612,9 @@ describe("Pagelet panel and tab view regressions", () => {
         await Promise.resolve();
         expect(content.querySelector(".pa-pagelet-tab-body")?.textContent).not.toContain(candidate.body);
         expect(reading.onSelect).not.toHaveBeenCalled();
-        const hydrated = content.querySelector(".pa-pagelet-panel-timeline-insight");
+        const hydrated = content.querySelector(".pa-pagelet-detail-timeline-insight");
         update();
-        expect(content.querySelector(".pa-pagelet-panel-timeline-insight")).toBe(hydrated);
+        expect(content.querySelector(".pa-pagelet-detail-timeline-insight")).toBe(hydrated);
         displayed = true;
         view.notifyDisplayed();
         await Promise.resolve();
@@ -878,7 +1646,7 @@ describe("Pagelet panel and tab view regressions", () => {
         await Promise.resolve();
         await Promise.resolve();
         const initialSelectCount = (reading.onSelect as jest.Mock).mock.calls.length;
-        const selectedBody = content.querySelector(".pa-pagelet-panel-timeline-insight");
+        const selectedBody = content.querySelector(".pa-pagelet-detail-timeline-insight");
 
         expect(view.hasLivePageletReading({
             anchorPath: "notes/anchor.md", candidateId: second.id, bodyHash: "hash-second",
@@ -886,7 +1654,7 @@ describe("Pagelet panel and tab view regressions", () => {
         await expect(view.revealPageletReading({
             anchorPath: "notes/anchor.md", candidateId: second.id, bodyHash: "hash-second",
         })).resolves.toBe(true);
-        expect(content.querySelector(".pa-pagelet-panel-timeline-insight")).toBe(selectedBody);
+        expect(content.querySelector(".pa-pagelet-detail-timeline-insight")).toBe(selectedBody);
         expect(reading.onSelect).toHaveBeenCalledTimes(initialSelectCount);
 
         await expect(view.revealPageletReading({
@@ -895,7 +1663,7 @@ describe("Pagelet panel and tab view regressions", () => {
         expect(reading.onSelect).toHaveBeenCalledWith(first);
         expect(content.querySelector(".pa-pagelet-tab-body")?.scrollTop).toBe(91);
         const selectCountAfterFirst = (reading.onSelect as jest.Mock).mock.calls.length;
-        const displayedBody = content.querySelector(".pa-pagelet-panel-timeline-insight");
+        const displayedBody = content.querySelector(".pa-pagelet-detail-timeline-insight");
         const displayedBodyText = displayedBody?.textContent ?? "";
         const tabBody = content.querySelector(".pa-pagelet-tab-body");
         const displayedScrollTop = tabBody?.scrollTop ?? 0;
@@ -910,7 +1678,7 @@ describe("Pagelet panel and tab view regressions", () => {
             anchorPath: "notes/wrong-anchor.md", candidateId: first.id, bodyHash: "hash-first",
         })).resolves.toBe(false);
         expect(reading.onSelect).toHaveBeenCalledTimes(selectCountAfterFirst);
-        expect(content.querySelector(".pa-pagelet-panel-timeline-insight")).toBe(displayedBody);
+        expect(content.querySelector(".pa-pagelet-detail-timeline-insight")).toBe(displayedBody);
         expect(content.querySelector(".pa-pagelet-tab-body")).toBe(tabBody);
         expect(displayedBody?.textContent).toBe(displayedBodyText);
         expect(tabBody?.scrollTop).toBe(displayedScrollTop);
@@ -943,8 +1711,8 @@ describe("Pagelet panel and tab view regressions", () => {
         body.getBoundingClientRect = () => hidden
             ? { ...portRect, width: 0, height: 0, bottom: 0 } as DOMRect
             : portRect;
-        const toggle = container.querySelector(".pa-pagelet-panel-source-toggle")!;
-        const chips = () => container.querySelector(".pa-pagelet-panel-source-chips")!;
+        const toggle = container.querySelector(".pa-pagelet-detail-source-toggle")!;
+        const chips = () => container.querySelector(".pa-pagelet-detail-source-chips")!;
 
         await Promise.resolve();
         await Promise.resolve();
@@ -990,17 +1758,17 @@ describe("Pagelet panel and tab view regressions", () => {
         view.setPayload({ title: "Pagelet", content: [], locale: "en", reading });
         await view.onOpen();
         const body = content.querySelector(".pa-pagelet-tab-body");
-        const markdown = content.querySelector(".pa-pagelet-panel-timeline-insight");
+        const markdown = content.querySelector(".pa-pagelet-detail-timeline-insight");
         if (body) body.scrollTop = 512;
         label = "New discoveries are available";
         update();
-        expect(content.querySelector(".pa-pagelet-panel-timeline-insight")).toBe(markdown);
+        expect(content.querySelector(".pa-pagelet-detail-timeline-insight")).toBe(markdown);
         expect(body?.scrollTop).toBe(512);
         const navigation = content.querySelector(".pa-pagelet-reading-navigation")?.querySelectorAll("button")[0];
         update();
         expect(content.querySelector(".pa-pagelet-reading-navigation")?.querySelectorAll("button")[0])
             .toBe(navigation);
-        expect(content.querySelector(".pa-pagelet-panel-source-toggle")?.getAttribute("aria-expanded"))
+        expect(content.querySelector(".pa-pagelet-detail-source-toggle")?.getAttribute("aria-expanded"))
             .toBe("true");
         expect(content.textContent).toContain(label);
         await view.onClose();
@@ -1061,38 +1829,32 @@ describe("Pagelet panel and tab view regressions", () => {
     });
 
     it.each(["close", "select another"] as const)("cancels a pending Detail handoff on %s", async (actionKind) => {
-        let finishValidation!: (valid: boolean) => void;
-        let validationSignal: AbortSignal | undefined;
-        let validationCalls = 0;
-        const discuss = jest.fn< PageletDetailReadingPayload["discuss"] >()
-            .mockResolvedValue({ status: "prepared" });
-        const reading = readingPayload({
-            validate: (_candidate, signal) => {
-                validationCalls += 1;
-                if (validationCalls === 1 || _candidate.id === "first") return Promise.resolve(true);
-                validationSignal = signal;
-                return new Promise((resolve) => { finishValidation = resolve; });
-            },
-            discuss,
-        });
+        let finishHandoff!: (result: Awaited<ReturnType<PageletDetailReadingPayload["discuss"]>>) => void;
+        let handoffSignal: AbortSignal | undefined;
+        const discuss = jest.fn<PageletDetailReadingPayload["discuss"]>()
+            .mockImplementation((_candidate, signal) => {
+                handoffSignal = signal;
+                return new Promise(resolve => { finishHandoff = resolve; });
+            });
+        const reading = readingPayload({ discuss });
         const view = new PageletDetailView({} as never, () => "en");
         const content = view.contentEl as unknown as FakeElement;
         content.isConnected = true;
         view.setPayload({ title: "Pagelet", content: [], locale: "en", reading });
         await view.onOpen();
-        const action = content.querySelector(".pa-pagelet-panel-timeline-action-btn");
-        expect(action?.textContent).toBe("Discuss in Chat");
+        const action = readingButton(content, "Discuss in Chat");
+        expect(action.disabled).toBe(false);
         const pending = action?.click();
         await Promise.resolve();
         if (actionKind === "close") await view.onClose();
         else {
-            await content.querySelector(".pa-pagelet-reading-navigation")?.querySelectorAll("button")[0]?.click();
+            await readingButton(content, "Previous result").click();
             await Promise.resolve();
         }
-        expect(validationSignal?.aborted).toBe(true);
-        finishValidation(true);
+        expect(handoffSignal?.aborted).toBe(true);
+        finishHandoff({ status: "prepared" });
         await pending;
-        expect(discuss).not.toHaveBeenCalled();
+        expect(discuss).toHaveBeenCalledTimes(1);
         await view.onClose();
     });
 
@@ -1106,19 +1868,19 @@ describe("Pagelet panel and tab view regressions", () => {
         content.isConnected = true;
         view.setPayload({ title: "Pagelet", content: [], locale: "en", reading });
         await view.onOpen();
-        const markdown = content.querySelector(".pa-pagelet-panel-timeline-insight");
-        const action = content.querySelector(".pa-pagelet-panel-timeline-action-btn");
+        const markdown = content.querySelector(".pa-pagelet-detail-timeline-insight");
+        const action = readingButton(content, "Discuss in Chat");
         await action?.click();
         await Promise.resolve();
         await Promise.resolve();
         expect(discuss).toHaveBeenCalledWith(reading.candidates[1], expect.any(AbortSignal));
         expect(content.textContent).toContain("Chat is busy");
-        expect(content.querySelector(".pa-pagelet-panel-timeline-insight")).toBe(markdown);
+        expect(content.querySelector(".pa-pagelet-detail-timeline-insight")).toBe(markdown);
         await action?.click();
         await Promise.resolve();
         await Promise.resolve();
         expect(discuss).toHaveBeenCalledTimes(2);
-        expect(content.querySelector(".pa-pagelet-panel-timeline-insight")).toBe(markdown);
+        expect(content.querySelector(".pa-pagelet-detail-timeline-insight")).toBe(markdown);
         await view.onClose();
     });
     beforeEach(() => {
@@ -1162,6 +1924,40 @@ describe("Pagelet panel and tab view regressions", () => {
             snoozedUntil: overrides.snoozedUntil,
         };
     }
+
+    it("mounts the shared Detail review section for ordinary current-note payloads", async () => {
+        const save = jest.fn((findings: PageletFinding[]) => undefined);
+        const container = new FakeElement("div");
+        container.isConnected = true;
+        const tab = new TabView("en");
+        tab.mount(container as unknown as HTMLElement);
+
+        tab.open("Pagelet — Detail View", [{
+            title: "Current insight",
+            description: "A visible current-note finding.",
+            sourceFile: "notes/current.md",
+        }], {
+            layoutType: "current",
+            sourcePath: "notes/current.md",
+            extra: {
+                actions: { onSaveAsReviewNote: save },
+            },
+        });
+
+        expect(container.querySelector(".pa-pagelet-detail-review")).not.toBeNull();
+        expect(container.querySelector(".pa-pagelet-tab-overview")).toBeNull();
+        expect(container.textContent).toContain("Current insight");
+
+        await container.querySelector(".pa-pagelet-detail-review-save")?.click();
+        expect(save).toHaveBeenCalledWith([{
+            title: "Current insight",
+            description: "A visible current-note finding.",
+            sourceFile: "notes/current.md",
+        }]);
+
+        tab.destroy();
+        expect(container.querySelector(".pa-pagelet-detail-review")).toBeNull();
+    });
 
     function makeContextPagerState() {
         const outcome: RetrievalOutcome = {
@@ -1290,7 +2086,7 @@ describe("Pagelet panel and tab view regressions", () => {
         expect(root?.getAttribute("aria-labelledby")).toBe(label?.getAttribute("id"));
         expect(label?.textContent).toBe("Pagelet — Detail View");
         expect(container.textContent).toContain("No findings yet");
-        expect(container.textContent).toContain("Detail results are temporary");
+        expect(container.textContent).toContain("latest insights kept on this device");
         expect(container.querySelector(".pa-pagelet-tab-header")).toBeNull();
         expect(container.querySelector(".pa-pagelet-tab-pill")).toBeNull();
         expect(container.querySelector(".pa-pagelet-tab-close")).toBeNull();
@@ -1392,7 +2188,7 @@ describe("Pagelet panel and tab view regressions", () => {
             },
         });
         const content = view.contentEl as unknown as FakeElement;
-        const node = content.querySelectorAll(".pa-pagelet-panel-connection-node")[1];
+        const node = content.querySelectorAll(".pa-pagelet-detail-connection-node")[1];
         await node?.click();
 
         expect((view as unknown as { app: { workspace: { getLeaf: jest.Mock } } }).app.workspace.getLeaf)
@@ -1434,9 +2230,9 @@ describe("Pagelet panel and tab view regressions", () => {
         expect(contentEl.textContent).toContain("Discovered Connections");
         expect(contentEl.textContent).toContain("Test-2023-04-08");
         expect(contentEl.textContent).toContain("Diary-2023-04-03");
-        expect(contentEl.querySelector(".pa-pagelet-panel-connection-graph")).not.toBeNull();
-        expect(contentEl.querySelectorAll(".pa-pagelet-panel-connection-node")).toHaveLength(2);
-        expect(contentEl.querySelectorAll(".pa-pagelet-panel-connection-edge")).toHaveLength(1);
+        expect(contentEl.querySelector(".pa-pagelet-detail-connection-graph")).not.toBeNull();
+        expect(contentEl.querySelectorAll(".pa-pagelet-detail-connection-node")).toHaveLength(2);
+        expect(contentEl.querySelectorAll(".pa-pagelet-detail-connection-edge")).toHaveLength(1);
         expect(contentEl.textContent).not.toContain("No findings yet");
     });
 
@@ -1474,7 +2270,7 @@ describe("Pagelet panel and tab view regressions", () => {
             ".pagelet/scope-recap.md",
             expect.anything(),
         );
-        expect(contentEl.querySelector(".pa-pagelet-panel-summary-preview")).not.toBeNull();
+        expect(contentEl.querySelector(".pa-pagelet-detail-summary-preview")).not.toBeNull();
         expect(contentEl.textContent).toContain("Recap Preview");
         expect(contentEl.textContent).toContain("A concise source-backed recap.");
         expect(contentEl.textContent).not.toContain("1 findings found");
@@ -3280,9 +4076,9 @@ describe("Pagelet panel and tab view regressions", () => {
         const contentEl = view.contentEl as unknown as FakeElement;
         const saveButton = contentEl.querySelector(".pa-pagelet-tab-summary-save");
         expect(saveButton).not.toBeNull();
-        expect(saveButton?.textContent).toBe("Save as review note");
+        expect(saveButton?.textContent).toBe("Save discovery");
         await Promise.resolve();
-        const nativeBody = contentEl.querySelector('.pa-pagelet-panel-summary-preview');
+        const nativeBody = contentEl.querySelector('.pa-pagelet-detail-summary-preview');
         const savedSection = contentEl.querySelector('.pa-pagelet-tab-saved-insights');
         (globalRecord.document as FakeDocument).dispatch('pointerdown', { target: nativeBody });
         view.setPayload({ title: 'Pagelet — Detail View', locale: 'en', layoutType: 'summary', content: [],
@@ -3291,7 +4087,7 @@ describe("Pagelet panel and tab view regressions", () => {
                 savedInsights: { items: [makeSavedInsight()], totalCount: 1 },
                 memoryGovernance: { records: [makeMemoryRecord({ summary: 'Current Memory fact.' })], totalCount: 1 } },
         });
-        expect(contentEl.querySelector('.pa-pagelet-panel-summary-preview')).toBe(nativeBody);
+        expect(contentEl.querySelector('.pa-pagelet-detail-summary-preview')).toBe(nativeBody);
         expect(nativeBody?.textContent).toBe(markdown);
         expect(contentEl.querySelector('.pa-pagelet-tab-saved-insights')).toBe(savedSection);
         expect(mockSavedLists).toHaveLength(1);
@@ -3393,7 +4189,7 @@ describe("Pagelet panel and tab view regressions", () => {
         expect(contentEl.textContent).toContain("Discovered Connections");
         expect(contentEl.textContent).toContain("Test-2023-04-08");
         expect(contentEl.textContent).toContain("Diary-2023-04-03");
-        expect(contentEl.querySelector(".pa-pagelet-panel-connection-graph")).not.toBeNull();
+        expect(contentEl.querySelector(".pa-pagelet-detail-connection-graph")).not.toBeNull();
     });
 
     it("restores ledger payloads from the in-memory native detail session", async () => {
@@ -3611,9 +4407,9 @@ describe("Pagelet panel and tab view regressions", () => {
 
         const contentEl = restored.contentEl as unknown as FakeElement;
         expect(contentEl.textContent).toContain("Result no longer available");
-        expect(contentEl.textContent).toContain("open a saved review or summary note");
+        expect(contentEl.textContent).toContain("open a saved discovery or summary note");
         expect(contentEl.textContent).not.toContain("Connection Map");
-        expect(contentEl.querySelector(".pa-pagelet-panel-connection-graph")).toBeNull();
+        expect(contentEl.querySelector(".pa-pagelet-detail-connection-graph")).toBeNull();
     });
 
     it("uses Pet recovery copy only for a restored note-anchored Detail", async () => {
@@ -3631,7 +4427,8 @@ describe("Pagelet panel and tab view regressions", () => {
         }, {} as never);
         let contentEl = restoredNote.contentEl as unknown as FakeElement;
         expect(contentEl.textContent).toContain("Reading paused");
-        expect(contentEl.textContent).toContain("click Pet to reconnect this tab");
+        expect(contentEl.textContent).toContain("select Pagelet to reconnect this tab");
+        expect(contentEl.textContent).toContain("after their sources are checked");
         await restoredNote.onClose();
 
         const restoredAggregate = new PageletDetailView({} as never, () => "en");
@@ -3646,12 +4443,12 @@ describe("Pagelet panel and tab view regressions", () => {
         }, {} as never);
         contentEl = restoredAggregate.contentEl as unknown as FakeElement;
         expect(contentEl.textContent).toContain("Result no longer available");
-        expect(contentEl.textContent).toContain("open a saved review or summary note");
-        expect(contentEl.textContent).not.toContain("click Pet to reconnect this tab");
+        expect(contentEl.textContent).toContain("open a saved discovery or summary note");
+        expect(contentEl.textContent).not.toContain("select Pagelet to reconnect this tab");
         await restoredAggregate.onClose();
     });
 
-    it("does not persist panel-only extra fields in native detail state", async () => {
+    it("keeps discovery connections and retired scope data out of native Detail state", async () => {
         const view = new PageletDetailView({} as never, () => "en");
         const connections = [{
             fromNote: "2.fleeting/Test-2023-04-08.md",
@@ -3680,6 +4477,8 @@ describe("Pagelet panel and tab view regressions", () => {
         const state = view.getState() as { payload?: { extra?: Record<string, unknown> } };
         expect(state.payload?.extra).toBeUndefined();
         expect(JSON.stringify(state)).not.toContain("diary thread");
+        expect(JSON.stringify(state)).not.toContain("last7");
+        await view.onClose();
     });
 
     it("commits a Recap receipt only when the exact target TabCard is rendered", () => {
@@ -3743,7 +4542,6 @@ describe("Pagelet panel and tab view regressions", () => {
             title: "Scope Recap",
             locale: "en",
             layoutType: "review",
-            entryReason: "panel-expand",
             content: [{ title: "Observations", cards: [targetCard] }],
             deliveryTarget: {
                 kind: "tab-card",
@@ -3767,7 +4565,7 @@ describe("Pagelet panel and tab view regressions", () => {
         }).payloadOptions.deliveryTarget).toBeUndefined();
     });
 
-    it("shows visible review progress and restores the panel after current-note review", async () => {
+    it("shows visible discovery progress and restores the Detail action after discovery", async () => {
         let resolveReview = (): void => undefined;
         const reviewPromise = new Promise<void>((resolve) => {
             resolveReview = resolve;
@@ -3775,29 +4573,29 @@ describe("Pagelet panel and tab view regressions", () => {
         const shareAsCard = jest.fn();
         const container = new FakeElement("div");
         container.isConnected = true;
-        const panel = new PanelView({
-            app: {} as never,
-            callbacks: {
-                onClose: () => undefined,
-                onExpandToTab: () => undefined,
-                onSaveAsReviewNote: async () => undefined,
-                onSourceClick: () => undefined,
-                onRunReview: async () => reviewPromise,
-                onShareAsCard: shareAsCard,
+        const tab = new TabView("en");
+        const busyLabel = pageletT("pagelet.detail.status.reviewingCurrent", "en");
+        const discoverLabel = pageletT("pagelet.reading.discover", "en");
+        const options = {
+            layoutType: "review" as const,
+            extra: {
+                actions: {
+                    onRunDiscovery: async (): Promise<void> => reviewPromise,
+                    onShareAsCard: shareAsCard,
+                },
             },
-            getLocale: () => "en",
-        });
+        };
 
-        panel.mount(container as unknown as HTMLElement);
-        panel.open("review", []);
-        const runButton = container.querySelector(".pa-pagelet-panel-save-btn");
+        tab.mount(container as unknown as HTMLElement);
+        tab.open("Pagelet — Detail View", [], options);
+        const runButton = container.querySelector(".pa-pagelet-detail-save-btn");
 
-        runButton?.click();
+        await runButton?.click();
 
-        expect(container.textContent).toContain("Reviewing current note...");
+        expect(container.textContent).toContain(busyLabel);
         expect(runButton?.disabled).toBe(true);
         expect(runButton?.getAttribute("aria-busy")).toBe("true");
-        const shareButton = container.querySelector(".pa-pagelet-panel-share-btn");
+        const shareButton = container.querySelector(".pa-pagelet-detail-share-btn");
         expect(shareButton?.disabled).toBe(true);
         expect(shareButton?.getAttribute("hidden")).toBe("");
         await shareButton?.click();
@@ -3807,280 +4605,89 @@ describe("Pagelet panel and tab view regressions", () => {
         await reviewPromise;
         await Promise.resolve();
         await Promise.resolve();
-        await Promise.resolve();
 
         expect(runButton?.disabled).toBe(false);
         expect(runButton?.getAttribute("aria-busy")).toBeNull();
-        expect(runButton?.textContent).toContain("Review current note");
-        expect(container.textContent).not.toContain("Reviewing current note...");
+        expect(runButton?.textContent).toContain(discoverLabel);
+        expect(container.textContent).not.toContain(busyLabel);
+        tab.destroy();
     });
 
-    it("does not share stale findings while a review error replaces panel content", async () => {
+    it("does not share replaced findings after Detail content is emptied", async () => {
         const shareAsCard = jest.fn();
         const container = new FakeElement("div");
         container.isConnected = true;
-        const panel = new PanelView({
-            app: {} as never,
-            callbacks: {
-                onClose: () => undefined,
-                onExpandToTab: () => undefined,
-                onSaveAsReviewNote: async () => undefined,
-                onSourceClick: () => undefined,
-                onShareAsCard: shareAsCard,
+        const tab = new TabView("en");
+        const options = {
+            layoutType: "review" as const,
+            extra: {
+                actions: {
+                    onShareAsCard: shareAsCard,
+                },
             },
-            getLocale: () => "en",
-        });
+        };
         const staleFinding = {
             title: "Earlier result",
-            description: "This result is no longer visible after the failed review.",
+            description: "This result is no longer visible after the replacement.",
         };
 
-        panel.mount(container as unknown as HTMLElement);
-        panel.open("review", [staleFinding]);
-        const shareButton = container.querySelector(".pa-pagelet-panel-share-btn");
-        expect(panel.currentShareCardFindings).toEqual([staleFinding]);
+        tab.mount(container as unknown as HTMLElement);
+        tab.open("Pagelet — Detail View", [staleFinding], options);
+        const shareButton = container.querySelector(".pa-pagelet-detail-share-btn");
         expect(shareButton?.disabled).toBe(false);
-
-        panel.showReviewError("Review failed");
-
-        expect(panel.currentShareCardFindings).toEqual([]);
-        expect(shareButton?.disabled).toBe(true);
-        expect(shareButton?.getAttribute("hidden")).toBe("");
         await shareButton?.click();
-        expect(shareAsCard).not.toHaveBeenCalled();
+        expect(shareAsCard).toHaveBeenCalledTimes(1);
+
+        tab.open("Pagelet — Detail View", [], options);
+        const replacementShareButton = container.querySelector(".pa-pagelet-detail-share-btn");
+        expect(replacementShareButton?.disabled).toBe(true);
+        expect(replacementShareButton?.getAttribute("hidden")).toBe("");
+        await replacementShareButton?.click();
+        expect(shareAsCard).toHaveBeenCalledTimes(1);
+        tab.destroy();
     });
 
-    it("keeps panel header icon tooltips on title while sr-only text provides names", async () => {
+    it("routes the Detail hints command without inventing the current setting", async () => {
         const toggleHints = jest.fn();
         const container = new FakeElement("div");
         container.isConnected = true;
-        const panel = new PanelView({
-            app: {} as never,
-            callbacks: {
-                onClose: () => undefined,
-                onExpandToTab: () => undefined,
-                onSaveAsReviewNote: async () => undefined,
-                onSourceClick: () => undefined,
-                onToggleHints: toggleHints,
+        const tab = new TabView("en");
+
+        tab.mount(container as unknown as HTMLElement);
+        tab.open("Pagelet — Detail View", [], {
+            layoutType: "review",
+            extra: {
+                actions: {
+                    onToggleHints: toggleHints,
+                },
             },
-            getLocale: () => "en",
         });
 
-        panel.mount(container as unknown as HTMLElement);
-        panel.open("review", []);
+        const button = container.querySelector(".pa-pagelet-detail-review-queue-action");
+        expect(button?.textContent).toBe(pageletT("pagelet.command.toggleHints", "en"));
 
-        const root = container.querySelector(".pa-pagelet-panel");
-        const title = container.querySelector(".pa-pagelet-panel-title");
-        const buttons = container.querySelectorAll(".pa-pagelet-panel-icon-btn");
-
-        expect(root?.getAttribute("aria-label")).toBeNull();
-        expect(root?.getAttribute("aria-labelledby")).toBe(title?.getAttribute("id"));
-        expect(buttons).toHaveLength(3);
-        expect(buttons.map((button) => button.getAttribute("title"))).toEqual([
-            "Hints: Off",
-            "Expand to tab",
-            "Close",
-        ]);
-        expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual([
-            null,
-            null,
-            null,
-        ]);
-        expect(buttons.map((button) => button.querySelector(".pa-sr-only")?.textContent)).toEqual([
-            "Hints: Off",
-            "Expand to tab",
-            "Close",
-        ]);
-
-        await buttons[0]?.click();
+        await button?.click();
 
         expect(toggleHints).toHaveBeenCalledTimes(1);
-        expect(buttons[0]?.getAttribute("title")).toBe("Hints: On");
-        expect(buttons[0]?.querySelector(".pa-sr-only")?.textContent).toBe("Hints: On");
+        expect(button?.getAttribute("aria-pressed")).toBeNull();
+        tab.destroy();
     });
 
-    it("does not render retired time presets, note checkboxes, or Review selected", async () => {
+    it("renders compact Context Pager details in the Detail tab", () => {
         const container = new FakeElement("div");
         container.isConnected = true;
-        const panel = new PanelView({
-            app: {} as never,
-            callbacks: {
-                onClose: () => undefined,
-                onExpandToTab: () => undefined,
-                onSaveAsReviewNote: async () => undefined,
-                onSourceClick: () => undefined,
-                onRunReview: async () => undefined,
-            },
-            getLocale: () => "en",
-        });
-
-        panel.mount(container as unknown as HTMLElement);
-        panel.open("review", []);
-
-        expect(container.querySelector(".pa-pagelet-panel-scope")).toBeNull();
-        expect(container.querySelector(".pa-pagelet-panel-scope-range-btn")).toBeNull();
-        expect(container.querySelector(".pa-pagelet-panel-scope-checkbox")).toBeNull();
-        expect(container.textContent).not.toContain("Review selected");
-        expect(container.querySelector(".pa-pagelet-panel-save-btn")?.textContent)
-            .toContain("Review current note");
-    });
-
-    it("keeps a failed current review visible and retryable in the panel", async () => {
-        const panelRef: { current: PanelView | null } = { current: null };
-        const runReview = jest.fn(async () => {
-            panelRef.current?.showReviewError("Pagelet review timed out. Try again, or shorten the note before retrying.");
-        });
-        const container = new FakeElement("div");
-        container.isConnected = true;
-        const panel = new PanelView({
-            app: {} as never,
-            callbacks: {
-                onClose: () => undefined,
-                onExpandToTab: () => undefined,
-                onSaveAsReviewNote: async () => undefined,
-                onSourceClick: () => undefined,
-                onRunReview: runReview,
-            },
-            getLocale: () => "en",
-        });
-        panelRef.current = panel;
-
-        panel.mount(container as unknown as HTMLElement);
-        panel.open("review", []);
-
-        await container.querySelector(".pa-pagelet-panel-save-btn")?.click();
-        await Promise.resolve();
-        await Promise.resolve();
-
-        expect(runReview).toHaveBeenCalledTimes(1);
-        expect(container.textContent).toContain("Review did not finish");
-        expect(container.textContent).toContain("Pagelet review timed out");
-        expect(container.textContent).toContain("Retry");
-
-        await container.querySelector(".pa-pagelet-panel-error-retry")?.click();
-        await Promise.resolve();
-        await Promise.resolve();
-
-        expect(runReview).toHaveBeenCalledTimes(2);
-    });
-
-    it("updates current review progress copy after a long provider wait", async () => {
-        jest.useFakeTimers();
-        try {
-            const runReview = jest.fn(async () => new Promise<void>(() => undefined));
-            const container = new FakeElement("div");
-            container.isConnected = true;
-            const panel = new PanelView({
-                app: {} as never,
-                callbacks: {
-                    onClose: () => undefined,
-                onExpandToTab: () => undefined,
-                onSaveAsReviewNote: async () => undefined,
-                onSourceClick: () => undefined,
-                onRunReview: runReview,
-                },
-                getLocale: () => "en",
-            });
-
-            panel.mount(container as unknown as HTMLElement);
-            panel.open("review", []);
-
-            await container.querySelector(".pa-pagelet-panel-save-btn")?.click();
-            expect(container.textContent).toContain("Reviewing current note");
-
-            jest.advanceTimersByTime(30_000);
-            await Promise.resolve();
-
-            expect(container.textContent).toContain("Still reviewing");
-            expect(container.textContent).toContain("Detailed models can take longer");
-        } finally {
-            jest.useRealTimers();
-        }
-    });
-
-    it("renders current-scope Review Queue cards and routes source and dismiss actions", async () => {
-        const sourceClick = jest.fn();
-        const dismiss = jest.fn((_id: string) => undefined);
-        const container = new FakeElement("div");
-        container.isConnected = true;
-        const panel = new PanelView({
-            app: {} as never,
-            callbacks: {
-                onClose: () => undefined,
-                onExpandToTab: () => undefined,
-                onSaveAsReviewNote: async () => undefined,
-                onSourceClick: sourceClick,
-                onReviewQueueItemDismiss: dismiss,
-            },
-            getLocale: () => "en",
-        });
-
-        panel.mount(container as unknown as HTMLElement);
-        panel.open("current", [], {
-            sourcePath: "notes/current.md",
-            reviewQueue: {
-                totalCount: 1,
-                items: [makeReviewQueueItem({
-                    title: "AI expansion",
-                    claim: "This generated expansion stays separate from the original capture.",
-                    metadata: {
-                        renderStyle: "ai_callout",
-                        aiGenerated: true,
-                    },
-                })],
-            },
-        });
-
-        expect(container.querySelector(".pa-pagelet-panel-review-queue")).not.toBeNull();
-        expect(container.querySelector(".pa-pagelet-panel-review-queue-card--ai-callout")).not.toBeNull();
-        expect(container.textContent).toContain("Saved & Suggested");
-        expect(container.textContent).toContain("AI-generated suggestion");
-        expect(container.textContent).toContain("This generated expansion stays separate from the original capture.");
-
-        const buttons = container.querySelectorAll(".pa-pagelet-panel-review-queue-action");
-        await buttons[0]?.click();
-        await buttons[1]?.click();
-
-        expect(sourceClick).toHaveBeenCalledWith("notes/current.md");
-        expect(dismiss).toHaveBeenCalledWith("rq-suggested");
-    });
-
-    it("renders compact Context Pager details in the panel and detail tab", () => {
-        const container = new FakeElement("div");
-        container.isConnected = true;
-        const panel = new PanelView({
-            app: {} as never,
-            callbacks: {
-                onClose: () => undefined,
-                onExpandToTab: () => undefined,
-                onSaveAsReviewNote: async () => undefined,
-                onSourceClick: () => undefined,
-            },
-            getLocale: () => "en",
-        });
-
-        panel.mount(container as unknown as HTMLElement);
-        panel.open("current", [], {
-            contextPager: makeContextPagerState(),
-        });
-
-        expect(container.querySelector(".pa-pagelet-panel-context-pager")).not.toBeNull();
-        expect(container.textContent).toContain("Used 1 sources, 0 memories. 2 skipped.");
-        expect(container.textContent).toContain("notes/current.md");
-        expect(container.textContent).toContain("privacy excluded");
-
-        const tabContainer = new FakeElement("div");
-        tabContainer.isConnected = true;
         const tab = new TabView("en");
-        tab.mount(tabContainer as unknown as HTMLElement);
+        tab.mount(container as unknown as HTMLElement);
         tab.open("Pagelet — Detail View", [], {
             layoutType: "current",
             extra: { contextPager: makeContextPagerState() },
         });
 
-        expect(tabContainer.textContent).toContain("Used sources");
-        expect(tabContainer.textContent).toContain("notes/current.md");
-        expect(tabContainer.textContent).not.toContain("No findings yet");
+        expect(container.querySelector(".pa-pagelet-tab-context-pager-details")).not.toBeNull();
+        expect(container.textContent).toContain("Used sources");
+        expect(container.textContent).toContain("notes/current.md");
+        expect(container.textContent).not.toContain("No findings yet");
+        tab.destroy();
     });
 
     it("renders routed ReviewQueue items in Memory and Maintenance sections", async () => {
@@ -4146,73 +4753,11 @@ describe("Pagelet panel and tab view regressions", () => {
         expect(container.textContent).toContain("Maintenance action needed.");
     });
 
-    it("renders suggestion cards with draft save workflow", async () => {
-        const saved: unknown[][] = [];
-        const container = new FakeElement("div");
-        container.isConnected = true;
-        const panel = new PanelView({
-            app: {} as never,
-            callbacks: {
-                onClose: () => undefined,
-                onExpandToTab: () => undefined,
-                onSaveAsReviewNote: async (findings) => { saved.push(findings); },
-                onSourceClick: () => undefined,
-            },
-            getLocale: () => "en",
-        });
-
-        panel.mount(container as unknown as HTMLElement);
-        panel.open("current", [{
-            title: "Evidence",
-            description: "Add the citation.",
-            sourceFile: "source.md",
-            sourceTitle: "source",
-            sourceId: "seg-1",
-            suggestion: {
-                source_id: "seg-1",
-                kind: "evidence",
-                rationale: "The claim needs a citation.",
-                proposed_action: "Add a citation after the claim.",
-                related_notes: ["Research notes"],
-            },
-        }]);
-
-        expect(container.querySelector(".pa-pagelet-suggestion-card")).not.toBeNull();
-        await container.querySelector(".pa-pagelet-suggestion-card__btn--accept")?.click();
-        expect(container.textContent).toContain("Draft");
-        expect(container.textContent).toContain("Remove");
-
-        await container.querySelector(".pa-pagelet-panel-save-btn")?.click();
-        expect(saved).toHaveLength(1);
-        expect(saved[0][0]).toMatchObject({
-            description: "Add a citation after the claim.",
-            sourceFile: "source.md",
-            suggestion: {
-                source_id: "seg-1",
-                kind: "evidence",
-                rationale: "The claim needs a citation.",
-                proposed_action: "Add a citation after the claim.",
-                related_notes: ["Research notes"],
-            },
-        });
-    });
-
     it("dismisses only the selected suggestion when source ids are shared", async () => {
         const container = new FakeElement("div");
         container.isConnected = true;
-        const panel = new PanelView({
-            app: {} as never,
-            callbacks: {
-                onClose: () => undefined,
-                onExpandToTab: () => undefined,
-                onSaveAsReviewNote: async () => undefined,
-                onSourceClick: () => undefined,
-            },
-            getLocale: () => "en",
-        });
-
-        panel.mount(container as unknown as HTMLElement);
-        panel.open("current", [
+        const tab = new TabView("en");
+        const findings = [
             {
                 title: "Expand",
                 description: "First action.",
@@ -4221,7 +4766,7 @@ describe("Pagelet panel and tab view regressions", () => {
                 sourceId: "seg-1",
                 suggestion: {
                     source_id: "seg-1",
-                    kind: "expand",
+                    kind: "expand" as const,
                     rationale: "First reason.",
                     proposed_action: "First action.",
                     related_notes: [],
@@ -4235,13 +4780,23 @@ describe("Pagelet panel and tab view regressions", () => {
                 sourceId: "seg-1",
                 suggestion: {
                     source_id: "seg-1",
-                    kind: "clarify",
+                    kind: "clarify" as const,
                     rationale: "Second reason.",
                     proposed_action: "Second action.",
                     related_notes: [],
                 },
             },
-        ]);
+        ];
+
+        tab.mount(container as unknown as HTMLElement);
+        tab.open("Pagelet — Detail View", findings, {
+            layoutType: "current",
+            extra: {
+                actions: {
+                    onSaveAsReviewNote: async () => undefined,
+                },
+            },
+        });
 
         expect(container.querySelectorAll(".pa-pagelet-suggestion-card")).toHaveLength(2);
         await container.querySelector(".pa-pagelet-suggestion-card__btn--dismiss")?.click();
@@ -4249,23 +4804,23 @@ describe("Pagelet panel and tab view regressions", () => {
         expect(container.querySelectorAll(".pa-pagelet-suggestion-card")).toHaveLength(1);
         expect(container.textContent).toContain("Second action.");
         expect(container.textContent).not.toContain("First action.");
+        tab.destroy();
     });
 
     it("shares only visible findings and hides the action when the payload is empty", async () => {
         const shareAsCard = jest.fn();
         const container = new FakeElement("div");
         container.isConnected = true;
-        const panel = new PanelView({
-            app: {} as never,
-            callbacks: {
-                onClose: () => undefined,
-                onExpandToTab: () => undefined,
-                onSaveAsReviewNote: async () => undefined,
-                onSourceClick: () => undefined,
-                onShareAsCard: shareAsCard,
+        const tab = new TabView("en");
+        const options = {
+            layoutType: "current" as const,
+            sourcePath: "notes/current.md",
+            extra: {
+                actions: {
+                    onShareAsCard: shareAsCard,
+                },
             },
-            getLocale: () => "en",
-        });
+        };
         const findings = [
             {
                 title: "Expand",
@@ -4293,10 +4848,10 @@ describe("Pagelet panel and tab view regressions", () => {
             },
         ];
 
-        panel.mount(container as unknown as HTMLElement);
-        panel.open("current", findings, { sourcePath: "notes/current.md" });
+        tab.mount(container as unknown as HTMLElement);
+        tab.open("Pagelet — Detail View", findings, options);
 
-        const shareButton = container.querySelector(".pa-pagelet-panel-share-btn");
+        const shareButton = container.querySelector(".pa-pagelet-detail-share-btn");
         expect(shareButton?.disabled).toBe(false);
         expect(shareButton?.getAttribute("hidden")).toBeNull();
         await shareButton?.click();
@@ -4304,72 +4859,61 @@ describe("Pagelet panel and tab view regressions", () => {
             findings,
         });
 
-        await container.querySelector(".pa-pagelet-suggestion-card__btn--dismiss")?.click();
-        await shareButton?.click();
-        expect(shareAsCard).toHaveBeenLastCalledWith({
-            findings: [findings[1]],
-        });
-
-        panel.open("current", [{
+        tab.open("Pagelet — Detail View", [{
             title: "  ",
             description: "\n",
             insightText: "",
-        }], { sourcePath: "notes/current.md" });
-        expect(shareButton?.disabled).toBe(true);
-        expect(shareButton?.getAttribute("hidden")).toBe("");
-        await shareButton?.click();
-        expect(shareAsCard).toHaveBeenCalledTimes(2);
+        }], options);
+        const emptyShareButton = container.querySelector(".pa-pagelet-detail-share-btn");
+        expect(emptyShareButton?.disabled).toBe(true);
+        expect(emptyShareButton?.getAttribute("hidden")).toBe("");
+        await emptyShareButton?.click();
+        expect(shareAsCard).toHaveBeenCalledTimes(1);
+        tab.destroy();
     });
 
     it("renders discovery note connections as an interactive SVG graph", async () => {
         const relatedNoteClick = jest.fn();
         const container = new FakeElement("div");
         container.isConnected = true;
-        const panel = new PanelView({
-            app: {} as never,
-            callbacks: {
-                onClose: () => undefined,
-                onExpandToTab: () => undefined,
-                onSaveAsReviewNote: async () => undefined,
-                onSourceClick: () => undefined,
-                onRelatedNoteClick: relatedNoteClick,
-            },
-            getLocale: () => "en",
-        });
+        const tab = new TabView("en", { onConnectionNodeClick: relatedNoteClick });
 
-        panel.mount(container as unknown as HTMLElement);
-        panel.open("discover", [{
+        tab.mount(container as unknown as HTMLElement);
+        tab.open("Pagelet — Detail View", [{
             title: "Current note 'Test-2023-04-08' links to",
             description: "Finding prose should not become a graph node.",
         }], {
+            layoutType: "discover",
             sourcePath: "2.fleeting/Test-2023-04-08.md",
-            connections: [
-                {
-                    fromNote: "2.fleeting/Test-2023-04-08.md",
-                    toNote: "Diary-2023-04-03.md",
-                    strength: "medium",
-                    sharedConcepts: ["diary thread"],
-                },
-                {
-                    fromNote: "2.fleeting/Test-2023-04-08.md",
-                    toNote: "PA-Memory/vault-insights.md",
-                    strength: "strong",
-                    sharedConcepts: ["tag1"],
-                },
-            ],
+            extra: {
+                connections: [
+                    {
+                        fromNote: "2.fleeting/Test-2023-04-08.md",
+                        toNote: "Diary-2023-04-03.md",
+                        strength: "medium" as const,
+                        sharedConcepts: ["diary thread"],
+                    },
+                    {
+                        fromNote: "2.fleeting/Test-2023-04-08.md",
+                        toNote: "PA-Memory/vault-insights.md",
+                        strength: "strong" as const,
+                        sharedConcepts: ["tag1"],
+                    },
+                ],
+            },
         });
 
         expect(mockMarkdownRender).not.toHaveBeenCalled();
-        const graph = container.querySelector(".pa-pagelet-panel-connection-graph");
+        const graph = container.querySelector(".pa-pagelet-detail-connection-graph");
         expect(graph).not.toBeNull();
-        expect(container.querySelector(".pa-pagelet-panel-connection-graph-details")).toBeNull();
+        expect(container.querySelector(".pa-pagelet-detail-connection-graph-details")).not.toBeNull();
         expect(graph?.getAttribute("role")).toBe("group");
         expect(graph?.getAttribute("aria-label")).toBe("Note connection graph");
-        expect(container.querySelector(".pa-pagelet-panel-connection-mermaid")).toBeNull();
+        expect(container.querySelector(".pa-pagelet-detail-connection-mermaid")).toBeNull();
 
-        const nodes = container.querySelectorAll(".pa-pagelet-panel-connection-node");
-        const edges = container.querySelectorAll(".pa-pagelet-panel-connection-edge");
-        const dots = container.querySelectorAll(".pa-pagelet-panel-connection-node-dot");
+        const nodes = container.querySelectorAll(".pa-pagelet-detail-connection-node");
+        const edges = container.querySelectorAll(".pa-pagelet-detail-connection-edge");
+        const dots = container.querySelectorAll(".pa-pagelet-detail-connection-node-dot");
         expect(nodes).toHaveLength(3);
         expect(edges).toHaveLength(2);
         expect(dots.map((dot) => dot.getAttribute("r"))).toEqual(["3.5", "2.75", "2.75"]);
@@ -4394,6 +4938,7 @@ describe("Pagelet panel and tab view regressions", () => {
             "Diary-2023-04-03.md",
             "2.fleeting/Test-2023-04-08.md",
         );
+        tab.destroy();
     });
 
     it("collapses the Detail Discovery graph while retaining its instance and full relationship list", async () => {
@@ -4418,37 +4963,26 @@ describe("Pagelet panel and tab view regressions", () => {
             },
         });
 
-        const details = container.querySelector(".pa-pagelet-panel-connection-graph-details") as FakeElement & { open: boolean };
+        const details = container.querySelector(".pa-pagelet-detail-connection-graph-details") as FakeElement & { open: boolean };
         expect(details.open).toBe(true);
-        const graph = container.querySelector(".pa-pagelet-panel-connection-graph");
+        const graph = container.querySelector(".pa-pagelet-detail-connection-graph");
         expect(container.textContent).toContain("Discovered Connections");
         expect(container.textContent).toContain("diary thread");
 
         await details.querySelector("summary")?.click();
         expect(details.open).toBe(false);
-        expect(container.querySelector(".pa-pagelet-panel-connection-graph")).toBe(graph);
+        expect(container.querySelector(".pa-pagelet-detail-connection-graph")).toBe(graph);
         expect(container.textContent).toContain("Discovered Connections");
 
         await details.querySelector("summary")?.click();
         expect(details.open).toBe(true);
-        expect(container.querySelector(".pa-pagelet-panel-connection-graph")).toBe(graph);
+        expect(container.querySelector(".pa-pagelet-detail-connection-graph")).toBe(graph);
         tab.destroy();
     });
 
-    it("renders duplicated Deep Discover prose once through the native markdown renderer", async () => {
+    it("renders duplicated Deep Discover prose once through the markdown renderer", async () => {
         const container = new FakeElement("div");
         container.isConnected = true;
-        const panel = new PanelView({
-            app: {} as never,
-            callbacks: {
-                onClose: () => undefined,
-                onExpandToTab: () => undefined,
-                onSaveAsReviewNote: async () => undefined,
-                onSourceClick: () => undefined,
-                onRelatedNoteClick: () => undefined,
-            },
-            getLocale: () => "en",
-        });
         const markdown = [
             "## Evidence",
             "",
@@ -4457,20 +4991,21 @@ describe("Pagelet panel and tab view regressions", () => {
             "<img src=x onerror=alert(1)>",
         ].join("\n");
 
-        panel.mount(container as unknown as HTMLElement);
-        panel.open("discover", [{
+        renderDiscoveryLayout(container as unknown as HTMLElement, [{
             title: "Deep Discover",
             description: markdown,
             insightText: markdown,
             sourceFile: "notes/evidence.md",
-        }], {
+        }], undefined, "en", {
             sourcePath: "notes/current.md",
+            app: {} as never,
+            renderComponent: {} as never,
         });
 
         await Promise.resolve();
         expect(mockMarkdownRender).toHaveBeenCalledTimes(1);
-        expect(container.querySelectorAll(".pa-pagelet-panel-timeline-meta")).toHaveLength(0);
-        expect(container.querySelectorAll(".pa-pagelet-panel-timeline-insight")).toHaveLength(1);
+        expect(container.querySelectorAll(".pa-pagelet-detail-timeline-meta")).toHaveLength(0);
+        expect(container.querySelectorAll(".pa-pagelet-detail-timeline-insight")).toHaveLength(1);
     });
 
     it("renders Pagelet action preview as a polite status and keeps busy actions inert", async () => {
@@ -4478,19 +5013,8 @@ describe("Pagelet panel and tab view regressions", () => {
         const confirmCallback = jest.fn();
         const container = new FakeElement("div");
         container.isConnected = true;
-        const panel = new PanelView({
-            app: {} as never,
-            callbacks: {
-                onClose: () => undefined,
-                onExpandToTab: () => undefined,
-                onSaveAsReviewNote: async () => undefined,
-                onSourceClick: () => undefined,
-            },
-            getLocale: () => "en",
-        });
 
-        panel.mount(container as unknown as HTMLElement);
-        panel.open("discover", [{
+        renderDiscoveryLayout(container as unknown as HTMLElement, [{
             title: "Deep Discover",
             description: "Source-backed insight.",
             insightText: "Source-backed insight.",
@@ -4504,21 +5028,21 @@ describe("Pagelet panel and tab view regressions", () => {
                 { label: "Preparing", busy: true, callback: busyCallback },
                 { label: "Confirm", primary: true, callback: confirmCallback },
             ],
-        }], {
+        }], undefined, "en", {
             sourcePath: "notes/current.md",
         });
 
-        const status = container.querySelector(".pa-pagelet-panel-action-status");
+        const status = container.querySelector(".pa-pagelet-detail-action-status");
         expect(status?.getAttribute("role")).toBe("status");
         expect(status?.getAttribute("aria-live")).toBe("polite");
         expect(status?.getAttribute("aria-busy")).toBe("true");
-        expect(container.querySelector(".pa-pagelet-panel-action-status-preview")?.textContent)
+        expect(container.querySelector(".pa-pagelet-detail-action-status-preview")?.textContent)
             .toBe("Set pa-related: [\"[[notes/related]]\"]");
-        const buttons = container.querySelectorAll(".pa-pagelet-panel-timeline-action-btn");
+        const buttons = container.querySelectorAll(".pa-pagelet-detail-timeline-action-btn");
         expect(buttons).toHaveLength(2);
         expect(buttons[0]?.disabled).toBe(true);
         expect(buttons[0]?.getAttribute("aria-busy")).toBe("true");
-        expect(buttons[1]?.classList.contains("pa-pagelet-panel-timeline-action-btn--primary")).toBe(true);
+        expect(buttons[1]?.classList.contains("pa-pagelet-detail-timeline-action-btn--primary")).toBe(true);
 
         await buttons[0]?.click();
         await buttons[1]?.click();
@@ -4526,86 +5050,23 @@ describe("Pagelet panel and tab view regressions", () => {
         expect(confirmCallback).toHaveBeenCalledTimes(1);
     });
 
-    it("preserves action focus and moves it through busy status to the next primary action", () => {
-        const container = new FakeElement("div");
-        container.isConnected = true;
-        const panel = new PanelView({
-            app: {} as never,
-            callbacks: {
-                onClose: () => undefined,
-                onExpandToTab: () => undefined,
-                onSaveAsReviewNote: async () => undefined,
-                onSourceClick: () => undefined,
-            },
-            getLocale: () => "en",
-        });
-        const finding = (
-            label: string,
-            actions: Array<{ label: string; primary?: boolean; busy?: boolean }>,
-            busy = false,
-        ) => ({
-            title: "Deep Discover",
-            description: "Source-backed insight.",
-            insightText: "Source-backed insight.",
-            actionStatus: { label, busy },
-            actions: actions.map((action) => ({ ...action, callback: () => undefined })),
-        });
-
-        panel.mount(container as unknown as HTMLElement);
-        panel.open("discover", [finding("Review before confirming.", [
-            { label: "Confirm", primary: true },
-            { label: "Cancel" },
-        ])]);
-
-        const pendingButtons = container.querySelectorAll(".pa-pagelet-panel-timeline-action-btn");
-        pendingButtons[1]?.focus();
-        panel.open("discover", [finding("Review before confirming.", [
-            { label: "Confirm", primary: true },
-            { label: "Cancel" },
-        ])]);
-        expect((globalRecord.document as FakeDocument).activeElement?.textContent).toBe("Cancel");
-
-        const refreshedConfirm = container.querySelectorAll(".pa-pagelet-panel-timeline-action-btn")[0];
-        refreshedConfirm?.focus();
-        panel.open("discover", [finding("Applying the confirmed change…", [
-            { label: "Confirm", busy: true },
-        ], true)]);
-
-        const busyStatus = container.querySelector(".pa-pagelet-panel-action-status");
-        expect(busyStatus?.getAttribute("tabindex")).toBe("-1");
-        expect((globalRecord.document as FakeDocument).activeElement).toBe(busyStatus);
-
-        panel.open("discover", [finding("The related-note link was added.", [
-            { label: "Undo", primary: true },
-        ])]);
-        const undo = container.querySelector(".pa-pagelet-panel-timeline-action-btn");
-        expect(undo?.textContent).toBe("Undo");
-        expect((globalRecord.document as FakeDocument).activeElement).toBe(undo);
-    });
-
     it("shows complete single-note Markdown without an empty connection map", async () => {
         const container = new FakeElement("div");
         container.isConnected = true;
-        const panel = new PanelView({
-            app: {} as never,
-            callbacks: {
-                onClose: () => undefined,
-                onExpandToTab: () => undefined,
-                onSaveAsReviewNote: async () => undefined,
-                onSourceClick: () => undefined,
-            },
-            getLocale: () => "en",
-        });
         const body = "## Wording issue\n\nA supported observation.\n\n### Another finding\nThe full text remains readable.";
-        panel.mount(container as unknown as HTMLElement);
-        panel.open("discover", [{
+
+        renderDiscoveryLayout(container as unknown as HTMLElement, [{
             title: "Wording issue", description: body, insightText: body, sourceFile: "notes/current.md",
-        }], { sourcePath: "notes/current.md" });
+        }], undefined, "en", {
+            sourcePath: "notes/current.md",
+            app: {} as never,
+            renderComponent: {} as never,
+        });
         await Promise.resolve();
 
-        expect(container.querySelector(".pa-pagelet-panel-connection-graph")).toBeNull();
-        expect(container.querySelector(".pa-pagelet-panel-timeline-insight")?.textContent).toBe(body);
-        expect(container.querySelectorAll(".pa-pagelet-panel-source-chip")).toHaveLength(1);
+        expect(container.querySelector(".pa-pagelet-detail-connection-graph")).toBeNull();
+        expect(container.querySelector(".pa-pagelet-detail-timeline-insight")?.textContent).toBe(body);
+        expect(container.querySelectorAll(".pa-pagelet-detail-source-chip")).toHaveLength(1);
         expect(mockMarkdownRender).toHaveBeenCalledWith(
             expect.anything(), body, expect.anything(), "notes/current.md", expect.anything(),
         );
@@ -4615,34 +5076,23 @@ describe("Pagelet panel and tab view regressions", () => {
         const relatedNoteClick = jest.fn();
         const container = new FakeElement("div");
         container.isConnected = true;
-        const panel = new PanelView({
-            app: {} as never,
-            callbacks: {
-                onClose: () => undefined,
-                onExpandToTab: () => undefined,
-                onSaveAsReviewNote: async () => undefined,
-                onSourceClick: () => undefined,
-                onRelatedNoteClick: relatedNoteClick,
-            },
-            getLocale: () => "en",
-        });
         const sourcePaths = Array.from(
             { length: 10 },
             (_, index) => `sources/evidence-${index + 1}.md`,
         );
 
-        panel.mount(container as unknown as HTMLElement);
-        panel.open("discover", sourcePaths.map((sourceFile, index) => ({
+        renderDiscoveryLayout(container as unknown as HTMLElement, sourcePaths.map((sourceFile, index) => ({
             title: `Evidence ${index + 1}`,
             description: index === 0 ? "Source-backed insight." : sourceFile,
             ...(index === 0 ? { insightText: "Source-backed insight." } : {}),
             sourceFile,
-        })), {
+        })), undefined, "en", {
             sourcePath: "notes/current.md",
+            onConnectionNodeClick: relatedNoteClick,
         });
 
-        expect(container.querySelectorAll(".pa-pagelet-panel-connection-node")).toHaveLength(8);
-        const sourceChips = container.querySelectorAll(".pa-pagelet-panel-source-chip");
+        expect(container.querySelectorAll(".pa-pagelet-detail-connection-node")).toHaveLength(8);
+        const sourceChips = container.querySelectorAll(".pa-pagelet-detail-source-chip");
         expect(sourceChips).toHaveLength(sourcePaths.length);
         expect(sourceChips.map((chip) => chip.textContent)).toEqual(
             sourcePaths.map((p) => p.split("/").pop()!.replace(/\.md$/i, "")),
@@ -4661,34 +5111,22 @@ describe("Pagelet panel and tab view regressions", () => {
             const relatedNoteClick = jest.fn();
             const container = new FakeElement("div");
             container.isConnected = true;
-            const panel = new PanelView({
-                app: {} as never,
-                callbacks: {
-                    onClose: () => undefined,
-                    onExpandToTab: () => undefined,
-                    onSaveAsReviewNote: async () => undefined,
-                    onSourceClick: () => undefined,
-                    onRelatedNoteClick: relatedNoteClick,
-                },
-                getLocale: () => "en",
-            });
 
-            panel.mount(container as unknown as HTMLElement);
-            panel.open("discover", [{
+            renderDiscoveryLayout(container as unknown as HTMLElement, [{
                 title: "Diary thread",
                 description: "Finding prose should not become a graph node.",
-            }], {
+            }], [{
+                fromNote: "2.fleeting/Test-2023-04-08.md",
+                toNote: "Diary-2023-04-03.md",
+                strength: "medium" as const,
+                sharedConcepts: ["diary thread"],
+            }], "en", {
                 sourcePath: "2.fleeting/Test-2023-04-08.md",
-                connections: [{
-                    fromNote: "2.fleeting/Test-2023-04-08.md",
-                    toNote: "Diary-2023-04-03.md",
-                    strength: "medium",
-                    sharedConcepts: ["diary thread"],
-                }],
+                onConnectionNodeClick: relatedNoteClick,
             });
 
-            const graph = container.querySelector(".pa-pagelet-panel-connection-graph");
-            const node = container.querySelectorAll(".pa-pagelet-panel-connection-node")[1];
+            const graph = container.querySelector(".pa-pagelet-detail-connection-graph");
+            const node = container.querySelectorAll(".pa-pagelet-detail-connection-node")[1];
             expect(graph).not.toBeNull();
             expect(node).not.toBeUndefined();
 
@@ -4729,67 +5167,45 @@ describe("Pagelet panel and tab view regressions", () => {
     it("uses explicit Discovery source path as the current graph node", () => {
         const container = new FakeElement("div");
         container.isConnected = true;
-        const panel = new PanelView({
-            app: {} as never,
-            callbacks: {
-                onClose: () => undefined,
-                onExpandToTab: () => undefined,
-                onSaveAsReviewNote: async () => undefined,
-                onSourceClick: () => undefined,
-                onRelatedNoteClick: () => undefined,
-            },
-            getLocale: () => "en",
-        });
 
-        panel.mount(container as unknown as HTMLElement);
-        panel.open("discover", [{
+        renderDiscoveryLayout(container as unknown as HTMLElement, [{
             title: "Current note",
             description: "Finding prose should not become a graph node.",
-        }], {
+        }], [{
+            fromNote: "notes/other.md",
+            toNote: "notes/current.md",
+            strength: "medium" as const,
+            sharedConcepts: ["shared concept"],
+        }], "en", {
             sourcePath: "notes/current.md",
-            connections: [{
-                fromNote: "notes/other.md",
-                toNote: "notes/current.md",
-                strength: "medium",
-                sharedConcepts: ["shared concept"],
-            }],
+            onConnectionNodeClick: () => undefined,
         });
 
-        const nodes = container.querySelectorAll(".pa-pagelet-panel-connection-node");
+        const nodes = container.querySelectorAll(".pa-pagelet-detail-connection-node");
         expect(nodes.map((node) => node.getAttribute("data-note-path"))).toEqual([
             "notes/current.md",
             "notes/other.md",
         ]);
-        expect(nodes[0]?.classList.contains("pa-pagelet-panel-connection-node--current")).toBe(true);
+        expect(nodes[0]?.classList.contains("pa-pagelet-detail-connection-node--current")).toBe(true);
     });
 
     it("does not turn Discovery status copy into clickable graph nodes", () => {
         const relatedNoteClick = jest.fn();
         const container = new FakeElement("div");
         container.isConnected = true;
-        const panel = new PanelView({
-            app: {} as never,
-            callbacks: {
-                onClose: () => undefined,
-                onExpandToTab: () => undefined,
-                onSaveAsReviewNote: async () => undefined,
-                onSourceClick: () => undefined,
-                onRelatedNoteClick: relatedNoteClick,
-            },
-            getLocale: () => "en",
-        });
 
-        panel.mount(container as unknown as HTMLElement);
-        panel.open("discover", [{
+        renderDiscoveryLayout(container as unknown as HTMLElement, [{
             title: "Enable Memory to Discover Connections",
             description: "Discovery needs Memory to be prepared first.",
             insightText: "Discovery needs Memory to be prepared first.",
             sourceFile: "",
             sourceTitle: "",
-        }], {});
+        }], undefined, "en", {
+            onConnectionNodeClick: relatedNoteClick,
+        });
 
-        expect(container.querySelector(".pa-pagelet-panel-connection-graph")).toBeNull();
-        expect(container.querySelectorAll(".pa-pagelet-panel-connection-node")).toHaveLength(0);
+        expect(container.querySelector(".pa-pagelet-detail-connection-graph")).toBeNull();
+        expect(container.querySelectorAll(".pa-pagelet-detail-connection-node")).toHaveLength(0);
         expect(container.textContent).toContain("No connection graph yet.");
         expect(container.textContent).toContain("Enable Memory to Discover Connections");
         expect(relatedNoteClick).not.toHaveBeenCalled();

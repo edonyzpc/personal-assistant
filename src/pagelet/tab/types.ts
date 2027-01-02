@@ -2,19 +2,19 @@
 
 import type { PageletLocale } from "../../locales/pagelet";
 import type { GeneratedReviewNote } from "../output/types";
-import type { NoteConnection, PanelFinding } from "../panel/types";
+import type { NoteConnection, PageletFinding } from "./detail-types";
 import type {
-    PanelMaintenanceReviewState,
-    PanelMemoryGovernanceState,
-    PanelGraphDiscoveryState,
-    PanelPatternDetectionState,
-    PanelSavedInsightState,
-} from "../panel/types";
+    PageletMaintenanceReviewState,
+    PageletMemoryGovernanceState,
+    PageletGraphDiscoveryState,
+    PageletPatternDetectionState,
+    PageletSavedInsightState,
+} from "./detail-types";
 import type { ContextPagerState } from "../../pa";
 import type { DeliveryReceipt } from "../attention";
 import type { PageletAgentDeliveryCandidate } from "../agent/delivery-adapter";
 import type { PageletChatHandoffPreparationResult } from "../../ai-services/pagelet-handoff";
-import type { PageletReadingPosition, PageletReadingControls } from "../panel/types";
+import type { PageletReadingPosition, PageletReadingControls } from "./detail-types";
 
 /**
  * Pagelet -- Tab component types.
@@ -55,24 +55,34 @@ export type PageletDetailDeliveryTarget =
         onVisible: (receipt: DeliveryReceipt) => void;
     };
 
-export type PageletDetailContent = PanelFinding[] | TabSection[];
+export type PageletDetailContent = PageletFinding[] | TabSection[];
 export type PageletDetailLayoutType = "review" | "current" | "discover" | "summary";
 
 export interface PageletDetailExtra {
     connections?: NoteConnection[];
     markdown?: string;
     contextPager?: ContextPagerState;
-    savedInsights?: PanelSavedInsightState;
-    memoryGovernance?: PanelMemoryGovernanceState;
-    maintenanceReview?: PanelMaintenanceReviewState;
+    savedInsights?: PageletSavedInsightState;
+    memoryGovernance?: PageletMemoryGovernanceState;
+    maintenanceReview?: PageletMaintenanceReviewState;
     /** @deprecated Weekly Review decomposed (2026-07-02). Field kept for deserialization compat. */
     weeklyReview?: unknown;
-    graphDiscovery?: PanelGraphDiscoveryState;
-    patternDetection?: PanelPatternDetectionState;
+    graphDiscovery?: PageletGraphDiscoveryState;
+    patternDetection?: PageletPatternDetectionState;
+    /** In-memory orchestration actions; intentionally excluded from cache and workspace state. */
+    actions?: PageletDetailActions;
+}
+
+export interface PageletDetailActions {
+    onSaveAsReviewNote?: (findings: PageletFinding[]) => void | Promise<void>;
+    onRunDiscovery?: () => void | Promise<void>;
+    onResearchFinding?: (finding: PageletFinding) => void | Promise<void>;
+    onToggleHints?: () => void;
+    onReviewQueueItemDismiss?: (id: string) => void | Promise<void>;
+    onShareAsCard?: (request: { findings: PageletFinding[] }) => void;
 }
 
 export type TabEntryReason =
-    | "panel-expand"
     | "maintenance"
     | "graph-discovery"
     | "pattern-detection"
@@ -89,10 +99,16 @@ export interface PageletDetailReadingPayload {
         acceptedCandidates?: readonly PageletAgentDeliveryCandidate[],
     ) => void;
     onPositionChange: (id: string, position: PageletReadingPosition) => void;
-    validate: (candidate: PageletAgentDeliveryCandidate, signal: AbortSignal) => Promise<boolean>;
+    /** "reading" validation is display-only; "action" is strict for discuss/save/share. */
+    validate: (
+        candidate: PageletAgentDeliveryCandidate,
+        signal: AbortSignal,
+        purpose?: "reading" | "action",
+    ) => Promise<boolean>;
     discuss: (candidate: PageletAgentDeliveryCandidate, signal: AbortSignal) => Promise<PageletChatHandoffPreparationResult>;
     getReadingControls: () => PageletReadingControls;
-    subscribe: (listener: () => void) => () => void;
+    /** Progress updates the status, controls update navigation, and an untyped event revalidates the reading. */
+    subscribe: (listener: (event?: "progress" | "controls") => void) => () => void;
     getLatestCandidates: () => readonly PageletAgentDeliveryCandidate[];
 }
 

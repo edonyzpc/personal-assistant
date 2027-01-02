@@ -351,21 +351,20 @@ type MountedHoldMenuFixture = {
     trigger: HoldMenuFakeElement;
     menu: HoldMenuFakeElement;
     items: HoldMenuFakeElement[];
-    onToggleBubble: jest.Mock;
+    onOpenDetail: jest.Mock;
     targetCallbacks: jest.Mock[];
 };
 
 function withMountedHoldMenu(run: (fixture: MountedHoldMenuFixture) => void): void {
     jest.useFakeTimers();
     withHoldMenuDocument((doc) => {
-        const onToggleBubble = jest.fn();
-        const targetCallbacks = [jest.fn(), jest.fn(), jest.fn()];
+        const onOpenDetail = jest.fn();
+        const targetCallbacks = [jest.fn(), jest.fn()];
         const view = new PetView({
             callbacks: {
-                onToggleBubble,
+                onOpenDetail,
                 onQuickCaptureOpen: targetCallbacks[0],
-                onReviewCurrentNote: targetCallbacks[1],
-                onDiscoverConnections: targetCallbacks[2],
+                onDiscover: targetCallbacks[1],
             },
             getLocale: () => "en",
         });
@@ -399,7 +398,7 @@ function withMountedHoldMenu(run: (fixture: MountedHoldMenuFixture) => void): vo
                 trigger,
                 menu,
                 items: [...menu.children],
-                onToggleBubble,
+                onOpenDetail,
                 targetCallbacks,
             });
         } finally {
@@ -585,7 +584,7 @@ describe("PetView locale labels", () => {
     });
 
     it("resolves task-specific aria-label while working", () => {
-        expect(getPetAriaLabel("en", "working", "connection")).toBe("Pagelet assistant: discovering connections");
+        expect(getPetAriaLabel("en", "working", "discovery")).toBe("Pagelet assistant: discovering insights and connections");
         expect(getPetAriaLabel("zh", "working", "summary")).toBe("拾页助手: 正在准备回顾");
     });
 
@@ -605,7 +604,7 @@ describe("PetView state transition cues", () => {
             const view = new PetView({
                 initialState,
                 callbacks: {
-                    onToggleBubble: jest.fn(),
+                    onOpenDetail: jest.fn(),
                     ...options,
                 },
                 getLocale: () => "en",
@@ -841,6 +840,12 @@ describe("PetView state transition cues", () => {
                 expect(root.classList.contains("pa-pagelet-pet--continuous")).toBe(true);
                 view.stateMachine.transition("note-activity");
                 expect(root.getAttribute("data-pet-cue")).toBeNull();
+                view.stateMachine.forceState("nudge");
+                const presented = jest.fn();
+                view.playNudgeCue("current-note", presented);
+                expect(presented).not.toHaveBeenCalled();
+                root.children[0].children[0].dispatch("animationstart", { animationName: "pa-pagelet-cue-nudge" });
+                expect(presented).toHaveBeenCalledTimes(1);
             });
         } finally {
             [platform.isPhone, platform.isAndroidApp] = [originalPhone, originalAndroid];
@@ -862,7 +867,7 @@ describe("PetView task kind", () => {
 
     it("defaults to review and can switch task kind before mounting", () => {
         const view = new PetView({
-            callbacks: { onToggleBubble: () => undefined },
+            callbacks: { onOpenDetail: () => undefined },
         });
 
         expect(view.taskKind).toBe("review");
@@ -872,15 +877,15 @@ describe("PetView task kind", () => {
         expect(view.taskKind).toBe("summary");
     });
 
-    it("marks hold triggered from the hold path without calling the bubble callback", () => {
+    it("marks hold triggered from the hold path without opening Detail", () => {
         jest.useFakeTimers();
         type PetViewCaptureInternals = {
             _quickCaptureHoldTriggered: boolean;
         };
-        const onToggleBubble = jest.fn();
+        const onOpenDetail = jest.fn();
         const onQuickCaptureOpen = jest.fn();
         const view = new PetView({
-            callbacks: { onToggleBubble, onQuickCaptureOpen },
+            callbacks: { onOpenDetail, onQuickCaptureOpen },
             getLocale: () => "en",
         });
         const internals = view as unknown as PetViewCaptureInternals;
@@ -889,20 +894,19 @@ describe("PetView task kind", () => {
         jest.advanceTimersByTime(520);
 
         expect(internals._quickCaptureHoldTriggered).toBe(true);
-        expect(onToggleBubble).not.toHaveBeenCalled();
+        expect(onOpenDetail).not.toHaveBeenCalled();
     });
 
-    it("routes every hold-menu button to its exact callback without toggling Bubble", () => {
+    it("routes every hold-menu button to its exact callback without opening Detail", () => {
         jest.useFakeTimers();
         withHoldMenuDocument(() => {
-            const onToggleBubble = jest.fn();
-            const callbacks = [jest.fn(), jest.fn(), jest.fn()];
+            const onOpenDetail = jest.fn();
+            const callbacks = [jest.fn(), jest.fn()];
             const view = new PetView({
                 callbacks: {
-                    onToggleBubble,
+                    onOpenDetail,
                     onQuickCaptureOpen: callbacks[0],
-                    onReviewCurrentNote: callbacks[1],
-                    onDiscoverConnections: callbacks[2],
+                    onDiscover: callbacks[1],
                 },
                 getLocale: () => "en",
             });
@@ -918,15 +922,14 @@ describe("PetView task kind", () => {
                 const menu = root.children.find((child) => child.className === "pa-pagelet-action-ring");
                 expect(menu?.children.map((item) => item.getAttribute("aria-label"))).toEqual([
                     "Capture",
-                    "Review",
-                    "Discover",
-                    "Share as card",
+                    "Discovery",
+                    "Share",
                 ]);
 
                 menu?.children[index]?.dispatch("click");
 
                 expect(callbacks[index]).toHaveBeenCalledTimes(1);
-                expect(onToggleBubble).not.toHaveBeenCalled();
+                expect(onOpenDetail).not.toHaveBeenCalled();
                 expect(root.children).toHaveLength(0);
             }
 
@@ -937,16 +940,14 @@ describe("PetView task kind", () => {
     it("routes menu-origin touch events to target callback without toggling Pet root", () => {
         jest.useFakeTimers();
         withHoldMenuDocument(() => {
-            const onToggleBubble = jest.fn();
+            const onOpenDetail = jest.fn();
             const onCapture = jest.fn();
-            const onReview = jest.fn();
             const onDiscover = jest.fn();
             const view = new PetView({
                 callbacks: {
-                    onToggleBubble,
+                    onOpenDetail,
                     onQuickCaptureOpen: onCapture,
-                    onReviewCurrentNote: onReview,
-                    onDiscoverConnections: onDiscover,
+                    onDiscover,
                 },
                 getLocale: () => "en",
             });
@@ -956,9 +957,9 @@ describe("PetView task kind", () => {
             };
             internals._rootEl = root as unknown as HTMLElement;
 
-            const allCallbacks = [onCapture, onReview, onDiscover];
+            const allCallbacks = [onCapture, onDiscover];
             for (let index = 0; index < allCallbacks.length; index += 1) {
-                onToggleBubble.mockClear();
+                onOpenDetail.mockClear();
                 allCallbacks.forEach((cb) => cb.mockClear());
 
                 startPointerHold(view);
@@ -975,7 +976,7 @@ describe("PetView task kind", () => {
                 } as never);
 
                 expect(allCallbacks[index]).toHaveBeenCalledTimes(1);
-                expect(onToggleBubble).not.toHaveBeenCalled();
+                expect(onOpenDetail).not.toHaveBeenCalled();
                 expect(root.children.filter((c) => c.className === "pa-pagelet-action-ring")).toHaveLength(0);
             }
             view.unmount();
@@ -985,11 +986,11 @@ describe("PetView task kind", () => {
     it("prevents duplicate callback when synthetic click follows touch on menu item", () => {
         jest.useFakeTimers();
         withHoldMenuDocument(() => {
-            const onToggleBubble = jest.fn();
+            const onOpenDetail = jest.fn();
             const onCapture = jest.fn();
             const view = new PetView({
                 callbacks: {
-                    onToggleBubble,
+                    onOpenDetail,
                     onQuickCaptureOpen: onCapture,
                 },
                 getLocale: () => "en",
@@ -1011,7 +1012,7 @@ describe("PetView task kind", () => {
             btn!.dispatch("click");
 
             expect(onCapture).toHaveBeenCalledTimes(1);
-            expect(onToggleBubble).not.toHaveBeenCalled();
+            expect(onOpenDetail).not.toHaveBeenCalled();
             view.unmount();
         });
     });
@@ -1020,9 +1021,9 @@ describe("PetView task kind", () => {
         jest.useFakeTimers();
         withHoldMenuDocument(() => {
             const onCapture = jest.fn();
-            const onToggleBubble = jest.fn();
+            const onOpenDetail = jest.fn();
             const view = new PetView({
-                callbacks: { onToggleBubble, onQuickCaptureOpen: onCapture },
+                callbacks: { onOpenDetail, onQuickCaptureOpen: onCapture },
                 getLocale: () => "en",
             });
             const root = new HoldMenuFakeElement();
@@ -1041,7 +1042,7 @@ describe("PetView task kind", () => {
             btn!.dispatch("touchcancel");
 
             expect(onCapture).not.toHaveBeenCalled();
-            expect(onToggleBubble).not.toHaveBeenCalled();
+            expect(onOpenDetail).not.toHaveBeenCalled();
             view.unmount();
         });
     });
@@ -1050,9 +1051,9 @@ describe("PetView task kind", () => {
         jest.useFakeTimers();
         withHoldMenuDocument(() => {
             const onCapture = jest.fn();
-            const onToggleBubble = jest.fn();
+            const onOpenDetail = jest.fn();
             const view = new PetView({
-                callbacks: { onToggleBubble, onQuickCaptureOpen: onCapture },
+                callbacks: { onOpenDetail, onQuickCaptureOpen: onCapture },
                 getLocale: () => "en",
             });
             const root = new HoldMenuFakeElement();
@@ -1075,7 +1076,7 @@ describe("PetView task kind", () => {
             } as never);
 
             expect(onCapture).not.toHaveBeenCalled();
-            expect(onToggleBubble).not.toHaveBeenCalled();
+            expect(onOpenDetail).not.toHaveBeenCalled();
             view.unmount();
         });
     });
@@ -1084,9 +1085,9 @@ describe("PetView task kind", () => {
         jest.useFakeTimers();
         withHoldMenuDocument(() => {
             const onCapture = jest.fn();
-            const onToggleBubble = jest.fn();
+            const onOpenDetail = jest.fn();
             const view = new PetView({
-                callbacks: { onToggleBubble, onQuickCaptureOpen: onCapture },
+                callbacks: { onOpenDetail, onQuickCaptureOpen: onCapture },
                 getLocale: () => "en",
             });
             const root = new HoldMenuFakeElement();
@@ -1104,7 +1105,7 @@ describe("PetView task kind", () => {
             btn!.dispatch("keydown", { key: "Enter" } as never);
 
             expect(onCapture).toHaveBeenCalledTimes(1);
-            expect(onToggleBubble).not.toHaveBeenCalled();
+            expect(onOpenDetail).not.toHaveBeenCalled();
             view.unmount();
         });
     });
@@ -1114,10 +1115,9 @@ describe("PetView task kind", () => {
         withHoldMenuDocument((doc) => {
             const view = new PetView({
                 callbacks: {
-                    onToggleBubble: jest.fn(),
+                    onOpenDetail: jest.fn(),
                     onQuickCaptureOpen: jest.fn(),
-                    onReviewCurrentNote: jest.fn(),
-                    onDiscoverConnections: jest.fn(),
+                    onDiscover: jest.fn(),
                 },
             });
             const firstRoot = new HoldMenuFakeElement();
@@ -1159,7 +1159,7 @@ describe("PetView task kind", () => {
 describe("PetView hold-menu input boundary", () => {
     const expectNoAction = (fixture: MountedHoldMenuFixture): void => {
         fixture.targetCallbacks.forEach((callback) => expect(callback).not.toHaveBeenCalled());
-        expect(fixture.onToggleBubble).not.toHaveBeenCalled();
+        expect(fixture.onOpenDetail).not.toHaveBeenCalled();
     };
     const expectNoGlobalTouchTracking = (doc: HoldMenuFakeDocument): void => {
         expect(doc.listenerCount("touchstart")).toBe(0);
@@ -1247,13 +1247,13 @@ describe("PetView hold-menu input boundary", () => {
     it("fails closed when a second finger lands on another menu item", () => {
         withMountedHoldMenu((fixture) => {
             const capture = fixture.items[0];
-            const review = fixture.items[1];
+            const discover = fixture.items[1];
             const first = { clientX: 100, clientY: 100 };
             const second = { clientX: 104, clientY: 100 };
 
             capture.dispatch("touchstart", { touches: [first] } as never);
-            review.dispatch("touchstart", { touches: [first, second] } as never);
-            review.dispatch("touchend", { touches: [first], changedTouches: [second] } as never);
+            discover.dispatch("touchstart", { touches: [first, second] } as never);
+            discover.dispatch("touchend", { touches: [first], changedTouches: [second] } as never);
             capture.dispatch("touchend", { touches: [], changedTouches: [first] } as never);
             capture.dispatch("click");
 
@@ -1277,8 +1277,7 @@ describe("PetView hold-menu input boundary", () => {
 
             expect(fixture.targetCallbacks[0]).toHaveBeenCalledTimes(1);
             expect(fixture.targetCallbacks[1]).not.toHaveBeenCalled();
-            expect(fixture.targetCallbacks[2]).not.toHaveBeenCalled();
-            expect(fixture.onToggleBubble).not.toHaveBeenCalled();
+            expect(fixture.onOpenDetail).not.toHaveBeenCalled();
             expect(fixture.root.children).not.toContain(fixture.menu);
         });
     });
@@ -1291,8 +1290,7 @@ describe("PetView hold-menu input boundary", () => {
             expect(keydown.defaultPrevented).toBe(true);
             expect(fixture.targetCallbacks[0]).toHaveBeenCalledTimes(1);
             expect(fixture.targetCallbacks[1]).not.toHaveBeenCalled();
-            expect(fixture.targetCallbacks[2]).not.toHaveBeenCalled();
-            expect(fixture.onToggleBubble).not.toHaveBeenCalled();
+            expect(fixture.onOpenDetail).not.toHaveBeenCalled();
             expect(fixture.root.children).not.toContain(fixture.menu);
         });
     });
@@ -1362,16 +1360,16 @@ describe("PetView touch suppression", () => {
         _handleClick: () => void;
     };
 
-    function createView(onToggleBubble = jest.fn()): PetView {
+    function createView(onOpenDetail = jest.fn()): PetView {
         return new PetView({
-            callbacks: { onToggleBubble },
+            callbacks: { onOpenDetail },
         });
     }
 
     it("keeps click suppression active for 400ms after the most recent touchend", () => {
         jest.useFakeTimers();
-        const onToggleBubble = jest.fn();
-        const view = createView(onToggleBubble);
+        const onOpenDetail = jest.fn();
+        const view = createView(onOpenDetail);
         const internals = view as unknown as PetViewInternals;
         const touch = { preventDefault: jest.fn() };
 
@@ -1381,11 +1379,11 @@ describe("PetView touch suppression", () => {
         jest.advanceTimersByTime(399);
 
         internals._handleClick();
-        expect(onToggleBubble).not.toHaveBeenCalled();
+        expect(onOpenDetail).not.toHaveBeenCalled();
 
         jest.advanceTimersByTime(1);
         internals._handleClick();
-        expect(onToggleBubble).toHaveBeenCalledTimes(1);
+        expect(onOpenDetail).toHaveBeenCalledTimes(1);
     });
 
     it("clears pending touch suppression timers on destroy", () => {
@@ -1409,7 +1407,7 @@ describe("PetView touch suppression", () => {
         };
         const view = new PetView({
             callbacks: {
-                onToggleBubble: jest.fn(),
+                onOpenDetail: jest.fn(),
                 onQuickCaptureOpen: jest.fn(),
             },
         });

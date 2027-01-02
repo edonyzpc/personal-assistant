@@ -375,7 +375,7 @@ import {
 import { SourceAccess } from '../src/plugin/source-access';
 import { VaultEventBridge } from '../src/plugin/vault-event-bridge';
 import { DeepDiscoverPluginIntegration } from '../src/pagelet/plugin-deep-discover';
-import { RetainedReviewPluginIntegration } from '../src/pagelet/plugin-review-actions';
+import { PageletRateLimiter } from '../src/pagelet';
 import { PageletFeatureIntegration } from '../src/pagelet/plugin-integration';
 import { PageletOrchestrator } from '../src/pagelet/orchestrator';
 import { RecordActions } from '../src/plugin/record-actions';
@@ -568,28 +568,6 @@ const installPluginShellOwners = (plugin: any) => {
         ),
         getVaultStorageScope: () => plugin.pageletVaultStorageScope(),
         getRateLimitStorageKey: (scope) => plugin.pageletRateLimitStorageKey('deep-discover', scope),
-        createAttentionStorage: () => plugin.createPageletAttentionStorage(),
-        log: (message, detail) => plugin.log(message, detail),
-    });
-    plugin.retainedReviewIntegration = new RetainedReviewPluginIntegration({
-        app: {
-            get vault() { return plugin.app.vault; },
-            get workspace() { return plugin.app.workspace; },
-        },
-        source: {
-            isPageletProviderSourceAllowedFile: (file, markdown) => plugin.isPageletProviderSourceAllowedFile(file, markdown),
-        },
-        getSettings: () => ({
-            pagelet: plugin.settings?.pagelet ?? {
-                enabled: true,
-                foregroundPerHourCap: 20,
-                foregroundPerDayCap: 100,
-            },
-        }),
-        isRuntimeCurrent: () => plugin.unloading !== true,
-        getVaultStorageScope: () => plugin.pageletVaultStorageScope(),
-        createRateLimitStorage: (scope) => plugin.createPageletRateLimitStorage('foreground-review', scope),
-        getRateLimitStorageKey: (scope) => plugin.pageletRateLimitStorageKey('foreground-review', scope),
         log: (message, detail) => plugin.log(message, detail),
     });
     plugin.pageletIntegration = new PageletFeatureIntegration({
@@ -604,7 +582,6 @@ const installPluginShellOwners = (plugin: any) => {
         ),
         stopDeepDiscover: () => plugin.deepDiscoverIntegration.resetForFeatureDisable(),
         disposeDeepDiscoverFeatureResources: () => plugin.deepDiscoverIntegration.disposeFeature(),
-        invalidateRetainedReviewLimiter: () => plugin.retainedReviewIntegration.invalidateLimiter(),
         createRuntime: () => null,
         log: (message, detail) => plugin.log(message, detail),
     });
@@ -1837,7 +1814,7 @@ describe('Memory governance plugin bootstrap', () => {
         plugin.log = jest.fn();
         plugin.getPageletLocale = jest.fn(() => 'en');
         plugin.getMemoryGovernanceUiMode = jest.fn(() => mode);
-        plugin.getMemoryGovernancePanelState = jest.fn(() => ({
+        plugin.getPageletMemoryGovernanceState = jest.fn(() => ({
             governanceMode: mode,
             records: mode === 'effect_based' ? [governed] : [legacy],
             totalCount: 1,
@@ -2414,7 +2391,7 @@ describe('Memory governance plugin bootstrap', () => {
             metadata: { memoryType: 'preference', sensitivity: 'low' },
         });
         expect(created).toMatchObject({ ok: true, value: { status: 'applied' } });
-        const record = plugin.getMemoryGovernancePanelState().records.find(
+        const record = plugin.getPageletMemoryGovernanceState().records.find(
             (candidate: ConfirmedMemoryRecord) => (
                 candidate.summary === 'Use concise evidence-backed answers.'
             ),
@@ -3280,7 +3257,7 @@ describe('Memory governance plugin bootstrap', () => {
         });
         await plugin.refreshDeviceMemoryCaches();
 
-        expect(plugin.getMemoryGovernancePanelState().records.find(
+        expect(plugin.getPageletMemoryGovernanceState().records.find(
             (record: { id: string }) => record.id === 'conversation-preference',
         )).toMatchObject({ revisionId: 'revision-conversation-preference' });
         const items = plugin.getGovernedMemoryViewSnapshot().records.map(
@@ -4744,7 +4721,7 @@ describe('Memory governance plugin bootstrap', () => {
             occurredAt: '2026-07-10T08:00:00.000Z',
             undoAvailable: true,
         };
-        plugin.getMemoryGovernancePanelState = jest.fn(() => ({
+        plugin.getPageletMemoryGovernanceState = jest.fn(() => ({
             governanceMode: 'effect_based',
             records: [first, target, deviceTarget],
             recentChanges: [olderEvent, targetEvent],
@@ -5688,7 +5665,7 @@ describe('Memory governance plugin bootstrap', () => {
             actionIdentity: 'undo-action-a',
             actionFingerprint: 'undo-fingerprint-a',
         };
-        plugin.getMemoryGovernancePanelState = jest.fn(() => ({ recentChanges: [change] }));
+        plugin.getPageletMemoryGovernanceState = jest.fn(() => ({ recentChanges: [change] }));
         plugin.undoGovernedMemoryChange = jest.fn(async () => ({ ok: true, message: 'undone' }));
         plugin.governedMemoryActionFailure = jest.fn(() => ({ ok: false, message: 'unavailable' }));
 
@@ -5760,7 +5737,7 @@ describe('Memory governance plugin bootstrap', () => {
             throw new Error('refresh unavailable');
         });
         plugin.notifySettingsChanged = jest.fn(async () => undefined);
-        plugin.getMemoryGovernancePanelState = jest.fn(() => ({ records: [] }));
+        plugin.getPageletMemoryGovernanceState = jest.fn(() => ({ records: [] }));
         plugin.governedMemoryActionFailure = jest.fn((_action, reason) => ({
             ok: false,
             message: 'pending',
@@ -6011,7 +5988,7 @@ describe('Memory governance plugin bootstrap', () => {
         expect(beforePause.isSourceCurrent?.()).toBe(true);
         const beforeSelectedPause = plugin.getMemoryExtractionPromptContext();
 
-        const record = plugin.getMemoryGovernancePanelState().records.find(
+        const record = plugin.getPageletMemoryGovernanceState().records.find(
             (candidate: ConfirmedMemoryRecord) => candidate.summary === 'Use concise evidence lists for this note.',
         );
         expect(record).toBeDefined();
@@ -6041,7 +6018,7 @@ describe('Memory governance plugin bootstrap', () => {
             lifecycle: 'active',
             supportedActions: ['correct', 'pause_use', 'forget'],
         });
-        const pageletRecord = plugin.getMemoryGovernancePanelState().records.find(
+        const pageletRecord = plugin.getPageletMemoryGovernanceState().records.find(
             (candidate: { id: string }) => candidate.id === record.id,
         );
         expect(pageletRecord).toMatchObject({
@@ -6091,7 +6068,7 @@ describe('Memory governance plugin bootstrap', () => {
         const snapshot = await plugin.getMemoryControlCenterSnapshot();
         expect(snapshot.items.find((item: { claimId?: string }) => item.claimId === record.id))
             .toMatchObject({ lifecycle: 'active' });
-        expect(plugin.getMemoryGovernancePanelState().records.find((item: { id: string }) => item.id === record.id))
+        expect(plugin.getPageletMemoryGovernanceState().records.find((item: { id: string }) => item.id === record.id))
             .toMatchObject({ useStatus: 'active', durableUseStatus: 'active' });
         isPathAllowed.mockReturnValue(false);
         expect(plugin.getMemoryExtractionPromptContext()).toEqual({ memoryContextMode: 'governed' });
@@ -6161,7 +6138,7 @@ describe('Memory governance plugin bootstrap', () => {
             lifecycle: 'paused',
             supportedActions: ['correct', 'forget'],
         });
-        expect(plugin.getMemoryGovernancePanelState().records.find(
+        expect(plugin.getPageletMemoryGovernanceState().records.find(
             (candidate: { id: string }) => candidate.id === record.id,
         )).toMatchObject({
             effect: 'stored_not_in_use',
@@ -6185,7 +6162,7 @@ describe('Memory governance plugin bootstrap', () => {
             lifecycle: 'active',
             supportedActions: ['pause_use', 'forget'],
         });
-        expect(plugin.getMemoryGovernancePanelState().records.find(
+        expect(plugin.getPageletMemoryGovernanceState().records.find(
             (candidate: { id: string }) => candidate.id === record.id,
         )).toMatchObject({
             effect: 'stored_not_in_use',
@@ -6230,7 +6207,7 @@ describe('Memory governance plugin bootstrap', () => {
             lifecycle: 'active',
             supportedActions: [],
         });
-        expect(plugin.getMemoryGovernancePanelState().records.find(
+        expect(plugin.getPageletMemoryGovernanceState().records.find(
             (candidate: { id: string }) => candidate.id === record.id,
         )).toMatchObject({
             effect: 'stored_not_in_use',
@@ -6960,7 +6937,7 @@ describe('Memory governance plugin bootstrap', () => {
 
         const staleBaseline = await plugin.captureGovernedTypeAAdmissionBaseline();
         const staleCurrent = JSON.parse(JSON.stringify(profile)) as UserProfileSnapshot;
-        const governedRecord = plugin.getMemoryGovernancePanelState().records[0];
+        const governedRecord = plugin.getPageletMemoryGovernanceState().records[0];
         const displayedClaim = state.claims.find((claim) => claim.id === governedRecord.id);
         expect(governedRecord.revisionId).toBe(displayedClaim?.activeRevisionId);
         await expect(plugin.correctGovernedMemory(
@@ -7077,7 +7054,7 @@ describe('Memory governance plugin bootstrap', () => {
                 metadata: { memoryType: 'preference', sensitivity: 'low' },
             });
             expect(created).toMatchObject({ ok: true, value: { status: 'applied' } });
-            const record = plugin.getMemoryGovernancePanelState().records.find(
+            const record = plugin.getPageletMemoryGovernanceState().records.find(
                 (candidate: ConfirmedMemoryRecord) => (
                     candidate.summary === 'Use concise evidence lists for this note.'
                 ),
@@ -7378,537 +7355,6 @@ describe('Pagelet onboarding nudge production', () => {
     });
 });
 
-describe('Pagelet Discover provider first-use admission', () => {
-    it('keeps the production Pagelet host wired to provider-admitted Discover retrieval', async () => {
-        const plugin = Object.create(PluginManager.prototype) as any;
-        installPluginShellOwners(plugin);
-        plugin.settings = {
-            pagelet: {},
-            contextPager: {},
-            focusMode: false,
-            confirmedMemoryCount: 0,
-        };
-        plugin.findPageletRelatedNotes = jest.fn(async () => []);
-
-        const host = plugin.createPageletHost();
-        await host.findRelatedNotes(
-            'notes/current.md',
-            [{ path: 'notes/current.md', content: 'Current note.' }],
-            ['notes/current.md'],
-        );
-
-        expect(plugin.findPageletRelatedNotes).toHaveBeenCalledWith(
-            'notes/current.md',
-            [{ path: 'notes/current.md', content: 'Current note.' }],
-            ['notes/current.md'],
-            { limit: 6 },
-        );
-    });
-
-    function createDiscoveryHarness(options: { allowed?: boolean; notified?: boolean } = {}) {
-        const currentFile = createTFileWithStat('notes/current.md', { mtime: 1_000, size: 100 });
-        const relatedFile = createTFileWithStat('notes/related.md', { mtime: 900, size: 90 });
-        let relatedAvailable = true;
-        let currentContent = 'SAFE CURRENT NOTE';
-        let relatedContent = 'SAFE LIVE RELATED NOTE';
-        let providerPolicyIdentity = 'provider-policy:test';
-        const invoke = jest.fn(async (_prompt: string) => ({
-            content: JSON.stringify({
-                findings: [{
-                    text: 'These notes share a release constraint.',
-                    sourceFile: relatedFile.path,
-                    sourceTitle: 'related',
-                    category: 'connection',
-                }],
-            }),
-            response_metadata: { finish_reason: 'stop' as const },
-        }));
-        const plugin = Object.create(PluginManager.prototype) as any;
-        installPluginShellOwners(plugin);
-        plugin.unloading = false;
-        plugin.settings = {
-            aiProvider: 'openai',
-            chatModelName: 'gpt-4o-mini',
-            baseURL: 'https://api.openai.com/v1',
-            pagelet: {
-                enabled: true,
-                maxInputTokens: 8_000,
-                maxOutputTokens: 2_000,
-                pageletProviderFirstUseNotified: options.notified ?? false,
-                reviewsFolder: '.pagelet',
-                excludedFolders: [],
-                excludedTags: [],
-                excludedPatterns: [],
-            },
-            dataBoundary: {
-                excludedFolders: options.allowed === false ? ['notes'] : [],
-                excludedTags: [],
-                generatedNotePolicy: 'exclude-generated',
-            },
-        };
-        plugin.app = {
-            workspace: { getActiveFile: jest.fn(() => currentFile) },
-            vault: {
-                getAbstractFileByPath: jest.fn((path: string) => {
-                    if (path === currentFile.path) return currentFile;
-                    if (path === relatedFile.path && relatedAvailable) return relatedFile;
-                    return null;
-                }),
-                cachedRead: jest.fn(async (file: TFile) => (
-                    file.path === currentFile.path ? currentContent : relatedContent
-                )),
-            },
-            metadataCache: { getFileCache: jest.fn(() => null) },
-        };
-        plugin.createChatModel = jest.fn(async () => ({ invoke }));
-        plugin.pageletCostTracker = { record: jest.fn() };
-        plugin.getPageletProviderAuthorizationContextId = jest.fn(() => providerPolicyIdentity);
-        plugin.reservePageletRateLimitSlot = jest.fn(async () => ({
-            commit: jest.fn(),
-            rollback: jest.fn(async () => undefined),
-        }));
-        plugin.saveSettings = jest.fn(async () => undefined);
-        plugin.log = jest.fn();
-        return {
-            plugin,
-            invoke,
-            currentFile,
-            relatedFile,
-            setRelatedAvailable(value: boolean) { relatedAvailable = value; },
-            setCurrentContent(value: string) { currentContent = value; },
-            setRelatedContent(value: string) { relatedContent = value; },
-            setProviderPolicyIdentity(value: string) { providerPolicyIdentity = value; },
-        };
-    }
-
-    it('notifies once at the first actual Discover generation call and stays silent later', async () => {
-        mockNoticeMessages.length = 0;
-        const harness = createDiscoveryHarness();
-        const currentNote = { path: harness.currentFile.path, content: 'Current note body.' };
-        const relatedNotes = [{ path: harness.relatedFile.path, content: 'Related note body.' }];
-
-        await harness.plugin.runDiscoveryAnalysis(currentNote, relatedNotes);
-        await harness.plugin.runDiscoveryAnalysis(currentNote, relatedNotes);
-
-        expect(harness.invoke).toHaveBeenCalledTimes(2);
-        expect(mockNoticeMessages.filter((message) => message.includes('allowed note excerpts'))).toHaveLength(1);
-        expect(harness.plugin.settings.pagelet.pageletProviderFirstUseNotified).toBe(true);
-        expect(harness.plugin.saveSettings).toHaveBeenCalledTimes(1);
-    });
-
-        it('keeps a Data Boundary-denied Discover run at zero call and zero notice', async () => {
-        mockNoticeMessages.length = 0;
-        const harness = createDiscoveryHarness({ allowed: false });
-
-        const result = await harness.plugin.runDiscoveryAnalysis(
-            { path: harness.currentFile.path, content: 'PRIVATE CURRENT' },
-            [{ path: harness.relatedFile.path, content: 'PRIVATE RELATED' }],
-        );
-
-        expect(result).toBeNull();
-        expect(harness.plugin.createChatModel).not.toHaveBeenCalled();
-        expect(harness.invoke).not.toHaveBeenCalled();
-        expect(mockNoticeMessages).toEqual([]);
-        expect(harness.plugin.settings.pagelet.pageletProviderFirstUseNotified).toBe(false);
-        expect(harness.plugin.saveSettings).not.toHaveBeenCalled();
-    });
-
-    it('keeps a deleted related source at zero generation call and zero first-use mutation', async () => {
-        mockNoticeMessages.length = 0;
-        const harness = createDiscoveryHarness();
-        harness.setRelatedAvailable(false);
-
-        const result = await harness.plugin.runDiscoveryAnalysis(
-            { path: harness.currentFile.path, content: 'STALE CURRENT' },
-            [{ path: harness.relatedFile.path, content: 'STALE RELATED' }],
-        );
-
-        expect(result).toBeNull();
-        expect(harness.plugin.createChatModel).not.toHaveBeenCalled();
-        expect(harness.invoke).not.toHaveBeenCalled();
-        expect(mockNoticeMessages).toEqual([]);
-        expect(harness.plugin.settings.pagelet.pageletProviderFirstUseNotified).toBe(false);
-        expect(harness.plugin.saveSettings).not.toHaveBeenCalled();
-    });
-
-    it('fails closed instead of treating an out-of-envelope Discover input as standard', async () => {
-        mockNoticeMessages.length = 0;
-        const harness = createDiscoveryHarness();
-        const relatedNotes = Array.from({ length: 7 }, (_, index) => ({
-            path: `notes/related-${index}.md`,
-            content: `Related ${index}`,
-        }));
-
-        const result = await harness.plugin.runDiscoveryAnalysis(
-            { path: harness.currentFile.path, content: 'Current note.' },
-            relatedNotes,
-        );
-
-        expect(result).toBeNull();
-        expect(harness.plugin.createChatModel).not.toHaveBeenCalled();
-        expect(harness.invoke).not.toHaveBeenCalled();
-        expect(mockNoticeMessages).toEqual([]);
-        expect(harness.plugin.settings.pagelet.pageletProviderFirstUseNotified).toBe(false);
-        expect(harness.plugin.saveSettings).not.toHaveBeenCalled();
-    });
-
-    it('keeps a Discover budget rejection before generation notice and invocation', async () => {
-        mockNoticeMessages.length = 0;
-        const harness = createDiscoveryHarness();
-        harness.plugin.reservePageletRateLimitSlot.mockRejectedValue(new Error('budget exhausted'));
-
-        const result = await harness.plugin.runDiscoveryAnalysis(
-            { path: harness.currentFile.path, content: 'Current note.' },
-            [{ path: harness.relatedFile.path, content: 'Related note.' }],
-        );
-
-        expect(result).toBeNull();
-        expect(harness.plugin.reservePageletRateLimitSlot).toHaveBeenCalledTimes(1);
-        expect(harness.invoke).not.toHaveBeenCalled();
-        expect(mockNoticeMessages).toEqual([]);
-        expect(harness.plugin.settings.pagelet.pageletProviderFirstUseNotified).toBe(false);
-        expect(harness.plugin.saveSettings).not.toHaveBeenCalled();
-    });
-
-    it('fails closed when the provider policy changes while Discover creates its model', async () => {
-        mockNoticeMessages.length = 0;
-        const harness = createDiscoveryHarness();
-        harness.plugin.createChatModel.mockImplementation(async () => {
-            harness.setProviderPolicyIdentity('provider-policy:changed');
-            return { invoke: harness.invoke };
-        });
-
-        const result = await harness.plugin.runDiscoveryAnalysis(
-            { path: harness.currentFile.path, content: 'Current note.' },
-            [{ path: harness.relatedFile.path, content: 'Related note.' }],
-        );
-
-        expect(result).toBeNull();
-        expect(harness.plugin.reservePageletRateLimitSlot).not.toHaveBeenCalled();
-        expect(harness.invoke).not.toHaveBeenCalled();
-        expect(mockNoticeMessages).toEqual([]);
-        expect(harness.plugin.settings.pagelet.pageletProviderFirstUseNotified).toBe(false);
-    });
-
-    it('stops a delayed physical Discover dispatch after its source is excluded', async () => {
-        const harness = createDiscoveryHarness({ notified: true });
-        let entered!: () => void;
-        let release!: () => void;
-        const started = new Promise<void>(resolve => { entered = resolve; });
-        const pending = new Promise<void>(resolve => { release = resolve; });
-        const dispatch = jest.fn();
-        harness.plugin.createChatModel.mockImplementation(async (_temperature: number, options: {
-            onProviderRequestStart?: () => void;
-        }) => ({ invoke: async () => {
-            entered();
-            await pending;
-            options.onProviderRequestStart?.();
-            dispatch();
-            return { content: '{"findings":[]}', response_metadata: { finish_reason: 'stop' } };
-        } }));
-        const discovery = harness.plugin.runDiscoveryAnalysis(
-            { path: harness.currentFile.path, content: 'Current note.' },
-            [{ path: harness.relatedFile.path, content: 'Related note.' }],
-        );
-        await started;
-        harness.plugin.settings.dataBoundary.excludedFolders = ['notes'];
-        release();
-        await expect(discovery).resolves.toBeNull();
-        expect(dispatch).not.toHaveBeenCalled();
-        expect(harness.plugin.pageletCostTracker.record).not.toHaveBeenCalled();
-    });
-
-    it('drops a Discover result that becomes stale during invocation and attributes cost to the admitted provider', async () => {
-        mockNoticeMessages.length = 0;
-        const harness = createDiscoveryHarness();
-        harness.invoke.mockImplementation(async () => {
-            harness.plugin.settings.aiProvider = 'custom';
-            harness.plugin.settings.chatModelName = 'replacement-model';
-            harness.setProviderPolicyIdentity('provider-policy:changed');
-            return { content: JSON.stringify({ findings: [{
-                text: 'Stale finding.',
-                sourceFile: harness.relatedFile.path,
-                sourceTitle: 'related',
-                category: 'connection',
-            }] }), response_metadata: { finish_reason: 'stop' as const } };
-        });
-
-        const result = await harness.plugin.runDiscoveryAnalysis(
-            { path: harness.currentFile.path, content: 'Current note.' },
-            [{ path: harness.relatedFile.path, content: 'Related note.' }],
-        );
-
-        expect(result).toBeNull();
-        expect(harness.invoke).toHaveBeenCalledTimes(1);
-        expect(harness.plugin.pageletCostTracker.record).toHaveBeenCalledWith(expect.objectContaining({
-            provider: 'openai',
-            model: 'gpt-4o-mini',
-        }));
-        expect(mockNoticeMessages.filter((message) => message.includes('allowed note excerpts'))).toHaveLength(1);
-        expect(harness.plugin.settings.pagelet.pageletProviderFirstUseNotified).toBe(true);
-    });
-
-    it('drops a Discover result when a live source disappears during invocation', async () => {
-        const harness = createDiscoveryHarness({ notified: true });
-        harness.invoke.mockImplementation(async () => {
-            harness.setRelatedAvailable(false);
-            return { content: JSON.stringify({ findings: [{
-                text: 'Stale finding.',
-                sourceFile: harness.relatedFile.path,
-                sourceTitle: 'related',
-                category: 'connection',
-            }] }), response_metadata: { finish_reason: 'stop' as const } };
-        });
-
-        const result = await harness.plugin.runDiscoveryAnalysis(
-            { path: harness.currentFile.path, content: 'Current note.' },
-            [{ path: harness.relatedFile.path, content: 'Related note.' }],
-        );
-
-        expect(result).toBeNull();
-        expect(harness.invoke).toHaveBeenCalledTimes(1);
-        expect(harness.plugin.pageletCostTracker.record).toHaveBeenCalledTimes(1);
-    });
-
-    it('fails closed before Discover embedding when the provider policy changes', async () => {
-        mockNoticeMessages.length = 0;
-        const harness = createDiscoveryHarness();
-        harness.plugin.settings.retrievalHabitProfile = { enabled: false, state: { aggregates: [] } };
-        harness.plugin.isPageletMemorySearchReady = jest.fn(async () => true);
-        const embedInvoke = jest.fn(async () => [0.1, 0.2]);
-        harness.plugin.vss = {
-            searchHybrid: jest.fn(async (
-                _query: string,
-                options?: {
-                    executeEmbeddingInvoke?: (invoke: () => Promise<number[]>) => Promise<number[]>;
-                },
-            ) => {
-                harness.setProviderPolicyIdentity('provider-policy:changed');
-                await options?.executeEmbeddingInvoke?.(embedInvoke);
-                return [];
-            }),
-        };
-
-        const result = await harness.plugin.findPageletRelatedNotes(
-            harness.currentFile.path,
-            [{ path: harness.currentFile.path, content: 'Current note.' }],
-            [harness.currentFile.path],
-            { limit: 6 },
-        );
-
-        expect(result).toEqual([]);
-        expect(harness.plugin.reservePageletRateLimitSlot).not.toHaveBeenCalled();
-        expect(embedInvoke).not.toHaveBeenCalled();
-        expect(mockNoticeMessages).toEqual([]);
-        expect(harness.plugin.settings.pagelet.pageletProviderFirstUseNotified).toBe(false);
-    });
-
-    it.each([
-        ['#no-ai', '# Current\n\nLATEST-PRIVATE-CURRENT #no-ai', null],
-        ['#no-review', '# Current\n\nLATEST-PRIVATE-CURRENT #no-review', { tags: [] }],
-        ['configured exclusion tag', '# Current\n\nLATEST-PRIVATE-CURRENT #private', { tags: [] }],
-        ['pagelet-generated frontmatter', '---\npagelet: true\n---\nLATEST-PRIVATE-CURRENT', null],
-        ['malformed leading frontmatter', '---\ntags: [safe\nLATEST-PRIVATE-CURRENT', { frontmatter: {} }],
-    ])('blocks cold Discover embedding from stale/null metadata when the latest body has %s', async (
-        _label,
-        latestBody,
-        staleMetadata,
-    ) => {
-        mockNoticeMessages.length = 0;
-        const harness = createDiscoveryHarness();
-        harness.plugin.settings.pagelet.excludedTags = ['private'];
-        harness.plugin.settings.retrievalHabitProfile = { enabled: false, state: { aggregates: [] } };
-        harness.plugin.isPageletMemorySearchReady = jest.fn(async () => true);
-        harness.plugin.app.metadataCache.getFileCache = jest.fn(() => staleMetadata);
-        harness.setCurrentContent(latestBody);
-        const embedInvoke = jest.fn(async () => [0.1, 0.2]);
-        const searchHybrid = jest.fn(async (
-            _query: string,
-            options?: {
-                executeEmbeddingInvoke?: (invoke: () => Promise<number[]>) => Promise<number[]>;
-            },
-        ) => {
-            await options?.executeEmbeddingInvoke?.(embedInvoke);
-            return [];
-        });
-        harness.plugin.vss = { searchHybrid };
-
-        const result = await harness.plugin.findPageletRelatedNotes(
-            harness.currentFile.path,
-            [{ path: harness.currentFile.path, content: 'STALE SAFE CURRENT BODY' }],
-            [harness.currentFile.path],
-            { limit: 6 },
-        );
-
-        expect(result).toEqual([]);
-        expect(embedInvoke).not.toHaveBeenCalled();
-        expect(harness.plugin.reservePageletRateLimitSlot).not.toHaveBeenCalled();
-        expect(mockNoticeMessages).toEqual([]);
-        expect(harness.plugin.settings.pagelet.pageletProviderFirstUseNotified).toBe(false);
-    });
-
-    it.each([
-        ['Data Boundary folder', 'private/current.md', ['private'], []],
-        ['Pagelet path pattern', 'notes/secret-current.md', [], ['secret-']],
-        ['Pagelet output folder', '.pagelet/current.md', [], []],
-    ])('applies the unified path rule before the Discover provider seam for %s', async (
-        _label,
-        path,
-        excludedFolders,
-        excludedPatterns,
-    ) => {
-        mockNoticeMessages.length = 0;
-        const harness = createDiscoveryHarness();
-        harness.currentFile.path = path;
-        harness.plugin.settings.dataBoundary.excludedFolders = excludedFolders;
-        harness.plugin.settings.pagelet.excludedPatterns = excludedPatterns;
-        harness.plugin.settings.retrievalHabitProfile = { enabled: false, state: { aggregates: [] } };
-        harness.plugin.isPageletMemorySearchReady = jest.fn(async () => true);
-        const searchHybrid = jest.fn();
-        harness.plugin.vss = { searchHybrid };
-
-        const result = await harness.plugin.findPageletRelatedNotes(
-            path,
-            [{ path, content: 'PRIVATE-PATH-SENTINEL' }],
-            [path],
-            { limit: 6 },
-        );
-
-        expect(result).toEqual([]);
-        expect(searchHybrid).not.toHaveBeenCalled();
-        expect(harness.plugin.reservePageletRateLimitSlot).not.toHaveBeenCalled();
-        expect(mockNoticeMessages).toEqual([]);
-        expect(harness.plugin.settings.pagelet.pageletProviderFirstUseNotified).toBe(false);
-    });
-
-    it('fails closed when Discover retrieval times out while its provider budget is pending', async () => {
-        jest.useFakeTimers();
-        try {
-            mockNoticeMessages.length = 0;
-            const harness = createDiscoveryHarness();
-            harness.plugin.settings.retrievalHabitProfile = { enabled: false, state: { aggregates: [] } };
-            harness.plugin.isPageletMemorySearchReady = jest.fn(async () => true);
-            const embedInvoke = jest.fn(async () => [0.1, 0.2]);
-            let releaseBudget!: () => void;
-            harness.plugin.reservePageletRateLimitSlot.mockImplementation(() => (
-                new Promise<void>((resolve) => { releaseBudget = resolve; })
-            ));
-            harness.plugin.vss = {
-                searchHybrid: jest.fn(async (
-                    _query: string,
-                    options?: {
-                        executeEmbeddingInvoke?: (invoke: () => Promise<number[]>) => Promise<number[]>;
-                    },
-                ) => {
-                    await options?.executeEmbeddingInvoke?.(embedInvoke);
-                    return [];
-                }),
-            };
-
-            const resultPromise = harness.plugin.findPageletRelatedNotes(
-                harness.currentFile.path,
-                [{ path: harness.currentFile.path, content: 'Current note.' }],
-                [harness.currentFile.path],
-                { limit: 6 },
-            );
-            await jest.advanceTimersByTimeAsync(0);
-            expect(harness.plugin.reservePageletRateLimitSlot).toHaveBeenCalledTimes(1);
-
-            await jest.advanceTimersByTimeAsync(8_000);
-            releaseBudget();
-
-            await expect(resultPromise).resolves.toEqual([]);
-            expect(embedInvoke).not.toHaveBeenCalled();
-            expect(mockNoticeMessages).toEqual([]);
-            expect(harness.plugin.settings.pagelet.pageletProviderFirstUseNotified).toBe(false);
-        } finally {
-            jest.useRealTimers();
-        }
-    });
-
-    it('shares the first-use admission from Discover query embedding into generation', async () => {
-        mockNoticeMessages.length = 0;
-        const harness = createDiscoveryHarness();
-        harness.plugin.settings.retrievalHabitProfile = { enabled: false, state: { aggregates: [] } };
-        harness.plugin.isPageletMemorySearchReady = jest.fn(async () => true);
-        const searchHybrid = jest.fn(async (
-            _query: string,
-            options?: {
-                executeEmbeddingInvoke?: (invoke: () => Promise<number[]>) => Promise<number[]>;
-            },
-        ) => {
-            await options?.executeEmbeddingInvoke?.(async () => [0.1, 0.2]);
-            return [{
-                score: 0.92,
-                doc: {
-                    pageContent: 'STALE VSS PRIVATE CONTENT',
-                    metadata: { path: harness.relatedFile.path },
-                },
-            }];
-        });
-        harness.plugin.vss = { searchHybrid };
-
-        const relatedNotes = await harness.plugin.findPageletRelatedNotes(
-            harness.currentFile.path,
-            [{ path: harness.currentFile.path, content: 'Current note body.' }],
-            [harness.currentFile.path],
-            { limit: 6 },
-        );
-        await harness.plugin.runDiscoveryAnalysis(
-            { path: harness.currentFile.path, content: 'Current note body.' },
-            relatedNotes,
-        );
-
-        expect(searchHybrid).toHaveBeenCalledTimes(1);
-        expect(relatedNotes).toEqual([
-            expect.objectContaining({
-                path: harness.relatedFile.path,
-                content: 'SAFE LIVE RELATED NOTE',
-            }),
-        ]);
-        expect(harness.invoke).toHaveBeenCalledTimes(1);
-        expect(harness.plugin.reservePageletRateLimitSlot).toHaveBeenCalledTimes(2);
-        const prompt = harness.invoke.mock.calls[0]?.[0] as string;
-        expect(prompt).toContain('SAFE CURRENT NOTE');
-        expect(prompt).toContain('SAFE LIVE RELATED NOTE');
-        expect(prompt).not.toContain('STALE VSS PRIVATE CONTENT');
-        expect(mockNoticeMessages.filter((message) => message.includes('allowed note excerpts'))).toHaveLength(1);
-        expect(harness.plugin.settings.pagelet.pageletProviderFirstUseNotified).toBe(true);
-        expect(harness.plugin.saveSettings).toHaveBeenCalledTimes(1);
-    });
-
-    it('drops a cached semantic-search result when the primary source changes during local search', async () => {
-        mockNoticeMessages.length = 0;
-        const harness = createDiscoveryHarness();
-        harness.plugin.settings.retrievalHabitProfile = { enabled: false, state: { aggregates: [] } };
-        harness.plugin.isPageletMemorySearchReady = jest.fn(async () => true);
-        harness.plugin.vss = {
-            searchHybrid: jest.fn(async () => {
-                harness.currentFile.stat.mtime += 1;
-                return [{
-                    score: 0.92,
-                    doc: {
-                        pageContent: 'cached index result',
-                        metadata: { path: harness.relatedFile.path },
-                    },
-                }];
-            }),
-        };
-
-        const relatedNotes = await harness.plugin.findPageletRelatedNotes(
-            harness.currentFile.path,
-            [{ path: harness.currentFile.path, content: 'Current note body.' }],
-            [harness.currentFile.path],
-            { limit: 6 },
-        );
-
-        expect(relatedNotes).toEqual([]);
-        expect(harness.plugin.reservePageletRateLimitSlot).not.toHaveBeenCalled();
-        expect(mockNoticeMessages).toEqual([]);
-        expect(harness.plugin.settings.pagelet.pageletProviderFirstUseNotified).toBe(false);
-    });
-});
-
 describe('Retrieval optimization policy snapshot lifecycle', () => {
     const runtimePlatform = Platform as typeof Platform & {
         isWin: boolean;
@@ -8090,6 +7536,7 @@ describe('Pagelet Deep Discover scheduler identity lifecycle', () => {
     it('invalidates smoke evidence only for a forced explicit host attempt', async () => {
         const plugin = Object.create(PluginManager.prototype) as any;
         installPluginShellOwners(plugin);
+        plugin.pageletVaultStorageScope = () => 'test-vault';
         const clear = jest.fn();
         const controller = new AbortController();
         controller.abort();
@@ -8312,8 +7759,8 @@ describe('Pagelet production rate-limit storage', () => {
         first.app.vault.getName.mockReturnValue('shared-name');
         second.app.vault.getName.mockReturnValue('shared-name');
 
-        expect(first.pageletRateLimitStorageKey('foreground-review'))
-            .not.toBe(second.pageletRateLimitStorageKey('foreground-review'));
+        expect(first.pageletRateLimitStorageKey('deep-discover'))
+            .not.toBe(second.pageletRateLimitStorageKey('deep-discover'));
         const localStorage = installMockWindowLocalStorage();
         try {
             await expect(first.getDeepDiscoverRateLimiter().reserve()).resolves.toEqual({ ok: true });
@@ -8433,7 +7880,7 @@ describe('Pagelet production rate-limit storage', () => {
                     onDiagnostic: (diagnostic) => diagnostics.push(diagnostic),
                 });
 
-                store.markSeen(testReceipt, 'bubble');
+                store.markSeen(testReceipt);
 
                 expect(store.mode()).toBe('session-only');
                 expect(store.isSeen(testReceipt)).toBe(true);
@@ -8464,7 +7911,7 @@ describe('Pagelet production rate-limit storage', () => {
                     now: () => 123,
                 });
 
-                store.markSeen(testReceipt, 'detail');
+                store.markSeen(testReceipt);
 
                 expect(localStorage.storage.setItem).toHaveBeenCalledTimes(1);
                 const [key, serialized] = localStorage.storage.setItem.mock.calls[0]!;
@@ -8507,37 +7954,18 @@ describe('Pagelet production rate-limit storage', () => {
         }
     });
 
-    it('keeps foreground Review quota session-local when stable vault identity is unavailable', async () => {
-        const unavailableKey = 'pa-pagelet-rate-limit:foreground-review:unavailable';
-        const localStorage = installMockWindowLocalStorage({
-            [unavailableKey]: JSON.stringify({
-                hourlyTimestamps: [Date.now()],
-                dailyCount: 1,
-                dailyResetAt: Date.now() + 86_400_000,
-            }),
-        });
+    it('keeps private session-local quotas isolated across limiter instances', async () => {
+        const localStorage = installMockWindowLocalStorage();
         try {
-            const createForegroundHarness = () => {
-                const plugin = createRateLimitHarness();
-                delete plugin.app.vault.adapter.getBasePath;
-                plugin.settings = {
-                    pagelet: {
-                        foregroundPerHourCap: 1,
-                        foregroundPerDayCap: 1,
-                    },
-                };
-                plugin.retainedReviewIntegration.rateLimiter = null;
-                return plugin;
-            };
-            const firstVault = createForegroundHarness();
-            const secondVault = createForegroundHarness();
+            const firstVault = new PageletRateLimiter({ config: { hourlyCap: 1, dailyCap: 1 } });
+            const secondVault = new PageletRateLimiter({ config: { hourlyCap: 1, dailyCap: 1 } });
 
-            await expect(firstVault.getPageletRateLimiter().reserve()).resolves.toEqual({ ok: true });
-            await expect(firstVault.getPageletRateLimiter().reserve()).resolves.toEqual(expect.objectContaining({
+            await expect(firstVault.reserve()).resolves.toEqual({ ok: true });
+            await expect(firstVault.reserve()).resolves.toEqual(expect.objectContaining({
                 ok: false,
                 reason: 'hr-cap',
             }));
-            await expect(secondVault.getPageletRateLimiter().reserve()).resolves.toEqual({ ok: true });
+            await expect(secondVault.reserve()).resolves.toEqual({ ok: true });
 
             expect(localStorage.storage.getItem).not.toHaveBeenCalled();
             expect(localStorage.storage.setItem).not.toHaveBeenCalled();

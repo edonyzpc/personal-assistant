@@ -43,7 +43,7 @@ import {
 import { createObsidianNoteImageHost } from "./ai-services/operations/obsidian-note-image-host";
 import { VSS } from './vss'
 import { SettingTab, type PluginManagerSettings, DEFAULT_SETTINGS, isMemoryExtractionConsentConfirmed } from './settings'
-import { PROVIDER_PRESETS } from './ai-services/legacy-provider-presets'
+import { PROVIDER_PRESETS, deriveDisplayPreset } from './ai-services/legacy-provider-presets'
 import { LocalGraph } from './local-graph';
 import { GraphOptionsModal, type GraphOptionsPatch } from './settings/graph-options-modal';
 import type { FeaturedImageDefaultsPatch } from './settings/featured-image-options-modal';
@@ -173,9 +173,8 @@ import {
 } from './platform-dom';
 import type { PageletSettings } from './settings/pagelet';
 import { PageletOrchestrator, type PageletHost } from './pagelet/orchestrator';
-import { getPageletProviderInfo, getPageletProviderAuthorizationContextId } from './pagelet/provider-context';
+import { getPageletProviderInfo } from './pagelet/provider-context';
 import { DeepDiscoverPluginIntegration } from './pagelet/plugin-deep-discover';
-import { RetainedReviewPluginIntegration } from './pagelet/plugin-review-actions';
 import { PageletActionPluginIntegration } from './pagelet/plugin-pagelet-actions';
 import { PageletFeatureIntegration } from './pagelet/plugin-integration';
 import { ChatPluginIntegration } from './chat/plugin-integration';
@@ -193,11 +192,7 @@ import {
     type PageletDeepDiscoverSmokeSnapshot,
 } from './pagelet/agent';
 import type { PageletReadingTarget } from './ai-services/pagelet-handoff';
-import {
-    PageletProviderCallAdmission,
-    PageletProviderCallControlError,
-    type PageletProviderCallReservation,
-} from './pagelet/provider-call-admission';
+import { PageletProviderCallAdmission } from './pagelet/provider-call-admission';
 import { registerPageletCommands, type PageletCommandCallbacks } from './pagelet/commands';
 import type { PageletDetailOpenOptions, PageletDetailPathState } from './pagelet/tab/types';
 import {
@@ -208,16 +203,13 @@ import {
     type PageletDetailPayload,
 } from './pagelet/tab';
 import type {
-    DiscoveryResult,
-    PanelMemoryActionPolicy,
-    PanelMemoryGovernanceRecord,
-    PanelMemoryGovernanceState,
-    PanelMemoryRecentChange,
-    PanelMemoryUseStatus,
-} from './pagelet/panel/types';
-import { buildDiscoveryPrompt, parseStructuredResponse } from './pagelet/llm';
-import { buildDiscoveryResultFromFindings } from './pagelet/DiscoveryAnalyzer';
-import { buildPageletRelatedNotesQuery } from './pagelet/related-notes-query';
+    PageletMemoryActionPolicy,
+    PageletMemoryGovernanceRecord,
+    PageletMemoryGovernanceState,
+    PageletMemoryRecentChange,
+    PageletMemoryUseStatus,
+    PageletReadingPosition,
+} from './pagelet/tab/detail-types';
 import {
     MemoryExtractionScheduler,
     SerializedProfileGovernancePort,
@@ -270,7 +262,6 @@ import { MembasePluginIntegration } from './plugin/membase-integration';
 
 export { buildMemoryDataBoundaryFingerprint } from './plugin/source-access';
 import {
-    ActiveVaultIndexer,
     CallbackMemoryGovernanceRecordRepository,
     MemoryGovernanceStore,
     ReviewQueueStore,
@@ -292,7 +283,6 @@ import {
     type ReviewQueueRepository,
     type ReviewQueueStatus,
     type SavedInsight,
-    resolveOutputLanguage,
     canAutoConfirmMemoryCandidate,
     detectCrossNotePatterns,
     discoverLightweightGraphItems,
@@ -391,7 +381,6 @@ import {
 import { includesString, stableHash, parentFolder } from './pa/helpers';
 import { getMemoryTrustLevel, normalizeConfirmedMemoryCount } from './pa/memory-trust-level';
 
-const QUIET_RECALL_MAX_VAULT_CANDIDATE_NOTES = 40;
 const PATTERN_DETECTION_RECENT_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
 const PATTERN_DETECTION_INTERVAL_MS = 3 * 24 * 60 * 60 * 1000;
 const PATTERN_DETECTION_MIN_ACTIVE_NOTES = 5;
@@ -454,9 +443,9 @@ interface GovernedMemoryUiGateInput {
 interface GovernedMemoryUiProjection {
     lifecycle: MemoryControlCenterItem["lifecycle"];
     effect: MemoryControlCenterItem["effect"];
-    useStatus: PanelMemoryUseStatus;
-    durableUseStatus: PanelMemoryUseStatus;
-    actionPolicy: PanelMemoryActionPolicy;
+    useStatus: PageletMemoryUseStatus;
+    durableUseStatus: PageletMemoryUseStatus;
+    actionPolicy: PageletMemoryActionPolicy;
 }
 
 function projectGovernedMemoryUiState(
@@ -479,7 +468,7 @@ function projectGovernedMemoryUiState(
         && gates.runtimeUseEnabled
         && gates.sourceEligible
         && !gates.hasPendingOperation;
-    const useStatus: PanelMemoryUseStatus = entry.useStatus === "paused"
+    const useStatus: PageletMemoryUseStatus = entry.useStatus === "paused"
         ? "paused"
         : currentlyUsed
             ? "active"
@@ -570,8 +559,6 @@ const VAULT_INSIGHTS_INJECTION_NOTICE_KEY = "pa-vault-insights-injection-notice"
 const CHAT_INSIGHT_NOTICE_KEY = "pa-chat-insight-memory-notice";
 const PAGELET_RATE_LIMIT_STORAGE_KEY_PREFIX = "pa-pagelet-rate-limit";
 const PAGELET_ATTENTION_STORAGE_KEY_PREFIX = "pa-pagelet-attention";
-const PAGELET_RELATED_NOTES_TIMEOUT_MS = 8000;
-const PAGELET_DISCOVERY_MAX_RELATED_NOTES = 6;
 function classifyProfileForGovernedAdoption(
     opaqueVaultKey: string,
     record: UserProfileRecord,
@@ -861,7 +848,7 @@ export class PluginManager extends Plugin {
             readActionBoundary: (claimId) => this.readGovernedMemoryActionBoundary(claimId),
             readCommittedState: () => this.deviceMemoryGovernanceRepository?.initialize()
                 ?? Promise.resolve(undefined),
-            getPanelRecord: (claimId) => this.getMemoryGovernancePanelState().records
+            getPageletRecord: (claimId) => this.getPageletMemoryGovernanceState().records
                 .find((record) => record.id === claimId),
             pageletMessage: (key) => pageletT(key, this.getPageletLocale()),
             pluginMessage: (key) => this.t(key),
@@ -1063,7 +1050,6 @@ export class PluginManager extends Plugin {
         ),
         stopDeepDiscover: () => this.deepDiscoverIntegration.resetForFeatureDisable(),
         disposeDeepDiscoverFeatureResources: () => this.deepDiscoverIntegration.disposeFeature(),
-        invalidateRetainedReviewLimiter: () => this.retainedReviewIntegration.invalidateLimiter(),
         createRuntime: () => {
             if (!this.settings.pagelet?.enabled) return null;
             if (!this.pageletIntegration.currentOrchestrator) return null;
@@ -1283,21 +1269,24 @@ export class PluginManager extends Plugin {
             getResolvedOutgoingLinks: (path) => this.getResolvedOutgoingLinks(path),
             buildGraphDiscoveryBacklinkMap: () => this.buildGraphDiscoveryBacklinkMap(),
         },
-        getPolicySnapshot: () => ({
-            pagelet: this.getPageletSettingsWithDataBoundary(),
-            provider: this.settings.aiProvider,
-            providerPreset: this.settings.aiProviderPreset ?? null,
-            endpoint: this.settings.baseURL ?? "",
-            webSearchEnabled: this.settings.webSearchEnabled === true,
-            licenseTier: this.settings.licenseTier,
-            platform: Platform.isMobile ? "mobile" as const : "desktop" as const,
-            retrievalOptimizationFlags: this.getEffectiveRetrievalOptimizationFlags(),
-            chatModel: this.settings.chatModelName,
-            policyModel: this.settings.policyModelName,
-            embeddingModel: this.settings.embeddingModelName,
-            qwenThinkingEnabled: this.settings.qwenThinkingEnabled === true,
-            locale: this.getPageletLocale(),
-        }),
+        getPolicySnapshot: () => {
+            const effective = this.getEffectiveChatSettings();
+            return {
+                pagelet: this.getPageletSettingsWithDataBoundary(),
+                provider: effective.aiProvider,
+                providerPreset: deriveDisplayPreset(effective),
+                endpoint: effective.baseURL ?? "",
+                webSearchEnabled: effective.webSearchEnabled === true,
+                licenseTier: this.settings.licenseTier,
+                platform: Platform.isMobile ? "mobile" as const : "desktop" as const,
+                retrievalOptimizationFlags: this.getEffectiveRetrievalOptimizationFlags(),
+                chatModel: effective.chatModelName,
+                policyModel: effective.policyModelName,
+                embeddingModel: effective.embeddingModelName,
+                qwenThinkingEnabled: effective.qwenThinkingEnabled === true,
+                locale: this.getPageletLocale(),
+            };
+        },
         getDataBoundaryFingerprint: () => this.getMemoryDataBoundaryFingerprint(),
         createLiveHost: () => this.createAiServiceHost("pagelet"),
         isRuntimeCurrent: () => !this.unloading,
@@ -1319,27 +1308,6 @@ export class PluginManager extends Plugin {
         getVaultStorageScope: () => this.pageletVaultStorageScope(),
         getRateLimitStorageKey: (vaultStorageScope) => this.pageletRateLimitStorageKey(
             "deep-discover",
-            vaultStorageScope,
-        ),
-        createAttentionStorage: () => this.createPageletAttentionStorage(),
-        log: (message, detail) => this.log(message, detail),
-    });
-    private readonly retainedReviewIntegration = new RetainedReviewPluginIntegration({
-        app: this.app,
-        source: {
-            isPageletProviderSourceAllowedFile: (file, markdown) => this.isPageletProviderSourceAllowedFile(file, markdown),
-        },
-        getSettings: () => ({
-            pagelet: this.settings.pagelet,
-        }),
-        isRuntimeCurrent: () => !this.unloading,
-        getVaultStorageScope: () => this.pageletVaultStorageScope(),
-        createRateLimitStorage: (vaultStorageScope) => this.createPageletRateLimitStorage(
-            "foreground-review",
-            vaultStorageScope,
-        ),
-        getRateLimitStorageKey: (vaultStorageScope) => this.pageletRateLimitStorageKey(
-            "foreground-review",
             vaultStorageScope,
         ),
         log: (message, detail) => this.log(message, detail),
@@ -1375,7 +1343,7 @@ export class PluginManager extends Plugin {
         replaceMaintenanceActionLog: (action) => this.replaceMaintenanceActionLog(action),
         updateMaintenanceQueueStatus: (id, status) => this.updateMaintenanceQueueStatus(id, status),
         mintNonCollidingPageletPath: (basePath) => this.mintNonCollidingPageletPath(basePath),
-        captureReviewNoteWriter: () => {
+        captureReviewNoteWriter: (guard) => {
             const runtime = this.getOrCreatePageletRuntime();
             if (!runtime) return null;
             return async ({ generatedNote, targetPath }) => {
@@ -1385,6 +1353,7 @@ export class PluginManager extends Plugin {
                     {
                         host: this.createAiServiceHost("pagelet"),
                         turnId: `pagelet-review-note-${Date.now()}`,
+                        ...guard,
                     },
                 );
                 if (result.status === "ok") {
@@ -2086,9 +2055,10 @@ export class PluginManager extends Plugin {
                         onUndoRecentChange: (change) => this.undoMemoryFromPagelet(change),
                         onOpenSource: (path) => { void this.openMemorySource(path); },
                         onOpenMemorySettings: (targetId) => { void this.openMemorySettings(targetId); },
-                        resolveContextualMemory: () => this.getMemoryGovernancePanelState(),
+                        resolveContextualMemory: () => this.getPageletMemoryGovernanceState(),
                     },
                     (view) => this.handlePageletDetailViewClosed(view),
+                    path => this.isDataBoundaryAllowedPath(path),
                 );
             },
         }]);
@@ -2713,8 +2683,8 @@ export class PluginManager extends Plugin {
             return run(callbacks);
         };
         return {
-            onOpenPanel: () => dispatch((callbacks) => callbacks.onOpenPanel()),
-            onDiscoverConnections: () => dispatch((callbacks) => callbacks.onDiscoverConnections()),
+            onOpenDetail: () => dispatch((callbacks) => callbacks.onOpenDetail()),
+            onDiscover: () => dispatch((callbacks) => callbacks.onDiscover()),
             onMaintenanceReview: () => dispatch((callbacks) => callbacks.onMaintenanceReview()),
             onGraphDiscovery: () => dispatch((callbacks) => callbacks.onGraphDiscovery()),
             onToggleProactiveHints: () => dispatch((callbacks) => callbacks.onToggleProactiveHints()),
@@ -2796,6 +2766,10 @@ export class PluginManager extends Plugin {
             saveSettings: () => this.saveSettings(),
             createPageletAttentionStorage: () => this.createPageletAttentionStorage(),
             runDeepDiscover: (input) => this.runPageletDeepDiscover(input),
+            stopDeepDiscover: (path, requestId) => this.stopPageletDeepDiscover(path, requestId),
+            rememberDeepDiscoverReading: (path, selectedId, positions) => (
+                this.rememberPageletDeepDiscoverReading(path, selectedId, positions)
+            ),
             readDeepDiscover: (input) => this.deepDiscoverIntegration.readDeepDiscover(input),
             getDeepDiscoverActivity: (path) => this.deepDiscoverIntegration.getDeepDiscoverActivity(path),
             subscribeDeepDiscoverActivity: (listener) => this.deepDiscoverIntegration.subscribeDeepDiscoverActivity(listener),
@@ -2814,11 +2788,16 @@ export class PluginManager extends Plugin {
             cancelDeepDiscover: () => this.resetDeepDiscoverController(),
             getDeepDiscoverUsage: () => this.getDeepDiscoverUsage(),
             getDeepDiscoverPolicyIdentity: () => this.pageletDeepDiscoverPolicyIdentityKey(),
+            // Memory exclusions also revoke access, independently of Pagelet folder and tag rules.
+            getDeepDiscoverReadingBoundary: () => [
+                this.deepDiscoverIntegration.getPolicyIdentity().dataBoundaryIdentity,
+                this.settings.dataBoundary?.sourceRevocationEpoch ?? "",
+            ].join(":"),
             isDeepDiscoverCommitSealCurrent: (seal, collection) => (
                 this.isPageletDeepDiscoverCommitSealCurrent(seal, collection)
             ),
-            validateDeepDiscoverInsight: async (identity, signal) => {
-                return await this.deepDiscoverIntegration.validateInsight(identity, signal);
+            validateDeepDiscoverInsight: async (identity, signal, purpose) => {
+                return await this.deepDiscoverIntegration.validateInsight(identity, signal, purpose);
             },
             openPageletChatHandoff: async (context, signal) => {
                 if (signal?.aborted) return { status: "unavailable" };
@@ -2844,27 +2823,23 @@ export class PluginManager extends Plugin {
             refreshPageletSettings: () => {
                 this.settingTab.refreshPageletSettingsIfVisible();
             },
-            writeReviewNote: (note: GeneratedReviewNote) => this.writePageletReviewNote(note),
+            writeReviewNote: (note, guard) => this.pageletActionIntegration.writeReviewNote(note, guard),
             openPageletDetailView: (payload: PageletDetailPayload, options?: PageletDetailOpenOptions) => (
                 this.openPageletDetailView(payload, options)
             ),
             getPageletDetailPathState: (path: string) => this.getPageletDetailPathState(path),
             getPageletDetailLeafAnchorPath: (leaf: WorkspaceLeaf) => this.getPageletDetailLeafAnchorPath(leaf),
             revealPageletDetailViewForPath: (path: string) => this.revealPageletDetailViewForPath(path),
+            isPageletDetailVisible: (path) => this.app.workspace.getLeavesOfType(PAGELET_DETAIL_VIEW_TYPE)
+                .some(({ view }) => view instanceof PageletDetailView
+                    && view.getNoteAnchorPath() === path && !view.isRestoredPlaceholder()
+                    && view.containerEl.ownerDocument.visibilityState !== "hidden"
+                    && view.containerEl.getClientRects().length > 0),
             markPageletDetailNewResults: (path: string, hasNewResults: boolean) => (
                 this.markPageletDetailNewResults(path, hasNewResults)
             ),
-            findRelatedNotes: (primarySourcePath, noteContents, sourcePaths) =>
-                this.findPageletRelatedNotes(
-                    primarySourcePath,
-                    noteContents,
-                    sourcePaths,
-                    { limit: PAGELET_DISCOVERY_MAX_RELATED_NOTES },
-                ),
             isMemoryReadyForPageletDiscovery: () =>
                 this.isPageletMemorySearchReady(),
-            discoverConnections: async (currentNote, relatedNotes) =>
-                this.runDiscoveryAnalysis(currentNote, relatedNotes),
             listReviewQueueItems: (filter) => this.listReviewQueueItems(filter),
             createReviewQueueItem: (input) => this.createReviewQueueItem(input),
             dismissReviewQueueItem: (id) => this.dismissReviewQueueItem(id),
@@ -2873,7 +2848,7 @@ export class PluginManager extends Plugin {
             detectCrossNotePatterns: () => this.detectCrossNotePatternsForPagelet(),
             listSavedInsights: () => this.listSavedInsights(),
             listConfirmedMemories: () => this.listConfirmedMemories(),
-            getMemoryGovernancePanelState: () => this.getMemoryGovernancePanelState(),
+            getPageletMemoryGovernanceState: () => this.getPageletMemoryGovernanceState(),
         };
     }
 
@@ -3142,14 +3117,6 @@ export class PluginManager extends Plugin {
 
     private getPageletProviderInfo(): { provider: string; model: string; endpoint: string } {
         return getPageletProviderInfo(this.getPageletProviderSettings());
-    }
-
-    private getPageletProviderAuthorizationContextId(): string {
-        return getPageletProviderAuthorizationContextId(
-            this.getPageletProviderSettings(),
-            this.getPageletSettingsWithDataBoundary(),
-            this.getMemoryDataBoundaryFingerprint(),
-        );
     }
 
     private createPageletProviderSourceResolver(): ScopeResolver {
@@ -3499,7 +3466,7 @@ export class PluginManager extends Plugin {
             : this.getMemoryGovernanceStore().list();
     }
 
-    private getMemoryGovernancePanelState(): PanelMemoryGovernanceState {
+    private getPageletMemoryGovernanceState(): PageletMemoryGovernanceState {
         const governanceMode = this.getMemoryGovernanceUiMode();
         const governedProjection = this.getGovernedMemoryProjectionSnapshot();
         const governed = governedProjection
@@ -3530,7 +3497,7 @@ export class PluginManager extends Plugin {
                 ...(entry.writingStyle ? { writingStyle: cloneSerializable(entry.writingStyle) } : {}),
             };
         });
-        const recentChanges: PanelMemoryRecentChange[] = governed.recentChanges.map((change) => ({
+        const recentChanges: PageletMemoryRecentChange[] = governed.recentChanges.map((change) => ({
             id: change.id,
             claimId: change.claimId,
             kind: change.kind,
@@ -3565,13 +3532,13 @@ export class PluginManager extends Plugin {
         if (this.getMemoryGovernanceUiMode() !== "effect_based") {
             return Promise.resolve(this.governedMemoryActionFailure(action, "mode_unavailable"));
         }
-        const current = this.getMemoryGovernancePanelState().records
+        const current = this.getPageletMemoryGovernanceState().records
             .find((candidate) => candidate.id === record.id);
         if (!current || current.actionPolicy?.[action] !== true) {
             return Promise.resolve(this.governedMemoryActionFailure(action, "action_unavailable"));
         }
         if (action === "correct") {
-            const submittedRecord = record as PanelMemoryGovernanceRecord;
+            const submittedRecord = record as PageletMemoryGovernanceRecord;
             return this.correctGovernedMemory(record, summary ?? "", submittedRecord.revisionId);
         }
         if (action === "pause") return this.pauseGovernedMemory(current);
@@ -3583,7 +3550,7 @@ export class PluginManager extends Plugin {
     ): Promise<MemoryRecordActionResult> {
         const mode = this.getMemoryGovernanceUiMode();
         if (mode === "effect_based") {
-            const current = this.getMemoryGovernancePanelState().records
+            const current = this.getPageletMemoryGovernanceState().records
                 .find((candidate) => candidate.id === record.id);
             if (!current || current.actionPolicy?.forget !== true) {
                 return Promise.resolve(this.governedMemoryActionFailure(
@@ -3593,13 +3560,13 @@ export class PluginManager extends Plugin {
             }
             return this.forgetGovernedMemory(current);
         }
-        const projected = record as PanelMemoryGovernanceRecord;
+        const projected = record as PageletMemoryGovernanceRecord;
         if (mode === "legacy_threshold"
             && projected.actionPolicy === undefined
             && projected.effect === undefined
             && projected.useStatus === undefined
             && projected.durableUseStatus === undefined) {
-            const current = this.getMemoryGovernancePanelState().records
+            const current = this.getPageletMemoryGovernanceState().records
                 .find((candidate) => candidate.id === record.id);
             return current
                 ? this.forgetConfirmedMemory(current)
@@ -3609,12 +3576,12 @@ export class PluginManager extends Plugin {
     }
 
     private undoMemoryFromPagelet(
-        change: PanelMemoryRecentChange,
+        change: PageletMemoryRecentChange,
     ): Promise<MemoryRecordActionResult> {
         if (this.getMemoryGovernanceUiMode() !== "effect_based") {
             return Promise.resolve(this.governedMemoryActionFailure("undo", "mode_unavailable"));
         }
-        const current = this.getMemoryGovernancePanelState().recentChanges
+        const current = this.getPageletMemoryGovernanceState().recentChanges
             ?.find((candidate) => candidate.id === change.id && candidate.undoAvailable === true);
         return current
             ? this.undoGovernedMemoryChange(current)
@@ -3635,7 +3602,7 @@ export class PluginManager extends Plugin {
         },
     ): Promise<MemoryRecordActionResult> {
         const displayedRevisionId = expectedRevisionId
-            ?? (record as PanelMemoryGovernanceRecord).revisionId;
+            ?? (record as PageletMemoryGovernanceRecord).revisionId;
         if (!displayedRevisionId) {
             return Promise.resolve(this.governedMemoryActionFailure("correct", "revision_unavailable"));
         }
@@ -3698,7 +3665,7 @@ export class PluginManager extends Plugin {
 
     correctWritingStyleMemory(claimId: string, exactText: string, scene: WritingScene): Promise<MemoryRecordActionResult> {
         return this.serializeGovernedMemoryLifecycle(async () => {
-            const current = this.getMemoryGovernancePanelState().records.find((record) => record.id === claimId);
+            const current = this.getPageletMemoryGovernanceState().records.find((record) => record.id === claimId);
             const service = this.getWritingStyleService();
             const crypto = getPlatformCrypto();
             if (!current?.writingStyle || current.actionPolicy?.correct !== true || !service || !crypto?.randomUUID) {
@@ -3708,7 +3675,7 @@ export class PluginManager extends Plugin {
                 await service.correct(claimId, exactText, scene, `writing_style_${crypto.randomUUID().replace(/-/g, '')}`);
                 await this.refreshGovernedMemoryActionState();
                 await this.notifySettingsChanged();
-                const record = this.getMemoryGovernancePanelState().records.find((item) => item.id === claimId);
+                const record = this.getPageletMemoryGovernanceState().records.find((item) => item.id === claimId);
                 return { ok: true, message: this.governedMemoryActionSuccessMessage('correct'), ...(record ? { record: cloneSerializable(record) } : {}) };
             } catch { return this.governedMemoryActionFailure('correct', 'operation_threw'); }
         });
@@ -3847,7 +3814,7 @@ export class PluginManager extends Plugin {
     }
 
     private undoGovernedMemoryChange(
-        change: PanelMemoryRecentChange,
+        change: PageletMemoryRecentChange,
         action?: MemoryGovernanceActionIdentity,
         isCurrent?: () => boolean,
     ): Promise<MemoryRecordActionResult> {
@@ -3948,7 +3915,7 @@ export class PluginManager extends Plugin {
     ): Promise<MemoryRecordActionResult> {
         if (action === "retry_forget") return this.retryPendingForget(targetId, isCurrent);
         if (action === "undo_recent_change") {
-            const change = this.getMemoryGovernancePanelState().recentChanges
+            const change = this.getPageletMemoryGovernanceState().recentChanges
                 ?.find((candidate) => options?.eventId
                     ? candidate.id === options.eventId && candidate.claimId === targetId
                     : candidate.id === targetId);
@@ -3958,7 +3925,7 @@ export class PluginManager extends Plugin {
                     : this.undoGovernedMemoryChange(change)
                 : Promise.resolve(this.governedMemoryActionFailure("undo", "change_unavailable"));
         }
-        const record = this.getMemoryGovernancePanelState().records
+        const record = this.getPageletMemoryGovernanceState().records
             .find((candidate) => candidate.id === targetId);
         if (!record) {
             const lifecycleAction = action === "pause_use"
@@ -5772,10 +5739,6 @@ export class PluginManager extends Plugin {
         };
     }
 
-    private getPageletRateLimiter(): PageletRateLimiter {
-        return this.retainedReviewIntegration.getRateLimiter();
-    }
-
     private getDeepDiscoverRateLimiter(): PageletRateLimiter {
         return this.deepDiscoverIntegration.getRateLimiter();
     }
@@ -5784,6 +5747,18 @@ export class PluginManager extends Plugin {
         input: PageletDeepDiscoverControllerRequest,
     ): Promise<PageletDeepDiscoverControllerResult> {
         return this.deepDiscoverIntegration.runPageletDeepDiscover(input);
+    }
+
+    private stopPageletDeepDiscover(path: string, requestId: string): boolean {
+        return this.deepDiscoverIntegration.stopDeepDiscover(path, requestId);
+    }
+
+    private rememberPageletDeepDiscoverReading(
+        path: string,
+        selectedId: string,
+        positions: Record<string, PageletReadingPosition>,
+    ): void {
+        this.deepDiscoverIntegration.rememberDeepDiscoverReading(path, selectedId, positions);
     }
 
     private syncPageletDeepDiscoverControllerIdentity(): void {
@@ -5895,10 +5870,6 @@ export class PluginManager extends Plugin {
         return this.deepDiscoverIntegration.getAnchorRelations(path);
     }
 
-    private isPageletDeepDiscoverDeliverySeen(input: Parameters<DeepDiscoverPluginIntegration["isDeliverySeen"]>[0]): boolean {
-        return this.deepDiscoverIntegration.isDeliverySeen(input);
-    }
-
     private handlePageletDeepDiscoverResult(
         result: PageletDeepDiscoverControllerResult,
         request: PageletDeepDiscoverControllerRequest,
@@ -5960,69 +5931,50 @@ export class PluginManager extends Plugin {
     }
 
     private createPageletRateLimitStorage(
-        bucket: "foreground-review" | "deep-discover",
+        bucket: "deep-discover",
         vaultStorageScope: string | null = this.pageletVaultStorageScope(),
     ): PageletRateLimitStorage {
         const key = this.pageletRateLimitStorageKey(bucket, vaultStorageScope);
-        const failClosed = bucket !== "foreground-review";
         return {
             load: (): PageletRateLimitState | null => {
-                if (failClosed) {
-                    if (!vaultStorageScope) {
-                        throw new Error(`${bucket} rate-limit vault identity unavailable`);
-                    }
-                    const storage = getPlatformLocalStorage();
-                    if (!storage) throw new Error(`${bucket} rate-limit storage unavailable`);
-                    const raw = storage.getItem(key);
-                    if (raw === null) return null;
-                    const parsed = JSON.parse(raw) as Partial<PageletRateLimitState> | null;
-                    if (
-                        !parsed
-                        || typeof parsed !== "object"
-                        || !Array.isArray(parsed.hourlyTimestamps)
-                        || !parsed.hourlyTimestamps.every((value) => (
-                            typeof value === "number"
-                            && Number.isFinite(value)
-                            && Number.isInteger(value)
-                            && value >= 0
-                        ))
-                        || typeof parsed.dailyCount !== "number"
-                        || !Number.isFinite(parsed.dailyCount)
-                        || !Number.isInteger(parsed.dailyCount)
-                        || parsed.dailyCount < 0
-                        || typeof parsed.dailyResetAt !== "number"
-                        || !Number.isFinite(parsed.dailyResetAt)
-                        || !Number.isInteger(parsed.dailyResetAt)
-                        || parsed.dailyResetAt <= 0
-                    ) {
-                        throw new Error(`${bucket} rate-limit state is malformed`);
-                    }
-                    return parsed as PageletRateLimitState;
+                if (!vaultStorageScope) {
+                    throw new Error(`${bucket} rate-limit vault identity unavailable`);
                 }
-                try {
-                    const raw = getPlatformLocalStorage()?.getItem(key);
-                    if (!raw) return null;
-                    const parsed = JSON.parse(raw) as PageletRateLimitState;
-                    return parsed && typeof parsed === "object" ? parsed : null;
-                } catch {
-                    return null;
+                const storage = getPlatformLocalStorage();
+                if (!storage) throw new Error(`${bucket} rate-limit storage unavailable`);
+                const raw = storage.getItem(key);
+                if (raw === null) return null;
+                const parsed = JSON.parse(raw) as Partial<PageletRateLimitState> | null;
+                if (
+                    !parsed
+                    || typeof parsed !== "object"
+                    || !Array.isArray(parsed.hourlyTimestamps)
+                    || !parsed.hourlyTimestamps.every((value) => (
+                        typeof value === "number"
+                        && Number.isFinite(value)
+                        && Number.isInteger(value)
+                        && value >= 0
+                    ))
+                    || typeof parsed.dailyCount !== "number"
+                    || !Number.isFinite(parsed.dailyCount)
+                    || !Number.isInteger(parsed.dailyCount)
+                    || parsed.dailyCount < 0
+                    || typeof parsed.dailyResetAt !== "number"
+                    || !Number.isFinite(parsed.dailyResetAt)
+                    || !Number.isInteger(parsed.dailyResetAt)
+                    || parsed.dailyResetAt <= 0
+                ) {
+                    throw new Error(`${bucket} rate-limit state is malformed`);
                 }
+                return parsed as PageletRateLimitState;
             },
             save: (state: PageletRateLimitState): void => {
-                if (failClosed) {
-                    if (!vaultStorageScope) {
-                        throw new Error(`${bucket} rate-limit vault identity unavailable`);
-                    }
-                    const storage = getPlatformLocalStorage();
-                    if (!storage) throw new Error(`${bucket} rate-limit storage unavailable`);
-                    storage.setItem(key, JSON.stringify(state));
-                    return;
+                if (!vaultStorageScope) {
+                    throw new Error(`${bucket} rate-limit vault identity unavailable`);
                 }
-                try {
-                    getPlatformLocalStorage()?.setItem(key, JSON.stringify(state));
-                } catch {
-                    /* localStorage unavailable — PageletRateLimiter will still gate within this call. */
-                }
+                const storage = getPlatformLocalStorage();
+                if (!storage) throw new Error(`${bucket} rate-limit storage unavailable`);
+                storage.setItem(key, JSON.stringify(state));
             },
         };
     }
@@ -6069,23 +6021,6 @@ export class PluginManager extends Plugin {
         ].join("\n"));
     }
 
-    private async reservePageletRateLimitSlot(
-        revalidate?: () => boolean | PromiseLike<boolean>,
-    ): Promise<PageletProviderCallReservation> {
-        const limiter = this.getPageletRateLimiter();
-        const decision = revalidate
-            ? await limiter.reserveLeaseIf(revalidate)
-            : await limiter.reserveLeaseIf(() => true);
-        if (decision.ok) return decision.reservation;
-        if (decision.reason === "condition") {
-            throw new Error("pagelet_provider_call_stale");
-        }
-        const key = decision.reason === "hr-cap"
-            ? "pagelet.errors.rate_limit_hourly"
-            : "pagelet.errors.rate_limit_daily";
-        throw new Error(pageletT(key, this.getPageletLocale()));
-    }
-
     /**
      * Lazy accessor for the Pagelet (Review Assistant) runtime.
      *
@@ -6096,206 +6031,6 @@ export class PluginManager extends Plugin {
      */
     getOrCreatePageletRuntime(): PaReviewRuntime | null {
         return this.pageletIntegration.getOrCreateRuntime();
-    }
-
-    private async readPageletNoteContents(
-        files: TFile[],
-        inputTokenBudget: number,
-    ): Promise<Array<{ path: string; content: string; mtime: number; size: number }>> {
-        return this.retainedReviewIntegration.readNoteContents(files, inputTokenBudget);
-    }
-
-    private capturePageletSourceSnapshots(
-        notes: readonly { path: string; mtime?: number; size?: number }[],
-    ): Array<{ path: string; mtime: number; size: number }> | null {
-        return this.retainedReviewIntegration.captureSourceSnapshots(notes);
-    }
-
-    private pageletSourceSnapshotsAreCurrent(
-        snapshots: readonly { path: string; mtime: number; size: number }[],
-        requiredActivePath?: string,
-    ): boolean {
-        return this.retainedReviewIntegration.sourceSnapshotsAreCurrent(
-            snapshots,
-            requiredActivePath,
-        );
-    }
-
-    private async findPageletRelatedNotes(
-        primarySourcePath: string,
-        noteContents: Array<{ path: string; content: string }>,
-        sourcePaths: readonly string[],
-        options: {
-            limit?: number;
-            requireActivePrimary?: boolean;
-            reserveProviderCall?: () =>
-                | boolean
-                | PageletProviderCallReservation
-                | PromiseLike<boolean | PageletProviderCallReservation>;
-            additionalCurrentCheck?: () => boolean;
-            onProviderInvoke?: () => void;
-            onSearchOutcome?: (outcome: "completed" | "failed") => void;
-            executeProviderCall?: <TResult>(
-                invoke: () => Promise<TResult>,
-                options: { signal: AbortSignal },
-            ) => Promise<TResult>;
-        } = {},
-    ): Promise<Array<{
-        path: string;
-        content: string;
-        score?: number;
-        headingPath?: string[];
-        mtime: number;
-        size: number;
-    }>> {
-        if (!this.vss || noteContents.length === 0) return [];
-        if (!this.isPageletProviderPathAllowed(primarySourcePath)) return [];
-        const expectedProviderPolicyIdentity = this.getPageletProviderAuthorizationContextId();
-        const limit = options.limit ?? PAGELET_DISCOVERY_MAX_RELATED_NOTES;
-        const requireActivePrimary = options.requireActivePrimary ?? true;
-        if (!(await this.isPageletMemorySearchReady())) return [];
-        const excluded = new Set(sourcePaths.map((path) => normalizePath(path)));
-        const normalizedPrimaryPath = normalizePath(primarySourcePath);
-        const primaryFile = this.app.vault.getAbstractFileByPath(normalizedPrimaryPath);
-        if (
-            !(primaryFile instanceof TFile)
-            || primaryFile.extension !== "md"
-            || !this.isPageletProviderSourceAllowedFile(primaryFile)
-        ) return [];
-        const primarySnapshot = {
-            mtime: primaryFile.stat.mtime,
-            size: primaryFile.stat.size,
-        };
-        let primaryContent: string;
-        try {
-            primaryContent = await this.app.vault.cachedRead(primaryFile);
-        } catch (error) {
-            this.log("Pagelet related-note primary source read skipped", error);
-            return [];
-        }
-        const currentPrimaryFile = this.app.vault.getAbstractFileByPath(normalizedPrimaryPath);
-        if (
-            !(currentPrimaryFile instanceof TFile)
-            || currentPrimaryFile.extension !== "md"
-            || currentPrimaryFile.stat.mtime !== primarySnapshot.mtime
-            || currentPrimaryFile.stat.size !== primarySnapshot.size
-            || !this.isPageletProviderSourceAllowedFile(currentPrimaryFile, primaryContent)
-        ) return [];
-        const primary = { path: currentPrimaryFile.path, content: primaryContent };
-        const query = buildPageletRelatedNotesQuery(primary);
-        if (!query.trim()) return [];
-        const controller = new AbortController();
-        const timeout = setPlatformTimeout(() => controller.abort(), PAGELET_RELATED_NOTES_TIMEOUT_MS);
-        const requestIsCurrent = () => {
-            const activeFile = this.app.workspace.getActiveFile();
-            const currentPrimary = this.app.vault.getAbstractFileByPath(normalizedPrimaryPath);
-            return !controller.signal.aborted
-                && !this.unloading
-                && this.settings.pagelet.enabled === true
-                && expectedProviderPolicyIdentity === this.getPageletProviderAuthorizationContextId()
-                && (options.additionalCurrentCheck?.() ?? true)
-                && currentPrimary instanceof TFile
-                && currentPrimary.extension === "md"
-                && currentPrimary.stat.mtime === primarySnapshot.mtime
-                && currentPrimary.stat.size === primarySnapshot.size
-                && this.isPageletProviderSourceAllowedFile(currentPrimary)
-                && (!requireActivePrimary || (
-                    activeFile instanceof TFile
-                    && normalizePath(activeFile.path) === normalizedPrimaryPath
-                ));
-        };
-        try {
-            const indexer = new ActiveVaultIndexer({
-                searchHybrid: (searchQuery, searchOptions) =>
-                    this.vss!.searchHybrid(searchQuery, searchOptions),
-            });
-            const result = await indexer.retrieveSemantic(query, {
-                taskKind: "pagelet-related-notes",
-                scope: "pagelet-current",
-                excludedPaths: [...excluded],
-                isPathAllowed: (path) => this.isPageletProviderPathAllowed(path),
-                retrievalHabitProfile: this.settings.retrievalHabitProfile,
-                ftsQueryOverride: null,
-                signal: controller.signal,
-                executeEmbeddingInvoke: async (invoke) => {
-                    if (!requestIsCurrent()) throw new Error("pagelet_related_notes_request_stale");
-                    if (options.executeProviderCall) {
-                        return options.executeProviderCall(
-                            () => {
-                                options.onProviderInvoke?.();
-                                return invoke();
-                            },
-                            { signal: controller.signal },
-                        );
-                    }
-                    return this.getPageletProviderCallAdmission().executeStandardCall(
-                        () => {
-                            options.onProviderInvoke?.();
-                            return invoke();
-                        },
-                        {
-                            revalidate: requestIsCurrent,
-                            reserve: options.reserveProviderCall
-                                ?? (() => this.reservePageletRateLimitSlot(requestIsCurrent)),
-                            signal: controller.signal,
-                        },
-                    );
-                },
-                canCacheEmbeddingResult: requestIsCurrent,
-                limit: Math.max(1, Math.min(limit, QUIET_RECALL_MAX_VAULT_CANDIDATE_NOTES)),
-            });
-            if (!requestIsCurrent()) throw new Error("pagelet_related_notes_request_stale");
-            options.onSearchOutcome?.("completed");
-            const relatedNotes: Array<{
-                path: string;
-                content: string;
-                score?: number;
-                headingPath?: string[];
-                mtime: number;
-                size: number;
-            }> = [];
-            for (const entry of result.evidence) {
-                const path = normalizePath(entry.path);
-                const file = this.app.vault.getAbstractFileByPath(path);
-                if (
-                    !(file instanceof TFile)
-                    || file.extension !== "md"
-                    || !this.isPageletProviderSourceAllowedFile(file)
-                ) continue;
-                const snapshot = { mtime: file.stat.mtime, size: file.stat.size };
-                try {
-                    const content = await this.app.vault.cachedRead(file);
-                    const current = this.app.vault.getAbstractFileByPath(path);
-                    if (
-                        !(current instanceof TFile)
-                        || current.extension !== "md"
-                        || current.stat.mtime !== snapshot.mtime
-                        || current.stat.size !== snapshot.size
-                        || !this.isPageletProviderSourceAllowedFile(current, content)
-                    ) continue;
-                    relatedNotes.push({
-                        path: current.path,
-                        content: content.slice(0, 1200),
-                        score: entry.score,
-                        headingPath: entry.headingPath,
-                        mtime: snapshot.mtime,
-                        size: snapshot.size,
-                    });
-                } catch (error) {
-                    this.log("Pagelet related-note live source read skipped", { path, error });
-                }
-            }
-            return relatedNotes;
-        } catch (error) {
-            options.onSearchOutcome?.("failed");
-            if (error instanceof PageletProviderCallControlError) throw error;
-            if (!controller.signal.aborted) {
-                this.log("Pagelet related-note Memory search skipped", error);
-            }
-            return [];
-        } finally {
-            clearPlatformTimeout(timeout);
-        }
     }
 
     private async isPageletMemorySearchReady(): Promise<boolean> {
@@ -6309,141 +6044,6 @@ export class PluginManager extends Plugin {
         }
     }
 
-    private async runDiscoveryAnalysis(
-        currentNote: { path: string; content: string },
-        relatedNotes: Array<{ path: string; content: string }>,
-    ): Promise<DiscoveryResult | null> {
-        const expectedProviderPolicyIdentity = this.getPageletProviderAuthorizationContextId();
-        const admittedProvider = this.settings.aiProvider;
-        const admittedModel = this.settings.chatModelName;
-        const liveSources = await this.readLivePageletDiscoverySources(
-            currentNote.path,
-            relatedNotes.map((note) => note.path),
-        );
-        if (!liveSources) return null;
-        const discoveryLanguage = resolveOutputLanguage(
-            this.settings.pagelet.outputLanguage,
-            liveSources.currentNote.content,
-        );
-        const prompt = buildDiscoveryPrompt(liveSources.currentNote, liveSources.relatedNotes, {
-            input: this.settings.pagelet.maxInputTokens,
-            output: this.settings.pagelet.maxOutputTokens,
-        }, discoveryLanguage);
-        const requestIsCurrent = () => (
-            liveSources.isCurrent()
-            && expectedProviderPolicyIdentity === this.getPageletProviderAuthorizationContextId()
-        );
-        const model = await this.createChatModel(0.3, {
-            maxTokens: prompt.maxOutputTokens,
-            onProviderRequestStart: () => {
-                if (!requestIsCurrent()) throw new Error("pagelet_provider_call_stale");
-            },
-        });
-        if (!model) return null;
-        if (!requestIsCurrent()) return null;
-        try {
-            const fullPrompt = prompt.systemPrompt + "\n\n" + prompt.userPrompt;
-            const result = await this.getPageletProviderCallAdmission().executeStandardCall(() => (
-                model.invoke(fullPrompt)
-            ), {
-                revalidate: requestIsCurrent,
-                reserve: () => this.reservePageletRateLimitSlot(requestIsCurrent),
-            });
-            assertProviderCompletion(result);
-            const text = coerceModelResultToString(result);
-            const inputTokens = estimateTokens(fullPrompt);
-            const outputTokens = estimateTokens(text);
-            this.pageletCostTracker.record({
-                inputTokens,
-                outputTokens,
-                provider: admittedProvider,
-                model: admittedModel,
-            });
-            if (!requestIsCurrent()) return null;
-            const parsed = parseStructuredResponse(text);
-            return buildDiscoveryResultFromFindings(parsed.findings, currentNote.path, relatedNotes);
-        } catch (error) {
-            this.log("Discovery analysis failed", error);
-            return null;
-        }
-    }
-
-    private async readLivePageletDiscoverySources(
-        currentPath: string,
-        relatedPaths: readonly string[],
-    ): Promise<{
-        currentNote: { path: string; content: string };
-        relatedNotes: Array<{ path: string; content: string }>;
-        isCurrent: () => boolean;
-    } | null> {
-        const normalizedCurrentPath = normalizePath(currentPath);
-        const normalizedRelatedPaths = [...new Set(relatedPaths.map((path) => normalizePath(path)))]
-            .filter((path) => path && path !== normalizedCurrentPath);
-        if (
-            normalizedRelatedPaths.length === 0
-            || normalizedRelatedPaths.length > PAGELET_DISCOVERY_MAX_RELATED_NOTES
-        ) return null;
-        const paths = [normalizedCurrentPath, ...normalizedRelatedPaths];
-        const snapshots: Array<{ path: string; mtime: number; size: number; file: TFile }> = [];
-        for (const path of paths) {
-            const file = this.app.vault.getAbstractFileByPath(path);
-            if (
-                !(file instanceof TFile)
-                || file.extension !== "md"
-                || !this.isPageletProviderSourceAllowedFile(file)
-            ) return null;
-            snapshots.push({
-                path: file.path,
-                mtime: file.stat.mtime,
-                size: file.stat.size,
-                file,
-            });
-        }
-
-        let contents: string[];
-        try {
-            contents = await Promise.all(snapshots.map(({ file }) => this.app.vault.cachedRead(file)));
-        } catch (error) {
-            this.log("Pagelet Discover live source read skipped", error);
-            return null;
-        }
-        const isCurrent = () => {
-            if (this.unloading || this.settings.pagelet.enabled !== true) return false;
-            const activeFile = this.app.workspace.getActiveFile();
-            if (
-                !(activeFile instanceof TFile)
-                || normalizePath(activeFile.path) !== normalizedCurrentPath
-            ) return false;
-            return snapshots.every((snapshot) => {
-                const file = this.app.vault.getAbstractFileByPath(snapshot.path);
-                return file instanceof TFile
-                    && file.extension === "md"
-                    && file.stat.mtime === snapshot.mtime
-                    && file.stat.size === snapshot.size
-                    && this.isPageletProviderSourceAllowedFile(file);
-            });
-        };
-        if (!isCurrent()) return null;
-        if (!snapshots.every((snapshot, index) => (
-            this.isPageletProviderSourceAllowedFile(
-                snapshot.file,
-                contents[index] ?? "",
-            )
-        ))) return null;
-        return {
-            currentNote: { path: snapshots[0].path, content: contents[0] ?? "" },
-            relatedNotes: snapshots.slice(1).map((snapshot, index) => ({
-                path: snapshot.path,
-                content: (contents[index + 1] ?? "").slice(0, 1200),
-            })),
-            isCurrent,
-        };
-    }
-
-    private async writePageletReviewNote(note: GeneratedReviewNote): Promise<WriteResult> {
-        return this.pageletActionIntegration.writeReviewNote(note);
-    }
-
     private async savePageletSummaryNote(note: GeneratedReviewNote): Promise<WriteResult> {
         if (note.confirmationPrompt) {
             const confirmed = await confirmUserAction(this.app, note.confirmationPrompt);
@@ -6451,7 +6051,7 @@ export class PluginManager extends Plugin {
                 return { success: false, error: pageletT("pagelet.summary.save.cancelled", this.getPageletLocale()) };
             }
         }
-        return this.writePageletReviewNote(note);
+        return this.pageletActionIntegration.writeReviewNote(note);
     }
 
     private async mintNonCollidingPageletPath(basePath: string): Promise<string> {

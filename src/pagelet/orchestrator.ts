@@ -3,9 +3,7 @@
 /**
  * Pagelet Orchestrator -- central integration layer.
  *
- * Coordinates Pet, Bubble, Panel, Tab, and foreground review. Delegates
- * analysis to {@link AnalysisSessionManager}, note-saving to
- * {@link ReviewNoteSaveFlow}, and bubble display to {@link BubbleCoordinator}.
+ * Coordinates the Pagelet icon, native Detail, and foreground review.
  */
 
 import {
@@ -20,39 +18,29 @@ import { getPageletUiLanguage, pageletT } from "../locales/pagelet";
 import {
     getPlatformRuntimeTimerScope,
     clearPlatformTimeout,
-    getPlatformDocument,
     setPlatformTimeout,
     type PlatformTimeoutHandle,
 } from "../platform-dom";
-import { isObsidianModalOpen } from "./dom-utils";
-
-import { BubbleView } from "./bubble/BubbleView";
-import type { DeliveryCandidate } from "./bubble/types";
-import type { OnboardingNudge, OnboardingNudgeKind } from "./bubble/BubbleContent";
 import {
     AttentionAwareDeliveryStore,
-    type DeliveryReceipt,
 } from "./attention";
-import { PanelView } from "./panel/PanelView";
 import { buildContextualGovernedMemoryState } from "./contextual-memory";
 import type {
-    PanelFinding,
-    PanelLayoutType,
-    PanelMemoryGovernanceState,
-    PanelOpenExtra,
-    PanelShareCardRequest,
+    PageletFinding,
+    PageletAction,
+    PageletLayoutType,
+    PageletMemoryGovernanceState,
+    PageletOpenExtra,
     PageletReadingPosition,
     PageletReadingControls,
-} from "./panel/types";
+} from "./tab/detail-types";
 import type { PageletCommandCallbacks } from "./commands";
 import { ProactiveHints } from "./hints/ProactiveHints";
 import type { PetCorner, PetTaskKind } from "./pet/types";
 import { PetView } from "./pet/PetView";
-import { getPageletOverlayRoot } from "./overlay-root";
 import { ResearchManager } from "./research";
 
 import { AnalysisSessionManager } from "./AnalysisSessionManager";
-import { BubbleCoordinator, NudgeOwner, type NudgeTicket } from "./BubbleCoordinator";
 import { ReviewNoteSaveFlow } from "./ReviewNoteSaveFlow";
 import type { PageletHost } from "./PageletHost";
 import { serializePageletFindings } from "../share-card/share-card-markdown";
@@ -64,11 +52,19 @@ import {
 import type { ShareCardData } from "../share-card/share-card-types";
 import {
     pageletAgentCollectionToDeliveryCandidates,
+    pageletReadingSourcePaths,
 } from "./agent/delivery-adapter";
 import type { PageletAgentDeliveryCandidate } from "./agent/delivery-adapter";
-import { PAGELET_DEEP_DISCOVER_WEB_CACHE_TTL_MS, type PageletDeepDiscoverControllerResult } from "./agent/types";
-import { resolveRelatedMarkdownNote } from "./related-note";
-import type { PageletDetailPayload, PageletDetailReadingPayload } from "./tab/types";
+import type { PageletDeepDiscoverActivity } from "./agent/pagelet-deep-discover-scheduler";
+import {
+    type PageletAgentRunProgress,
+    type PageletDeepDiscoverControllerResult,
+} from "./agent/types";
+import type {
+    PageletDetailActions,
+    PageletDetailPayload,
+    PageletDetailReadingPayload,
+} from "./tab/types";
 import { splitReviewQueueForSections } from "./tab/review-queue-routing";
 import {
     createContextPagerStateFromRetrievalOutcome,
@@ -82,30 +78,27 @@ import {
 // Re-export so existing `import { PageletHost } from "./orchestrator"` keeps working.
 export type { PageletHost } from "./PageletHost";
 
-type PageletInsightHandoffErrorKind =
-    | "stale"
-    | "handoff-busy"
-    | "handoff-draft"
-    | "handoff-unavailable";
-
-type PageletInsightHandoffState =
-    | { kind: "idle" }
-    | { kind: "handoff-opening"; candidateId: string }
-    | { kind: "error"; candidateId: string; error: PageletInsightHandoffErrorKind };
+type OnboardingNudgeKind = "maintenance_scan" | "quick_capture";
 
 interface PageletRecentReading {
+    memoryReady?: boolean;
     anchorPath: string;
     candidates: PageletAgentDeliveryCandidate[];
     selectedId: string;
     positions: Record<string, PageletReadingPosition>;
     waitingRequestId: string | null;
     emptyReason?: string;
+    /** Cold-read projection of the last stopped run for this note. */
+    stopped?: boolean;
 }
 
 interface PageletDetailReadingSession {
     readonly payload: PageletDetailReadingPayload;
     isActive(): boolean;
-    replaceCandidates(candidates: readonly PageletAgentDeliveryCandidate[]): void;
+    replaceCandidates(
+        candidates: readonly PageletAgentDeliveryCandidate[],
+        validated?: boolean,
+    ): void;
     setWaiting(emptyReason: string, waitingRequestId: string | null): void;
     acceptWaitingResult(requestId: string, candidates: readonly PageletAgentDeliveryCandidate[]): boolean;
 }
@@ -113,48 +106,33 @@ interface PageletDetailReadingSession {
 export class PageletOrchestrator {
     // ---- Components -------------------------------------------------------
     private petView: PetView | null = null;
-    private bubbleView: BubbleView | null = null;
-    private panelView: PanelView | null = null;
-    private currentPanelLayout: PanelLayoutType | null = null;
-    private preservePanelSessionOnClose = false;
-    private readonly handleEscape: (e: KeyboardEvent) => void;
     private readonly proactiveHints: ProactiveHints;
     private readonly researchManager: ResearchManager;
-    private escapeListenerDocument: Document | null = null;
 
     // ---- Delegates --------------------------------------------------------
     private readonly sessionManager: AnalysisSessionManager;
-    private readonly bubbleCoordinator: BubbleCoordinator;
     private readonly attentionStore: AttentionAwareDeliveryStore;
     private readonly saveFlow: ReviewNoteSaveFlow;
 
     // ---- State ------------------------------------------------------------
     private idleTimer: PlatformTimeoutHandle | null = null;
+    private hintTimer: unknown = null;
     private readonly activityDebounceTimers = new Map<string, PlatformTimeoutHandle>();
     private currentMarkdownAnchorPath: string | null = null;
-    private agentInsightCandidate: PageletAgentDeliveryCandidate | null = null;
-    private pendingAgentInsightCandidates: PageletAgentDeliveryCandidate[] = [];
-    private agentInsightAnchorPath: string | null = null;
-    private agentInsightPolicyIdentity: string | null = null;
-    private openAgentInsightCandidate: PageletAgentDeliveryCandidate | null = null;
+    /** Reading invalidation tracks only the data boundary; Agent runs keep the full policy identity. */
+    private readingBoundaryIdentity: string | null = null;
     private readonly recentReadings = new Map<string, PageletRecentReading>();
     private readonly availableAgentInsights = new Map<string, PageletAgentDeliveryCandidate[]>();
     private readonly detailReadingSessions = new Map<string, PageletDetailReadingSession[]>();
     private readonly detailReadingSessionsByPayload = new WeakMap<PageletDetailReadingPayload, PageletDetailReadingSession>();
-    private readonly detailReadingOpenings = new Map<string, Promise<void>>();
+    private readonly detailReadingOpenings = new Map<string, Promise<boolean>>();
     private readonly detailReadingAbortControllers = new Map<string, AbortController>();
-    private panelReading: PageletRecentReading | null = null;
-    private readingIntent = 0;
-    private readingAbortController: AbortController | null = null;
-    private readingRevalidationAbortController: AbortController | null = null;
-    private readingExpiryTimer: PlatformTimeoutHandle | null = null;
-    private readonly readingListeners = new Set<() => void>();
+    private readonly readingListeners = new Set<(path?: string, event?: "progress" | "controls") => void>();
     private unsubscribeReadingActivity: (() => void) | undefined;
-    private readonly agentInsightNudgeKeys = new Set<string>();
-    private agentInsightHandoffState: PageletInsightHandoffState = { kind: "idle" };
-    private agentInsightHandoffToken = 0;
-    private agentInsightHandoffAbortController: AbortController | null = null;
-    private onboardingNudge: OnboardingNudge | null = null;
+    /** One reminder for the latest delivery on each note, even as its collection grows. */
+    private readonly discoveryReminders = new Map<string, { run: string; played: boolean }>();
+    private readonly detailNewResultsState = new Map<string, boolean>();
+    private onboardingNudge: { kind: OnboardingNudgeKind; generatedAt: string } | null = null;
     private onboardingNudgeAdmissionKey: string | null = null;
     get hasActiveOnboardingNudge(): boolean { return this.onboardingNudge !== null; }
     private patternDetectionNudge: PatternDetectionResult | null = null;
@@ -163,7 +141,7 @@ export class PageletOrchestrator {
     private backgroundDiscoveryEnabled: boolean;
     private backgroundDiscoveryEpoch = 0;
     private readonly activeForegroundTimers = new Set<unknown>();
-    private readonly foregroundTimerScope = getPlatformRuntimeTimerScope();
+    private readonly runtimeTimers = getPlatformRuntimeTimerScope();
     private destroyed = false;
 
     // ---- Constants --------------------------------------------------------
@@ -190,7 +168,6 @@ export class PageletOrchestrator {
         this.saveFlow = new ReviewNoteSaveFlow(host, {
             petTransition: (event) => this.transitionPet(event, "review"),
             petFlashError: () => this.petView?.flashError(),
-            closePanel: () => this.panelView?.close(),
         });
 
         // Proactive hints
@@ -200,60 +177,24 @@ export class PageletOrchestrator {
             quietHours: s.proactiveHintsQuietHours,
         });
 
-        // Delegate: bubble coordinator (after proactiveHints)
-        this.bubbleCoordinator = new BubbleCoordinator(host, this.proactiveHints, {
-            onReadCurrentNote: () => { void this.openReadingDetail(); },
-            onExpandPanel: (type) => this.handleExpandPanel(type),
-            onSourceClick: (link) => this.handleSourceClick(link),
-            onDismiss: () => this.handleBubbleDismiss(),
-            onReviewCurrentNote: () => { void this.runExplicitDeepDiscover(); },
-            onDiscoverConnections: () => { void this.runExplicitDeepDiscover(); },
-            getOnboardingNudge: () => this.onboardingNudge,
-            onOnboardingNudgeDismiss: (nudge) => this.handleOnboardingNudgeDismiss(nudge),
-            getPatternDetectionNudge: () => this.patternDetectionNudge,
-            onPatternDetectionView: (result) => { void this.handlePatternDetectionBubbleView(result); },
-            onPatternDetectionDismiss: (result) => this.handlePatternDetectionBubbleDismiss(result),
-            getAgentInsightCandidate: () => this.currentAgentInsightCandidate(),
-            getAdmittedNudgeTickets: () => this.currentAdmittedNudgeTickets(),
-            onAgentInsightView: (candidate) => this.openAgentInsightPanel(
-                candidate as PageletAgentDeliveryCandidate,
-            ),
-            onAgentInsightLater: (candidate) => this.dismissAgentInsightNudge(
-                candidate as PageletAgentDeliveryCandidate,
-            ),
-            onNudgePresented: (ticket) => this.handleNudgePresented(ticket),
-            isDeliverySeen: (receipt) => this.attentionStore.isSeen(receipt),
-            onExplanationVisible: (kind, copyVersion) => {
-                this.attentionStore.acknowledgeExplanation(kind, copyVersion);
-            },
+        this.unsubscribeReadingActivity = host.subscribeDeepDiscoverActivity?.((path: string) => {
+            const activity = this.host.getDeepDiscoverActivity?.(path);
+            if (activity && activity.phase !== "idle") this.bindWaitingDetailReading(path);
+            const event = activity?.phase === "running" && activity.progress
+                ? "progress"
+                : "controls";
+            for (const listener of this.readingListeners) listener(path, event);
+            this.syncPetDiscoveryState();
+            if (activity?.phase === "idle" && path === this.currentMarkdownAnchorPath) this.reconcilePetNudge();
         });
-        this.unsubscribeReadingActivity = host.subscribeDeepDiscoverActivity?.(path => this.handleReadingActivity(path));
 
         this.researchManager = new ResearchManager(host.app, {
             onResearchComplete: () => undefined,
             onResearchError: (error) => {
                 this.host.log("Pagelet research failed", error);
-                new Notice(this.t("pagelet.panel.status.actionFailed"), 4000);
+                new Notice(this.t("pagelet.detail.status.actionFailed"), 4000);
             },
         });
-
-        // Bound Escape handler for cleanup
-        this.handleEscape = (e: KeyboardEvent) => {
-            if (e.key !== "Escape") return;
-            if (this.saveFlow.isSaveInProgress || isObsidianModalOpen(e)) return;
-            if (this.petView?.actionRingOpen) {
-                e.preventDefault();
-                e.stopImmediatePropagation();
-                this.petView.dismissActionRingFromEscape();
-                return;
-            }
-            if (this.panelView?.isOpen) {
-                e.preventDefault();
-                e.stopImmediatePropagation();
-                this.panelView.close();
-                return;
-            }
-        };
     }
 
     private t(key: string, params?: Readonly<Record<string, string | number>>): string {
@@ -279,56 +220,7 @@ export class PageletOrchestrator {
         const featureScope = this.host.pageletFeatureScope;
         if (!this.host.isFeatureScopeCurrent(featureScope)) return;
 
-        // 1. Overlay mount root (under workspace.containerEl to avoid titlebar overlap)
-        const overlayRoot = getPageletOverlayRoot(this.host.app);
-
-        // 1a. Create BubbleView (lazy-mounted on first show)
-        this.bubbleView = new BubbleView({
-            getLocale: getPageletUiLanguage,
-            onClose: () => this.bubbleCoordinator.handleBubbleClosed(this.bubbleView, this.petView),
-            onDeliveryVisible: (receipt) => {
-                this.attentionStore.markSeen(receipt, "bubble");
-            },
-            callbacks: {
-                onExpandPanel: (type) => this.handleExpandPanel(type),
-                onSourceClick: (link) => this.handleSourceClick(link),
-                onDismiss: () => this.handleBubbleDismiss(),
-            },
-            // F-09: Clamp Bubble to active leaf bounds on desktop
-            getActiveLeafBounds: () => {
-                const view = this.host.app.workspace.getActiveViewOfType(MarkdownView);
-                return view?.contentEl?.getBoundingClientRect() ?? null;
-            },
-        });
-        this.bubbleView.mount(overlayRoot);
-
-        // 1b. Create PanelView (lazy-mounted on first open)
-        this.panelView = new PanelView({
-            app: this.host.app,
-            getLocale: () => getPageletUiLanguage(),
-            callbacks: {
-                onExpandToTab: () => { void this.expandPanelToTab(); },
-                onClose: () => {
-                    this.clearPanelSession();
-                    this.host.log("Panel closed");
-                },
-                onSourceClick: (link) => this.handleSourceClick(link),
-                onSaveAsReviewNote: (findings) => { void this.saveFindingsAsReviewNote(findings); },
-                onReviewQueueItemDismiss: (id) => { void this.dismissReviewQueueItem(id); },
-                onRunReview: () => this.runExplicitDeepDiscover(),
-                onRelatedNoteClick: (noteName, sourcePath) => this.handleRelatedNoteClick(noteName, sourcePath),
-                onResearchFinding: (finding) => this.handleResearchFinding(finding),
-                onToggleHints: () => this.toggleProactiveHints(),
-                onShareAsCard: (request) => this.sharePanelAsCard(request),
-            },
-        });
-        this.panelView.mount(overlayRoot);
-
-        // 1c. Escape handler (Panel > Bubble priority)
-        this.escapeListenerDocument = getPlatformDocument();
-        this.escapeListenerDocument.addEventListener("keydown", this.handleEscape, true);
-
-        // 2. Workspace event: re-mount Pet when the active leaf changes
+        // Workspace event: re-mount Pet when the active leaf changes
         this.host.registerEvent(
             this.host.app.workspace.on("active-leaf-change", (leaf) => {
                 if (!this.isFeatureEventCurrent(featureScope)) return;
@@ -342,7 +234,7 @@ export class PageletOrchestrator {
             }),
         );
 
-        // 3. Vault events: markdown-only activity tracking
+        // Vault events: markdown-only activity tracking
         this.host.registerEvent(
             this.host.app.vault.on("modify", (file) => {
                 if (!this.isFeatureEventCurrent(featureScope)) return;
@@ -381,19 +273,18 @@ export class PageletOrchestrator {
                     this.invalidateAgentInsightForPaths([file.path]);
                 } else {
                     for (const listener of this.readingListeners) listener();
-                    void this.revalidateOpenReading();
                 }
             }),
         );
 
-        // 4. Mount Pet on whatever leaf is currently active. Deep Discover
+        // Mount Pet on whatever leaf is currently active. Deep Discover
         // owns all provider-backed background work; legacy preload stays dormant.
         const initialLeaf = this.getCurrentWorkspaceLeaf();
         if (initialLeaf) {
             if (this.isFeatureEventCurrent(featureScope)) this.handleLeafChange(initialLeaf);
         }
 
-        // 5. Begin idle tracking
+        // Begin idle tracking
         if (this.isFeatureEventCurrent(featureScope)) this.resetIdleTimer();
     }
 
@@ -406,40 +297,26 @@ export class PageletOrchestrator {
         this.destroyed = true;
 
         this.clearIdleTimer();
+        this.clearHintTimer();
         this.clearActivityDebounce();
-        for (const timer of this.activeForegroundTimers) this.foregroundTimerScope.clearTimeout(timer);
+        for (const timer of this.activeForegroundTimers) this.runtimeTimers.clearTimeout(timer);
         this.activeForegroundTimers.clear();
-        this.escapeListenerDocument?.removeEventListener("keydown", this.handleEscape, true);
-        this.escapeListenerDocument = null;
         this.host.cancelDeepDiscover?.();
         this.unsubscribeReadingActivity?.();
         this.unsubscribeReadingActivity = undefined;
-        for (const controller of this.detailReadingAbortControllers.values()) controller.abort();
-        this.detailReadingAbortControllers.clear();
         this.detailReadingOpenings.clear();
-        this.detailReadingSessions.clear();
-        this.readingAbortController?.abort();
-        this.readingRevalidationAbortController?.abort();
-        this.clearReadingExpiry();
-        this.cancelAgentInsightHandoff();
         this.clearAgentInsight();
         this.readingListeners.clear();
-        this.bubbleCoordinator.destroy();
         this.petView?.destroy();
-        this.bubbleView?.destroy();
-        this.panelView?.destroy();
-
         this.petView = null;
-        this.bubbleView = null;
-        this.panelView = null;
     }
 
-    /** Synchronously unmount Pet and hide the shared Bubble UI. */
+    /** Synchronously unmount Pet. */
     releasePet(): void {
         if (this.destroyed) return;
+        this.clearHintTimer();
         this.petView?.destroy();
         this.petView = null;
-        this.bubbleView?.close();
     }
 
     private isFeatureEventCurrent(featureScope: object): boolean {
@@ -462,9 +339,9 @@ export class PageletOrchestrator {
         if (!s.proactiveHints) this.clearGenericNudgeAdmissions();
         if (!s.enabled) {
             this.host.cancelDeepDiscover?.();
-            this.clearAgentInsight({ closePanel: true });
+            this.clearAgentInsight();
         } else {
-            this.invalidateAgentInsightIfPolicyChanged();
+            this.invalidateReadingIfBoundaryChanged();
         }
         if (this.petView) {
             this.petView.stateMachine.proactiveHintsEnabled = s.proactiveHints;
@@ -472,7 +349,8 @@ export class PageletOrchestrator {
         }
         this.syncPetVisibility();
 
-        this.reconcilePetNudge();
+        this.refreshHintControls();
+        this.syncPetDiscoveryState();
     }
 
     // ======================================================================
@@ -481,8 +359,8 @@ export class PageletOrchestrator {
 
     getCommandCallbacks(): PageletCommandCallbacks {
         return {
-            onOpenPanel: () => this.openPanel(),
-            onDiscoverConnections: () => this.runExplicitDeepDiscover(),
+            onOpenDetail: () => this.openReadingDetail(),
+            onDiscover: () => this.runExplicitDeepDiscoverInDetail(),
             onMaintenanceReview: () => this.runMaintenanceReview(),
             onGraphDiscovery: () => this.runGraphDiscovery(),
             onToggleProactiveHints: () => this.toggleProactiveHints(),
@@ -495,15 +373,16 @@ export class PageletOrchestrator {
         };
     }
 
-    async openPanel(): Promise<void> {
-        const path = this.host.app.workspace.getActiveFile?.()?.path;
-        if (!path?.endsWith(".md")) return;
-        await this.openReadingForPath(path);
-    }
-
     handlePageletDetailClosed(path: string): void {
-        if (this.destroyed || path !== this.currentMarkdownAnchorPath) return;
-        this.reconcilePetNudge();
+        if (this.destroyed) return;
+        // The host reports the last leaf for this note. A new click must not
+        // join its pending cache read. Discovery has an independent lifetime.
+        this.detailReadingOpenings.delete(path);
+        this.detailReadingAbortControllers.get(path)?.abort();
+        this.detailReadingAbortControllers.delete(path);
+        this.detailNewResultsState.delete(path);
+        if (path === this.currentMarkdownAnchorPath) this.reconcilePetNudge();
+        this.syncPetDiscoveryState();
     }
 
     private async openReadingDetail(): Promise<void> {
@@ -512,27 +391,29 @@ export class PageletOrchestrator {
         await this.openReadingDetailForPath(path);
     }
 
-    private async openReadingDetailForPath(path: string): Promise<void> {
+    private async openReadingDetailForPath(path: string): Promise<boolean> {
         if (this.host.getPageletDetailPathState?.(path) === "live") {
             try {
-                if (await this.host.revealPageletDetailViewForPath?.(path)) return;
+                if (await this.host.revealPageletDetailViewForPath?.(path)) {
+                    this.syncPetDiscoveryState();
+                    return true;
+                }
             } catch (error) {
                 this.host.log("Failed to reveal Pagelet detail view", error);
-                new Notice(this.t("pagelet.panel.status.error"), 4000);
-                return;
+                new Notice(this.t("pagelet.detail.status.error"), 4000);
+                return false;
             }
         }
 
         const pending = this.detailReadingOpenings.get(path);
         if (pending) {
-            await pending;
-            return;
+            return await pending;
         }
 
         const opening = this.openReadingDetailLeaf(path);
         this.detailReadingOpenings.set(path, opening);
         try {
-            await opening;
+            return await opening;
         } finally {
             if (this.detailReadingOpenings.get(path) === opening) {
                 this.detailReadingOpenings.delete(path);
@@ -540,13 +421,21 @@ export class PageletOrchestrator {
         }
     }
 
-    private async openReadingDetailLeaf(path: string): Promise<void> {
-        this.invalidateAgentInsightIfPolicyChanged();
+    private async runExplicitDeepDiscoverInDetail(path?: string): Promise<void> {
+        const activeFile = this.host.app.workspace.getActiveFile?.();
+        const targetPath = path ?? activeFile?.path;
+        if (!targetPath?.endsWith(".md")) return;
+        if (!await this.openReadingDetailForPath(targetPath)) return;
+        await this.runExplicitDeepDiscover(targetPath);
+    }
+
+    private async openReadingDetailLeaf(path: string): Promise<boolean> {
+        this.invalidateReadingIfBoundaryChanged();
         this.detailReadingAbortControllers.get(path)?.abort();
         const controller = new AbortController();
         this.detailReadingAbortControllers.set(path, controller);
         const reading = this.recentReadings.get(path) ?? this.createReading(path);
-        const policyIdentity = this.agentInsightPolicyIdentity;
+        const boundaryIdentity = this.readingBoundaryIdentity;
         const isReadCurrent = (): boolean => !this.destroyed
             && !controller.signal.aborted
             && this.detailReadingAbortControllers.get(path) === controller
@@ -575,27 +464,35 @@ export class PageletOrchestrator {
                 locale: getPageletUiLanguage(),
                 layoutType: "discover",
                 sourcePath: path,
+                extra: { actions: this.readingDetailActions(payload) },
                 reading: payload,
             }, { noteReading: true, hydrateRestoredFromState: true });
             payloadDelivered = true;
-            const candidates = await this.readReadingCandidates(path, reading, controller.signal, policyIdentity);
-            if (candidates === null || !isReadCurrent()) return;
+            this.syncPetDiscoveryState();
+            if (!isReadCurrent()) return false;
+            const candidates = await this.readReadingCandidates(path, reading, controller.signal, boundaryIdentity);
+            if (candidates === null || !isReadCurrent()) return false;
             if (candidates.length > 0) {
-                session.replaceCandidates(candidates);
-                return;
+                session.replaceCandidates(candidates, true);
+                return true;
             }
             const activity = this.host.getDeepDiscoverActivity?.(path);
             session.setWaiting(
                 reading.emptyReason === "checking" ? "empty" : reading.emptyReason ?? "empty",
                 activity && activity.phase !== "idle" ? activity.requestId : null,
             );
+            if (reading.emptyReason === "empty") {
+                void this.refreshReadingSetup(reading);
+            }
+            return true;
         } catch (error) {
-            if (!isReadCurrent()) return;
+            if (!isReadCurrent()) return false;
             reading.emptyReason = "unavailable";
             reading.waitingRequestId = null;
             session.setWaiting("unavailable", null);
             this.host.log("Failed to open Pagelet detail reading", error);
-            if (!payloadDelivered) new Notice(this.t("pagelet.panel.status.error"), 4000);
+            if (!payloadDelivered) new Notice(this.t("pagelet.detail.status.error"), 4000);
+            return false;
         } finally {
             if (this.detailReadingAbortControllers.get(path) === controller) {
                 this.detailReadingAbortControllers.delete(path);
@@ -604,16 +501,8 @@ export class PageletOrchestrator {
         }
     }
 
-    private rememberPanelReadingPosition(): void {
-        const reading = this.panelReading;
-        const candidate = this.openAgentInsightCandidate;
-        if (!reading || !candidate) return;
-        const position = this.panelView?.getReadingPosition?.();
-        if (position) reading.positions[candidate.id] = position;
-    }
-
     private createReading(path: string): PageletRecentReading {
-        this.agentInsightPolicyIdentity = this.host.getDeepDiscoverPolicyIdentity?.() ?? null;
+        this.readingBoundaryIdentity = this.host.getDeepDiscoverReadingBoundary?.() ?? null;
         const reading: PageletRecentReading = {
             anchorPath: path, candidates: [], selectedId: "", positions: {}, waitingRequestId: null,
         };
@@ -621,58 +510,11 @@ export class PageletOrchestrator {
         return reading;
     }
 
-    private async openReadingForPath(path: string): Promise<void> {
-        this.invalidateAgentInsightIfPolicyChanged();
-        this.rememberPanelReadingPosition();
-        this.clearReadingExpiry();
-        this.readingAbortController?.abort();
-        this.readingRevalidationAbortController?.abort();
-        const controller = new AbortController();
-        this.readingAbortController = controller;
-        const intent = ++this.readingIntent;
-        this.cancelAgentInsightHandoff();
-        const reading = this.recentReadings.get(path) ?? this.createReading(path);
-        const policyIdentity = this.agentInsightPolicyIdentity;
-        // Expansion keeps the read alive for Detail; only the original intent
-        // may still render a Panel. Closing or choosing another reading aborts it.
-        const isReadCurrent = (): boolean => !this.destroyed && !controller.signal.aborted
-            && this.recentReadings.get(path) === reading;
-        this.panelReading = reading;
-        this.openAgentInsightCandidate = null;
-        reading.emptyReason = this.host.isPathAllowedForPagelet(path) ? "checking" : "stale";
-        this.renderReadingShell(reading);
-        if (reading.emptyReason === "stale") return;
-        try {
-            const candidates = await this.readReadingCandidates(path, reading, controller.signal, policyIdentity);
-            if (candidates === null || !isReadCurrent()) return;
-            reading.candidates = candidates;
-            if (candidates.length > 0) {
-                const selected = candidates.find(candidate => candidate.id === reading.selectedId) ?? candidates[0];
-                reading.selectedId = selected.id;
-                reading.emptyReason = undefined;
-                reading.waitingRequestId = null;
-                if (this.readingIntentIsCurrent(reading, intent)) this.openAgentInsightPanel(selected, reading);
-            } else {
-                reading.selectedId = "";
-                if (reading.emptyReason === "checking") reading.emptyReason = "empty";
-                const activity = this.host.getDeepDiscoverActivity?.(path);
-                reading.waitingRequestId = activity && activity.phase !== "idle" ? activity.requestId : null;
-                if (this.readingIntentIsCurrent(reading, intent)) this.renderReadingShell(reading);
-            }
-            for (const listener of this.readingListeners) listener();
-        } catch {
-            if (!isReadCurrent()) return;
-            reading.emptyReason = "unavailable";
-            if (this.readingIntentIsCurrent(reading, intent)) this.renderReadingShell(reading);
-            for (const listener of this.readingListeners) listener();
-        }
-    }
-
     private async readReadingCandidates(
         path: string,
         reading: PageletRecentReading,
         signal: AbortSignal,
-        policyIdentity: string | null,
+        boundaryIdentity: string | null,
     ): Promise<PageletAgentDeliveryCandidate[] | null> {
         let candidates = await this.validateReadingCandidates(reading.candidates, signal, true);
         if (signal.aborted) return null;
@@ -684,40 +526,67 @@ export class PageletOrchestrator {
         if (candidates.length > 0 || !this.host.readDeepDiscover) return candidates;
 
         const availableBeforeRead = this.availableAgentInsights.get(path) ?? [];
-        const finishSupersededRead = (): boolean => {
-            // Source events may filter into a new array without accepting new
-            // results. Only newly admitted candidate objects supersede this read.
-            const latest = this.availableAgentInsights.get(path) ?? [];
-            if (!latest.some(candidate => !availableBeforeRead.includes(candidate))) return false;
-            return true;
-        };
         const result = await this.host.readDeepDiscover({ path, signal });
-        if (signal.aborted) return null;
-        if (finishSupersededRead()) return null;
+        // Filtering stale items can also replace the array. Only new deliveries supersede the read.
+        const latest = this.availableAgentInsights.get(path) ?? [];
+        if (signal.aborted || latest.some(candidate => !availableBeforeRead.includes(candidate))) return null;
         if (result.status !== "cache-hit") {
             reading.emptyReason = result.status;
             return [];
         }
 
-        const cacheIsCurrent = (): boolean => policyIdentity === (this.host.getDeepDiscoverPolicyIdentity?.() ?? null)
+        // The read has checked each source. Commit synchronously while that result is current.
+        const cacheIsCurrent = boundaryIdentity === (this.host.getDeepDiscoverReadingBoundary?.() ?? null)
             && this.host.isPathAllowedForPagelet(path)
             && this.host.isDeepDiscoverCommitSealCurrent?.(result.commitSeal, result.collection) === true;
-        if (cacheIsCurrent()) {
-            candidates = await this.validateReadingCandidates(
-                pageletAgentCollectionToDeliveryCandidates(result.collection, getPageletUiLanguage()),
-                signal,
-            );
-        }
-        if (signal.aborted) return null;
-        if (finishSupersededRead()) return null;
-        if (cacheIsCurrent()) this.availableAgentInsights.set(path, candidates);
-        else candidates = [];
+        if (cacheIsCurrent) {
+            candidates = pageletAgentCollectionToDeliveryCandidates(result.collection, getPageletUiLanguage());
+            this.availableAgentInsights.set(path, candidates);
+            this.applyColdReadingState(reading, result, candidates);
+        } else candidates = [];
         if (candidates.length === 0) reading.emptyReason = "stale";
         return candidates;
     }
 
-    private readingIntentIsCurrent(reading: PageletRecentReading, intent: number): boolean {
-        return !this.destroyed && this.readingIntent === intent && this.panelReading === reading;
+    /**
+     * A cold read may carry the last persisted reading projection. Restore it
+     * only when this session has no newer in-memory selection or position.
+     */
+    private applyColdReadingState(
+        reading: PageletRecentReading,
+        result: Awaited<ReturnType<NonNullable<PageletHost["readDeepDiscover"]>>>,
+        candidates: readonly PageletAgentDeliveryCandidate[],
+    ): void {
+        if (result.status !== "cache-hit") return;
+        const readingState = result.readingState;
+        if (!readingState || typeof readingState !== "object") return;
+        if (!reading.selectedId && typeof readingState.selectedId === "string") {
+            reading.selectedId = candidates.some(candidate => candidate.id === readingState.selectedId)
+                ? readingState.selectedId
+                : "";
+        }
+        if (readingState.positions && typeof readingState.positions === "object") {
+            for (const [id, position] of Object.entries(readingState.positions) as Array<[
+                string,
+                PageletReadingPosition,
+            ]>) {
+                if (!(id in reading.positions)) reading.positions[id] = position;
+            }
+        }
+        if (readingState.stopped === true) reading.stopped = true;
+    }
+
+    private rememberDeepDiscoverReading(reading: PageletRecentReading): void {
+        if (!reading.selectedId || !this.host.isPathAllowedForPagelet(reading.anchorPath)) return;
+        try {
+            this.host.rememberDeepDiscoverReading?.(
+                reading.anchorPath,
+                reading.selectedId,
+                { ...reading.positions },
+            );
+        } catch (error) {
+            this.host.log("Pagelet Deep Discover reading position was not retained", error);
+        }
     }
 
     private async validateReadingCandidates(
@@ -727,7 +596,7 @@ export class PageletOrchestrator {
         for (const candidate of candidates) {
             if (signal.aborted) return [];
             try {
-                const current = await this.validateAgentInsight(candidate, signal);
+                const current = await this.validateAgentInsight(candidate, signal, "reading");
                 if (current || (preserveStale && candidate.staleStatus === "stale")) valid.push(candidate);
             } catch { /* Fail closed per text. */ }
         }
@@ -737,13 +606,22 @@ export class PageletOrchestrator {
     private readingActivityLabel(path: string): string {
         const activity = this.host.getDeepDiscoverActivity?.(path);
         if (!activity) return "";
-        if (activity.phase !== "idle") return this.t(`pagelet.reading.${activity.phase}`);
+        if (activity.phase !== "idle") {
+            return activity.phase === "running" && activity.progress
+                ? this.readingProgressLabel(activity.progress)
+                : this.t(`pagelet.reading.${activity.phase}`);
+        }
         const terminal = activity.terminal;
-        if (!terminal || terminal.status === "cache-hit" || terminal.status === "verified") return "";
+        if (!terminal || terminal.status === "cache-hit") return "";
+        if (terminal.status === "verified") {
+            return terminal.runtimeCompletion && terminal.runtimeCompletion.loopStatus !== "completed"
+                ? this.t("pagelet.deepDiscover.partialResults") : "";
+        }
         if (terminal.status === "quiet") {
+            if (terminal.reason === "stopped") return "";
             return this.t(terminal.reason === "no-insight" ? "pagelet.deepDiscover.noInsight"
                 : terminal.reason === "aborted" ? "pagelet.deepDiscover.cancelled"
-                    : terminal.reason === "duplicate" || terminal.reason === "seen" ? "pagelet.deepDiscover.noNewResults"
+                    : terminal.reason === "duplicate" ? "pagelet.deepDiscover.noNewResults"
                         : "pagelet.deepDiscover.incomplete");
         }
         if (terminal.status === "limit") {
@@ -756,30 +634,181 @@ export class PageletOrchestrator {
                 : "pagelet.deepDiscover.failed");
     }
 
-    private readingControls(reading: PageletRecentReading, surface: "panel" | "detail" = "panel"): PageletReadingControls {
-        const latest = this.availableAgentInsights.get(reading.anchorPath) ?? [];
-        const hasNew = latest.length > 0
-            && JSON.stringify(latest.map(candidate => [candidate.id, candidate.preparedAt]))
-                !== JSON.stringify(reading.candidates.map(candidate => [candidate.id, candidate.preparedAt]));
-        const activityLabel = this.readingActivityLabel(reading.anchorPath);
+    private readingProgressLabel(progress: PageletAgentRunProgress): string {
+        const stage = progress.stage === "reading-notes" ? "pagelet.reading.progress.readingNotes"
+            : progress.stage === "verifying-sources" ? "pagelet.reading.progress.verifyingSources"
+                : "pagelet.reading.progress.organizing";
+        const steps = progress.completedSteps > 0
+            ? this.t("pagelet.reading.progress.steps", { count: progress.completedSteps })
+            : "";
+        return [this.t(stage), steps].filter(Boolean).join(" ");
+    }
+
+    private async refreshReadingSetup(reading: PageletRecentReading): Promise<void> {
+        try {
+            const ready = await this.host.isMemoryReadyForPageletDiscovery();
+            if (this.recentReadings.get(reading.anchorPath) !== reading || reading.candidates.length) return;
+            reading.memoryReady = ready;
+            this.handleReadingActivity(reading.anchorPath);
+        } catch (error) {
+            this.host.log("Pagelet Memory status unavailable", error);
+        }
+    }
+
+    private emptyReadingHint(reading: PageletRecentReading, actions: PageletAction[], hasStatus: boolean): string {
+        const path = reading.anchorPath;
+        const preparing = this.host.getMemoryPreparationStatus?.();
+        if (preparing) {
+            const total = preparing.filesTotal || preparing.chunksTotal;
+            const current = preparing.filesTotal ? preparing.filesDone : preparing.chunksEmbedded;
+            return total && current !== undefined
+                ? this.t("pagelet.detail.preparing.progress", { current, total })
+                : this.t("pagelet.detail.preparing");
+        }
+        if (reading.memoryReady === false) {
+            actions.push({
+                label: this.t("pagelet.detail.needsSetup.prepare"),
+                callback: () => {
+                    const pending = this.host.prepareMemoryForPagelet();
+                    this.handleReadingActivity(path);
+                    void Promise.resolve(pending).then(() => {
+                        const current = this.recentReadings.get(path);
+                        if (current) return this.refreshReadingSetup(current);
+                    }).catch(() => new Notice(this.t("pagelet.detail.status.actionFailed"), 4000));
+                },
+            });
+            return this.t("pagelet.detail.needsSetup");
+        }
+        const file = this.host.app.vault.getFileByPath?.(path);
+        if (file && file.stat.size < 50) {
+            actions.push({ label: this.t("pagelet.pet.actionRing.capture"), callback: () => this.host.openQuickCapture() });
+            return this.t("pagelet.detail.contextLimited.short");
+        }
+        if (hasStatus || !this.proactiveHints.enabled || this.host.settings.focusMode) return "";
+        const nudge = this.onboardingNudge;
+        const hint = nudge?.kind === "maintenance_scan" ? "pagelet.onboarding.maintenanceScan"
+            : nudge ? "pagelet.onboarding.quickCapture"
+                : reading.memoryReady && !this.attentionStore.isExplanationAcknowledged("ready-empty", "ready-empty-v1")
+                    ? "pagelet.detail.readyEmptyTeaching" : null;
+        if (!hint) return "";
+        actions.push({
+            label: this.t("pagelet.onboarding.gotIt"),
+            callback: () => {
+                if (nudge) {
+                    if (nudge !== this.onboardingNudge) return;
+                    this.setOnboardingNudge(null);
+                    this.host.updatePageletSetting(nudge.kind === "maintenance_scan"
+                        ? "maintenanceScanSuggested" : "quickCaptureExplained", true);
+                } else {
+                    this.attentionStore.acknowledgeExplanation("ready-empty", "ready-empty-v1");
+                    this.refreshHintControls();
+                }
+            },
+        });
+        return this.t(hint);
+    }
+
+    private readingControls(reading: PageletRecentReading): PageletReadingControls {
+        const path = reading.anchorPath;
+        if (!this.host.isPathAllowedForPagelet(path)) {
+            return {
+                anchorPath: path,
+                label: this.t("pagelet.detail.contextLimited.boundary"),
+                actions: [{
+                    label: this.t("pagelet.detail.contextLimited.settings"),
+                    callback: () => this.host.openPageletSettings(),
+                }],
+            };
+        }
+        const latest = this.availableAgentInsights.get(path) ?? [];
+        const unreadIds = this.unreadCandidateIds(path);
+        const activity = this.host.getDeepDiscoverActivity?.(path);
+        const activityLabel = this.readingActivityLabel(path);
+        const busy = this.deepDiscoverBusy(path);
+        const working = Boolean(activity && activity.phase !== "idle");
+        const stopped = !working && (activity?.terminal?.reason === "stopped" || (!activity?.terminal && reading.stopped === true));
+        const retentionFailed = activity?.retentionFailed === true;
         const emptyLabel = reading.emptyReason === "checking" ? "pagelet.reading.checking"
             : reading.emptyReason === "stale" ? "pagelet.deepDiscover.stale"
                 : reading.emptyReason === "unavailable" ? "pagelet.reading.unavailable" : "pagelet.reading.empty";
-        const label = [activityLabel, hasNew ? this.t("pagelet.reading.newResults") : "",
-            !activityLabel && !hasNew && (reading.candidates.length === 0 || reading.emptyReason === "checking") ? this.t(emptyLabel) : ""].filter(Boolean).join(" ");
+        const actions: PageletAction[] = [];
+        const hint = !working && !stopped && !latest.length && !reading.candidates.length
+            && reading.emptyReason === "empty" ? this.emptyReadingHint(reading, actions, Boolean(activityLabel)) : "";
+        const pattern = this.patternDetectionNudge;
+        if (pattern && this.canShowPattern(pattern)) {
+            actions.push({
+                label: this.t("pagelet.tab.patterns.title"),
+                callback: () => { void this.openPatternDetail(pattern); },
+            }, {
+                label: this.t("pagelet.tab.patterns.dismiss"),
+                callback: () => {
+                    if (this.patternDetectionNudge !== pattern) return;
+                    this.setPatternDetectionNudge(null);
+                },
+            });
+        }
+        const reminder = this.discoveryReminders.get(path);
+        if (reminder && unreadIds.length) {
+            actions.push({
+                label: this.t("pagelet.detail.later"),
+                callback: () => {
+                    if (this.discoveryReminders.get(path) !== reminder) return;
+                    reminder.played = true;
+                    this.reconcilePetNudge();
+                },
+            });
+        }
+        const label = stopped ? "" : [
+            activityLabel,
+            !activityLabel
+            && latest.length === 0
+            && (reading.candidates.length === 0 || reading.emptyReason === "checking")
+                ? hint || this.t(emptyLabel)
+                : "",
+        ].filter(Boolean).join(" ");
+        const stopRequestId = activity && activity.phase !== "idle" ? activity.requestId : null;
+        const retainedCandidates = (latest.length > 0 ? latest : reading.candidates)
+            .filter(candidate => candidate.staleStatus !== "boundary-changed");
         return {
-            anchorPath: reading.anchorPath,
+            anchorPath: path,
             label,
+            busy: working,
             actions: [
-                ...(hasNew && surface === "panel" ? [{ label: this.t("pagelet.reading.showNew"), callback: () => { void this.selectLatestReading(reading); } }] : []),
-                { label: this.t("pagelet.reading.discover"), callback: () => { void this.runExplicitDeepDiscover(reading.anchorPath, surface); } },
+                {
+                    label: this.t("pagelet.reading.discover"),
+                    ...(busy ? { busy: true, disabled: true } : {}),
+                    callback: () => {
+                        if (this.deepDiscoverBusy(path)) return;
+                        void this.runExplicitDeepDiscover(path);
+                    },
+                },
+                { label: this.t("pagelet.tab.overview"), callback: () => { void this.openOverviewDetail(path); } },
+                ...actions,
             ],
+            ...(stopRequestId
+                ? {
+                    stop: () => {
+                        if (!this.host.stopDeepDiscover?.(path, stopRequestId)) return;
+                        this.handleReadingActivity(path);
+                        this.reconcilePetNudge();
+                    },
+                }
+                : {}),
+            unreadIds,
+            ...(stopped ? { stopped: true, retainedCount: retainedCandidates.length } : {}),
+            ...(retentionFailed ? { retentionFailed: true } : {}),
         };
     }
 
-    private renderReadingShell(reading: PageletRecentReading): void {
-        this.currentPanelLayout = "discover";
-        this.panelView?.open("discover", [], { sourcePath: reading.anchorPath, reading: this.readingControls(reading) });
+    private deepDiscoverBusy(path: string): boolean {
+        return this.deepDiscoverActivityBusy(this.host.getDeepDiscoverActivity?.(path));
+    }
+
+    private deepDiscoverActivityBusy(activity: PageletDeepDiscoverActivity | undefined): boolean {
+        if (!activity || activity.phase === "idle") return false;
+        // Automatic background work may be preempted by an explicit user run.
+        // Unknown/legacy activity is treated as owned by an explicit request.
+        return activity.kind !== "automatic";
     }
 
     private detailReadingPayload(reading: PageletRecentReading): PageletDetailReadingPayload {
@@ -789,25 +818,40 @@ export class PageletOrchestrator {
             selectedId: reading.selectedId,
             positions: reading.positions,
             onSelect: () => undefined,
-            onPositionChange: (id, position) => { reading.positions[id] = position; },
-            validate: (candidate, signal) => this.validateAgentInsight(candidate, signal),
+            onPositionChange: (id, position) => {
+                reading.positions[id] = position;
+                this.rememberDeepDiscoverReading(reading);
+            },
+            validate: async (candidate, signal, purpose = "reading") => {
+                const valid = await this.validateAgentInsight(candidate, signal, purpose);
+                if (valid && purpose === "reading") validatedCandidates.add(candidate);
+                return valid;
+            },
             discuss: async (candidate, signal) => {
-                if (!await this.validateAgentInsight(candidate, signal) || signal.aborted) return { status: "invalid" };
+                if (!await this.validateAgentInsight(candidate, signal, "action") || signal.aborted) return { status: "invalid" };
                 return await this.host.openPageletChatHandoff?.(candidate.pageletAgent.handoff, signal)
                     ?? { status: "unavailable" };
             },
             getReadingControls: () => this.readingControls({
                 ...reading, candidates: [...payload.candidates], selectedId: payload.selectedId,
-            }, "detail"),
+            }),
             subscribe: () => () => undefined,
             getLatestCandidates: () => this.availableAgentInsights.get(reading.anchorPath) ?? [],
         };
         let activeReadingViews = 0;
         const notifyReadingListeners = (): void => {
-            for (const listener of this.readingListeners) listener();
+            for (const listener of this.readingListeners) listener(reading.anchorPath);
         };
-        const replaceCandidates = (candidates: readonly PageletAgentDeliveryCandidate[]): void => {
+        const replaceCandidates = (
+            candidates: readonly PageletAgentDeliveryCandidate[],
+            validated = false,
+        ): void => {
             reading.candidates = [...candidates];
+            if (validated) {
+                for (const candidate of candidates) {
+                    if (candidate.staleStatus === "fresh") validatedCandidates.add(candidate);
+                }
+            }
             const selected = candidates.find(candidate => candidate.id === reading.selectedId) ?? candidates[0];
             reading.selectedId = selected?.id ?? "";
             reading.emptyReason = undefined;
@@ -838,6 +882,7 @@ export class PageletOrchestrator {
                 return true;
             },
         };
+        const validatedCandidates = new WeakSet<PageletAgentDeliveryCandidate>();
         payload.onSelect = (candidate, acceptedCandidates) => {
             if (acceptedCandidates) {
                 reading.candidates = [...acceptedCandidates];
@@ -845,18 +890,34 @@ export class PageletOrchestrator {
             }
             reading.selectedId = candidate.id;
             payload.selectedId = candidate.id;
-            if (candidate.deliveryReceipt) this.attentionStore.markSeen(candidate.deliveryReceipt, "detail");
-            this.agentInsightNudgeKeys.delete(this.agentInsightTicketKey(candidate));
-            const latest = this.availableAgentInsights.get(reading.anchorPath) ?? [];
-            const acceptedIdentity = JSON.stringify(reading.candidates.map(item => [item.id, item.preparedAt]));
-            const latestIdentity = JSON.stringify(latest.map(item => [item.id, item.preparedAt]));
-            if (latest.length > 0 && acceptedIdentity === latestIdentity) {
-                this.host.markPageletDetailNewResults?.(reading.anchorPath, false);
+            if (
+                candidate.deliveryReceipt
+                && (validatedCandidates.has(candidate)
+                    || acceptedCandidates?.includes(candidate) === true
+                    || reading.candidates.includes(candidate))
+            ) {
+                this.attentionStore.markSeen(candidate.deliveryReceipt);
             }
+            this.markDetailNewResults(
+                reading.anchorPath,
+                this.unreadCandidateIds(reading.anchorPath).length > 0,
+            );
+            this.rememberDeepDiscoverReading(reading);
+            this.handleReadingActivity(reading.anchorPath);
             this.reconcilePetNudge();
         };
         payload.subscribe = listener => {
-            const refresh = (): void => {
+            // Native history can remount a cached payload after its last view unsubscribed.
+            const sessions = this.detailReadingSessions.get(reading.anchorPath) ?? [];
+            if (!sessions.includes(session) && this.recentReadings.get(reading.anchorPath) === reading) {
+                this.detailReadingSessions.set(reading.anchorPath, [...sessions, session]);
+            }
+            const refresh = (path?: string, event?: "progress" | "controls"): void => {
+                if (path !== undefined && path !== reading.anchorPath) return;
+                if (event) {
+                    listener(event);
+                    return;
+                }
                 for (const candidate of payload.candidates) {
                     if (!this.readingBoundaryIsCurrent(candidate)) candidate.staleStatus = "boundary-changed";
                 }
@@ -892,33 +953,21 @@ export class PageletOrchestrator {
         else this.detailReadingSessions.set(path, remaining);
     }
 
-    private async selectLatestReading(reading: PageletRecentReading): Promise<void> {
-        const intent = ++this.readingIntent;
-        this.readingAbortController?.abort();
-        this.readingRevalidationAbortController?.abort();
-        const controller = new AbortController();
-        this.readingAbortController = controller;
-        const candidates = await this.validateReadingCandidates(this.availableAgentInsights.get(reading.anchorPath) ?? [], controller.signal);
-        if (!this.readingIntentIsCurrent(reading, intent) || candidates.length === 0) return;
-        this.rememberPanelReadingPosition();
-        reading.candidates = candidates;
-        this.availableAgentInsights.set(reading.anchorPath, candidates);
-        reading.positions = Object.fromEntries(Object.entries(reading.positions).filter(([id]) => candidates.some(candidate => candidate.id === id)));
-        reading.selectedId = candidates[0].id;
-        this.openAgentInsightPanel(candidates[0], reading);
-    }
-
     private handleReadingActivity(path: string): void {
-        for (const listener of this.readingListeners) listener();
-        const reading = this.panelReading;
-        if (!reading || reading.anchorPath !== path || !this.panelView?.isOpen) return;
-        this.panelView.updateReadingControls?.(this.readingControls(reading));
+        for (const listener of this.readingListeners) listener(path, "controls");
+        this.syncPetDiscoveryState();
         // A terminal activity does not identify which request produced the cache.
         // Only the accepted result carrying this waiting request may fill its reader.
     }
 
+    private markDetailNewResults(path: string, hasNewResults: boolean, force = false): void {
+        if (!force && this.detailNewResultsState.get(path) === hasNewResults) return;
+        this.detailNewResultsState.set(path, hasNewResults);
+        this.host.markPageletDetailNewResults?.(path, hasNewResults);
+    }
+
     async runMaintenanceReview(): Promise<void> {
-        const routeToken = this.beginForegroundRoute("review", "review");
+        const routeToken = this.beginForegroundRoute("review");
         if (routeToken === null) return;
         try {
             const maintenanceReview = await this.withForegroundTimeout(this.host.runMaintenanceReview({ enqueueProposals: false }));
@@ -943,14 +992,14 @@ export class PageletOrchestrator {
             this.transitionPet("analysis-done");
             this.petView?.flashError();
             this.host.log("Pagelet maintenance review failed", error);
-            new Notice(this.t("pagelet.panel.status.error"), 4000);
+            new Notice(this.t("pagelet.detail.status.error"), 4000);
         } finally {
-            this.sessionManager.finishForegroundReviewRun();
+            this.finishForegroundReview();
         }
     }
 
     async runGraphDiscovery(): Promise<void> {
-        const routeToken = this.beginForegroundRoute("review", "connection");
+        const routeToken = this.beginForegroundRoute("discovery");
         if (routeToken === null) return;
         try {
             const graphDiscovery = await this.withForegroundTimeout(this.host.runGraphDiscovery({ enqueueItems: false }));
@@ -978,35 +1027,45 @@ export class PageletOrchestrator {
             this.transitionPet("analysis-done");
             this.petView?.flashError();
             this.host.log("Pagelet graph discovery failed", error);
-            new Notice(this.t("pagelet.panel.status.error"), 4000);
+            new Notice(this.t("pagelet.detail.status.error"), 4000);
         } finally {
-            this.sessionManager.finishForegroundReviewRun();
+            this.finishForegroundReview();
         }
+    }
+
+    private canShowPattern(result: PatternDetectionResult): boolean {
+        return this.proactiveHints.enabled && !this.host.settings.focusMode
+            && result.patterns.every(pattern => pattern.sourceRefs.every(ref => this.host.isPathAllowedForPagelet(ref.path)));
+    }
+
+    private refreshHintControls(): void {
+        for (const listener of this.readingListeners) listener(undefined, "controls");
+        this.reconcilePetNudge();
     }
 
     setPatternDetectionNudge(result: PatternDetectionResult | null): void {
         const next = result && result.totalCount > 0 ? result : null;
         if (next && this.patternDetectionNudge?.generatedAt === next.generatedAt) {
             this.patternDetectionNudge = next;
-            this.reconcilePetNudge();
+            this.refreshHintControls();
             return;
         }
         this.patternDetectionNudge = next;
         this.patternDetectionNudgeAdmissionKey = null;
         if (this.patternDetectionNudge && this.canAdmitGenericNudge()) {
-            const key = `${NudgeOwner.Pattern}:${this.patternDetectionNudge.generatedAt}`;
+            const key = `pattern:${this.patternDetectionNudge.generatedAt}`;
             if (this.proactiveHints.onInsightsReady()) {
                 this.patternDetectionNudgeAdmissionKey = key;
             }
         }
-        this.reconcilePetNudge();
+        this.refreshHintControls();
     }
 
     setOnboardingNudge(kind: OnboardingNudgeKind | null): boolean {
         if (!kind) {
             this.onboardingNudge = null;
             this.onboardingNudgeAdmissionKey = null;
-            this.reconcilePetNudge();
+            this.refreshHintControls();
             return true;
         }
         if (this.onboardingNudge?.kind === kind) {
@@ -1016,9 +1075,9 @@ export class PageletOrchestrator {
         this.onboardingNudge = { kind, generatedAt: new Date().toISOString() };
         this.onboardingNudgeAdmissionKey = null;
         if (this.canAdmitGenericNudge() && this.proactiveHints.onInsightsReady()) {
-            this.onboardingNudgeAdmissionKey = `${NudgeOwner.Onboarding}:${kind}:${this.onboardingNudge.generatedAt}`;
+            this.onboardingNudgeAdmissionKey = `onboarding:${kind}:${this.onboardingNudge.generatedAt}`;
         }
-        this.reconcilePetNudge();
+        this.refreshHintControls();
         return this.onboardingNudgeAdmissionKey !== null;
     }
 
@@ -1033,61 +1092,22 @@ export class PageletOrchestrator {
     }
 
     private clearGenericNudgeAdmissions(): void {
-        this.agentInsightNudgeKeys.clear();
         this.patternDetectionNudgeAdmissionKey = null;
         this.onboardingNudgeAdmissionKey = null;
     }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-    private deliveryCandidateIsSeen(
-        candidate: Pick<DeliveryCandidate, "deliveryReceipt"> | null | undefined,
-    ): boolean {
-        return this.deliveryReceiptIsSeen(candidate?.deliveryReceipt);
+    /** Latest delivered candidates that have not been opened as a single item. */
+    private unreadCandidateIds(path: string): string[] {
+        return (this.availableAgentInsights.get(path) ?? [])
+            .filter(candidate => (
+                candidate.staleStatus !== "boundary-changed"
+                && !(candidate.deliveryReceipt && this.attentionStore.isSeen(candidate.deliveryReceipt))
+            ))
+            .map(candidate => candidate.id);
     }
 
-    private deliveryReceiptIsSeen(receipt: DeliveryReceipt | null | undefined): boolean {
-        return Boolean(receipt && this.attentionStore.isSeen(receipt));
-    }
-
-    private agentInsightTicketKey(candidate: Pick<PageletAgentDeliveryCandidate, "id">): string {
-        return `${NudgeOwner.AgentInsight}:${candidate.id}`;
-    }
-
-    private dismissAgentInsightNudge(candidate: PageletAgentDeliveryCandidate): void {
-        this.agentInsightNudgeKeys.delete(this.agentInsightTicketKey(candidate));
-        this.reconcilePetNudge();
-    }
-
-    private currentAgentInsightCandidate(): PageletAgentDeliveryCandidate | null {
-        this.invalidateAgentInsightIfPolicyChanged();
-        let candidate = this.agentInsightCandidate;
-        if (
-            candidate
-            && this.deliveryCandidateIsSeen(candidate)
-            && this.pendingAgentInsightCandidates.length > 0
-        ) {
-            this.agentInsightNudgeKeys.delete(this.agentInsightTicketKey(candidate));
-            this.agentInsightCandidate = this.pendingAgentInsightCandidates.shift() ?? null;
-            candidate = this.agentInsightCandidate;
-        }
-        return candidate && !this.deliveryCandidateIsSeen(candidate) ? candidate : null;
-    }
-
-    private clearAgentInsight(options: { closePanel?: boolean } = {}): void {
-        this.readingRevalidationAbortController?.abort();
+    private clearAgentInsight(): void {
+        this.saveFlow.cancelReadingSave();
         for (const controller of this.detailReadingAbortControllers.values()) controller.abort();
         this.detailReadingAbortControllers.clear();
         this.detailReadingSessions.clear();
@@ -1095,47 +1115,36 @@ export class PageletOrchestrator {
             for (const candidate of reading.candidates) candidate.staleStatus = "boundary-changed";
             if (reading.candidates.length === 0) reading.emptyReason = "stale";
         }
-        if (this.openAgentInsightCandidate) this.openAgentInsightCandidate.staleStatus = "boundary-changed";
-        this.cancelAgentInsightHandoff();
-        this.agentInsightCandidate = null;
-        this.pendingAgentInsightCandidates = [];
-        this.agentInsightAnchorPath = null;
-        this.agentInsightPolicyIdentity = null;
-        this.agentInsightNudgeKeys.clear();
+        this.readingBoundaryIdentity = null;
         this.recentReadings.clear();
         this.availableAgentInsights.clear();
+        this.detailNewResultsState.clear();
+        this.discoveryReminders.clear();
         for (const listener of this.readingListeners) listener();
-        if (options.closePanel && (this.openAgentInsightCandidate || this.panelReading)) {
-            this.openAgentInsightCandidate = null;
-            this.panelReading = null;
-            this.readingIntent += 1;
-            this.readingAbortController?.abort();
-            this.clearReadingExpiry();
-            this.panelView?.close();
-        }
     }
 
-    private invalidateAgentInsightIfPolicyChanged(): void {
+    private invalidateReadingIfBoundaryChanged(): void {
         if (
-            !this.agentInsightCandidate
-            && this.pendingAgentInsightCandidates.length === 0
-            && !this.openAgentInsightCandidate
-            && this.recentReadings.size === 0
+            this.recentReadings.size === 0
             && this.availableAgentInsights.size === 0
         ) return;
-        const current = this.host.getDeepDiscoverPolicyIdentity?.() ?? null;
-        if (current === this.agentInsightPolicyIdentity) return;
-        this.clearAgentInsight({ closePanel: true });
+        const current = this.host.getDeepDiscoverReadingBoundary?.() ?? null;
+        if (current === this.readingBoundaryIdentity) return;
+        this.clearAgentInsight();
     }
 
     private invalidateAgentInsightForPaths(paths: readonly string[]): void {
         const changed = new Set(paths.map((path) => normalizePath(path)));
         const touches = (
             candidate: PageletAgentDeliveryCandidate | null,
-        ): boolean => Boolean(candidate && this.readingSourcePaths(candidate)
+        ): boolean => Boolean(candidate && pageletReadingSourcePaths(candidate.pageletAgent.validationIdentity)
             .some(path => changed.has(normalizePath(path))));
+        this.saveFlow.cancelReadingSave(touches);
         for (const [path, candidates] of this.availableAgentInsights) {
-            this.availableAgentInsights.set(path, candidates.filter(candidate => !touches(candidate)));
+            const remaining = candidates.filter(candidate => !touches(candidate));
+            if (remaining.length === candidates.length) continue;
+            this.availableAgentInsights.set(path, remaining);
+            this.markDetailNewResults(path, this.unreadCandidateIds(path).length > 0);
         }
         for (const reading of this.recentReadings.values()) {
             for (const candidate of reading.candidates) {
@@ -1144,55 +1153,9 @@ export class PageletOrchestrator {
             reading.candidates = reading.candidates.filter(candidate => candidate.staleStatus !== "boundary-changed");
             if (!reading.candidates.some(candidate => candidate.id === reading.selectedId)) reading.selectedId = "";
         }
-        if (touches(this.openAgentInsightCandidate) && this.openAgentInsightCandidate) {
-            this.openAgentInsightCandidate.staleStatus = this.readingBoundaryIsCurrent(this.openAgentInsightCandidate)
-                ? "stale" : "boundary-changed";
-        }
         for (const listener of this.readingListeners) listener();
-        const invalidatesCurrent = touches(this.agentInsightCandidate);
-        const invalidatesOpen = touches(this.openAgentInsightCandidate);
-        const invalidatedCandidates = [
-            ...(invalidatesCurrent && this.agentInsightCandidate
-                ? [this.agentInsightCandidate]
-                : []),
-            ...this.pendingAgentInsightCandidates.filter(touches),
-        ];
-        const pendingBefore = this.pendingAgentInsightCandidates.length;
-        this.pendingAgentInsightCandidates = this.pendingAgentInsightCandidates.filter((candidate) => (
-            !touches(candidate)
-        ));
-        const invalidatesPending = pendingBefore !== this.pendingAgentInsightCandidates.length;
-        for (const candidate of invalidatedCandidates) {
-            this.agentInsightNudgeKeys.delete(this.agentInsightTicketKey(candidate));
-        }
-        if (invalidatesCurrent || invalidatesOpen) {
-            this.cancelAgentInsightHandoff();
-        }
-        if (invalidatesCurrent) {
-            this.agentInsightCandidate = this.pendingAgentInsightCandidates.shift() ?? null;
-            if (!this.agentInsightCandidate) this.agentInsightAnchorPath = null;
-        }
-        if (invalidatesOpen) {
-            if (this.openAgentInsightCandidate?.staleStatus === "boundary-changed") {
-                this.openAgentInsightCandidate = null;
-                this.panelView?.close();
-            } else {
-                this.refreshOpenAgentInsightPanel();
-            }
-        }
-        // Aggregate and no-match observations may depend on a changed path that
-        // is absent from the displayed citations. Their owner revalidates them.
-        void this.revalidateOpenReading();
-        if (
-            !this.agentInsightCandidate
-            && this.pendingAgentInsightCandidates.length === 0
-            && !this.openAgentInsightCandidate
-            && this.recentReadings.size === 0
-            && this.availableAgentInsights.size === 0
-        ) {
-            this.agentInsightPolicyIdentity = null;
-        }
-        if (invalidatesCurrent || invalidatesOpen || invalidatesPending) this.reconcilePetNudge();
+        this.reconcilePetNudge();
+        this.syncPetDiscoveryState();
     }
 
     private handleMarkdownModify(path: string): void {
@@ -1200,170 +1163,41 @@ export class PageletOrchestrator {
         this.handleNoteActivity(path);
     }
 
-
-
-    private currentAdmittedNudgeTickets(): NudgeTicket[] {
-        const tickets: NudgeTicket[] = [];
-        this.currentAgentInsightCandidate();
-        const returnedCandidates = this.admitReturnedAgentInsightsForCurrentNote();
-        for (const agentInsight of [
-            this.agentInsightCandidate,
-            ...this.pendingAgentInsightCandidates,
-            ...returnedCandidates,
-        ]) {
-            if (!agentInsight || this.deliveryCandidateIsSeen(agentInsight)) continue;
-            const anchorPath = agentInsight.pageletAgent.handoff.anchor.path;
-            if (
-                (
-                    this.currentMarkdownAnchorPath !== null
-                    && anchorPath !== this.currentMarkdownAnchorPath
-                )
-                || this.host.getPageletDetailPathState?.(anchorPath) === "live"
-            ) continue;
-            const key = this.agentInsightTicketKey(agentInsight);
-            if (this.agentInsightNudgeKeys.has(key)) {
-                tickets.push({
-                    key,
-                    owner: NudgeOwner.AgentInsight,
-                    candidate: agentInsight,
-                });
-            }
-        }
-        const pattern = this.patternDetectionNudge;
-        if (pattern) {
-            const key = `${NudgeOwner.Pattern}:${pattern.generatedAt}`;
-            if (this.patternDetectionNudgeAdmissionKey === key) {
-                tickets.push({ key, owner: NudgeOwner.Pattern, result: pattern });
-            }
-        }
-
-        const onboarding = this.onboardingNudge;
-        if (onboarding) {
-            const key = `${NudgeOwner.Onboarding}:${onboarding.kind}:${onboarding.generatedAt}`;
-            if (this.onboardingNudgeAdmissionKey === key) {
-                tickets.push({ key, owner: NudgeOwner.Onboarding, nudge: onboarding });
-            }
-        }
-        return tickets;
-    }
-
-    private admitReturnedAgentInsightsForCurrentNote(): PageletAgentDeliveryCandidate[] {
-        const path = this.currentMarkdownAnchorPath;
-        if (
-            !path
-            || !this.host.settings.pagelet.petVisible
-            || this.host.settings.focusMode
-            || !this.host.isPathAllowedForPagelet(path)
-            || this.host.getPageletDetailPathState?.(path) === "live"
-        ) return [];
-
-        const candidates = (this.availableAgentInsights.get(path) ?? [])
-            .filter(candidate => (
-                !this.deliveryCandidateIsSeen(candidate)
-                && candidate.pageletAgent.handoff.triggerReason !== "explicit"
-            ));
-        const admitted: PageletAgentDeliveryCandidate[] = [];
-        for (const candidate of candidates) {
-            const key = this.agentInsightTicketKey(candidate);
-            if (this.agentInsightNudgeKeys.has(key)) {
-                admitted.push(candidate);
-                continue;
-            }
-            if (!this.proactiveHints.onInsightsReady()) break;
-            this.agentInsightNudgeKeys.add(key);
-            admitted.push(candidate);
-        }
-        return admitted;
-    }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-    /** SG-06: standard bounded Recap uses the capability toggle directly. */
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     private setPetTaskKind(taskKind: PetTaskKind): void {
         this.petView?.setTaskKind?.(taskKind);
     }
 
     /** A background Recap owns the Pet only when no task or nudge already owns it. */
 
-
-
-
-
-
-    private beginForegroundRoute(
-        layout: "summary" | "discover" | "current" | "review",
-        taskKind: PetTaskKind,
-    ): number | null {
+    private beginForegroundRoute(taskKind: PetTaskKind): number | null {
         if (this.sessionManager.isForegroundRunInProgress) {
             new Notice(this.t("pagelet.notice.alreadyReviewing"), 4000);
             return null;
         }
         this.sessionManager.beginForegroundRouteRun();
         const routeToken = ++this.foregroundRouteToken;
-        this.currentPanelLayout = layout;
         this.transitionPet("analysis-start", taskKind);
         return routeToken;
+    }
+
+    private finishForegroundReview(): void {
+        this.sessionManager.finishForegroundReviewRun();
+        if (!this.destroyed && this.petView?.stateMachine.state === "working") {
+            this.transitionPet("analysis-done");
+        }
     }
 
     private isCurrentForegroundRoute(routeToken: number): boolean {
         return !this.destroyed && routeToken === this.foregroundRouteToken;
     }
 
-    /**
-     * F-06: Settle Pet to idle/nudge when a foreground route completes or
-     * becomes stale. Only acts if the given routeToken is still the current
-     * foreground owner. Stale owners are silently ignored.
-     */
-    private settleForForegroundOwner(routeToken: number): void {
-        if (!this.isCurrentForegroundRoute(routeToken)) return;
-        if (this.petView?.stateMachine?.state === "working") {
-            this.transitionPet("analysis-done");
-        }
-    }
-
     private withForegroundTimeout<T>(promise: Promise<T>): Promise<T> {
         let timer: unknown;
-        const cleanup = (): void => { this.foregroundTimerScope.clearTimeout(timer); this.activeForegroundTimers.delete(timer); };
+        const cleanup = (): void => { this.runtimeTimers.clearTimeout(timer); this.activeForegroundTimers.delete(timer); };
         return Promise.race([
             promise.finally(cleanup),
             new Promise<never>((_, reject) => {
-                timer = this.foregroundTimerScope.setTimeout(() => { cleanup(); reject(new Error("Foreground LLM call timed out")); },
+                timer = this.runtimeTimers.setTimeout(() => { cleanup(); reject(new Error("Foreground LLM call timed out")); },
                     PageletOrchestrator.FOREGROUND_TIMEOUT_MS);
                 this.activeForegroundTimers.add(timer);
             }),
@@ -1378,21 +1212,50 @@ export class PageletOrchestrator {
         if (event !== "analysis-start") this.reconcilePetNudge();
     }
 
+    private clearHintTimer(): void {
+        if (this.hintTimer !== null) this.runtimeTimers.clearTimeout(this.hintTimer);
+        this.hintTimer = null;
+    }
+
     private reconcilePetNudge(): void {
+        this.clearHintTimer();
         if (this.destroyed) return;
-        this.bubbleCoordinator.reconcileNudge(this.bubbleView, this.petView);
+        const pet = this.petView;
+        if (!pet?.rootEl) return;
+        const path = this.currentMarkdownAnchorPath;
+        const reminder = path && this.host.isPathAllowedForPagelet(path)
+            && !this.pageletDetailIsVisible(path) && this.unreadCandidateIds(path).length
+            ? this.discoveryReminders.get(path) : undefined;
+        const key = this.canAdmitGenericNudge() && !pet.actionRingOpen
+            ? reminder ? "discovery:" + path + ":" + reminder.run
+                : this.patternDetectionNudgeAdmissionKey ?? this.onboardingNudgeAdmissionKey
+            : null;
+        pet.cancelStaleNudgeCue?.(key ?? "");
+        if (key && reminder?.played) return;
+        const delay = key ? this.proactiveHints.delayUntilEligibleMs() : null;
+        if (!key || delay !== 0) {
+            if (pet.stateMachine.state === "nudge") pet.stateMachine.forceState("idle");
+            if (delay !== null && delay > 0) {
+                this.hintTimer = this.runtimeTimers.setTimeout(() => this.reconcilePetNudge(), delay);
+            }
+            return;
+        }
+        if (pet.stateMachine.state === "working") return;
+        if (pet.stateMachine.state !== "nudge") pet.stateMachine.forceState("nudge");
+        pet.playNudgeCue?.(key, () => {
+            if (this.destroyed || pet !== this.petView || path !== this.currentMarkdownAnchorPath) return;
+            if (reminder) reminder.played = true;
+            else if (key === this.patternDetectionNudgeAdmissionKey) this.patternDetectionNudgeAdmissionKey = null;
+            else if (key === this.onboardingNudgeAdmissionKey) this.onboardingNudgeAdmissionKey = null;
+            else return;
+            this.proactiveHints.recordHintPresented();
+        });
     }
 
-    private panelExtraForLayout(layoutType: PanelLayoutType): PanelOpenExtra | undefined {
-        return this.withReviewQueueExtra(
-            this.withContextPagerExtra(undefined, layoutType),
-        );
-    }
-
-    private withContextPagerExtra(extra: PanelOpenExtra | undefined, layoutType: PanelLayoutType): PanelOpenExtra | undefined {
+    private withContextPagerExtra(extra: PageletOpenExtra | undefined, layoutType: PageletLayoutType): PageletOpenExtra | undefined {
         if (!this.host.settings.contextPager.enabled) return extra;
         if (extra?.contextPager) return extra;
-        const outcome = this.contextPagerOutcomeForPanel(extra, layoutType);
+        const outcome = this.contextPagerOutcomeForDetail(extra, layoutType);
         if (!outcome) return extra;
         return {
             ...(extra ?? {}),
@@ -1403,9 +1266,9 @@ export class PageletOrchestrator {
         };
     }
 
-    private contextPagerOutcomeForPanel(
-        extra: PanelOpenExtra | undefined,
-        layoutType: PanelLayoutType,
+    private contextPagerOutcomeForDetail(
+        extra: PageletOpenExtra | undefined,
+        layoutType: PageletLayoutType,
     ): RetrievalOutcome | null {
         const used = new Map<string, PersistedSourceRef>();
         const skipped = new Map<string, RetrievalOutcome["skippedSources"][number]>();
@@ -1423,20 +1286,13 @@ export class PageletOrchestrator {
                 boundaryReason: "data_boundary",
             });
         };
-        if (extra?.sourcePath) addUsedPath(extra.sourcePath, ["Current Pagelet source"]);
+        if (extra?.sourcePath) {
+            if (this.host.isPathAllowedForPagelet(extra.sourcePath)) addUsedPath(extra.sourcePath, ["Current note"]);
+            else addSkippedPath(extra.sourcePath, "privacy excluded");
+        }
         for (const connection of extra?.connections ?? []) {
             addUsedPath(connection.fromNote, ["Connection discovery source"]);
             addUsedPath(connection.toNote, ["Related source"]);
-        }
-        if (used.size === 0 && (layoutType === "review" || layoutType === "current")) {
-            const activePath = this.host.app.workspace.getActiveFile?.()?.path;
-            if (activePath?.endsWith(".md")) {
-                if (this.host.isPathAllowedForPagelet(activePath)) {
-                    addUsedPath(activePath, ["Current note"]);
-                } else {
-                    addSkippedPath(activePath, "privacy excluded");
-                }
-            }
         }
         if (used.size === 0 && skipped.size === 0) return null;
 
@@ -1459,8 +1315,8 @@ export class PageletOrchestrator {
         };
     }
 
-    private withReviewQueueExtra(extra: PanelOpenExtra | undefined): PanelOpenExtra | undefined {
-        const scopePaths = this.reviewQueueScopePaths(extra);
+    private withReviewQueueExtra(extra: PageletOpenExtra | undefined): PageletOpenExtra | undefined {
+        const scopePaths = extra?.sourcePath && this.detailSourceIsAllowed(extra.sourcePath) ? [normalizePath(extra.sourcePath)] : [];
         if (scopePaths.length === 0) return extra;
         const items = this.host.listReviewQueueItems({
             scopePaths,
@@ -1476,27 +1332,11 @@ export class PageletOrchestrator {
         };
     }
 
-    private reviewQueueScopePaths(extra: PanelOpenExtra | undefined): string[] {
-        const paths = new Set<string>();
-        if (extra?.sourcePath) paths.add(normalizePath(extra.sourcePath));
-        const activePath = this.host.app.workspace.getActiveFile?.()?.path;
-        if (activePath) paths.add(normalizePath(activePath));
-        return [...paths];
-    }
-
     private async dismissReviewQueueItem(id: string): Promise<void> {
         const result = await this.host.dismissReviewQueueItem(id);
         if (!result.ok) {
             this.host.log("Failed to dismiss Review Queue item", result.reason);
-            return;
-        }
-        if (this.panelView?.isOpen) {
-            const layoutType = this.panelView.currentLayoutType ?? this.currentPanelLayout ?? "review";
-            this.panelView.open(
-                layoutType,
-                this.panelView.currentVisibleFindings,
-                this.panelExtraForLayout(layoutType),
-            );
+            throw new Error(result.reason);
         }
     }
 
@@ -1514,7 +1354,16 @@ export class PageletOrchestrator {
         ) return;
         const automaticEpoch = this.backgroundDiscoveryEpoch;
         try {
-            const result = await this.host.runDeepDiscover({ path, triggerReason });
+            const pending = this.host.runDeepDiscover({
+                path,
+                triggerReason,
+                onDelivery: (delivered) => {
+                    if (!this.isAutomaticDeliveryCurrent(path, automaticEpoch, delivered)) return;
+                    this.acceptDeepDiscoverResult(delivered, { path });
+                },
+            });
+            this.bindWaitingDetailReading(path);
+            const result = await pending;
             if (
                 this.destroyed
                 || !this.host.settings.pagelet.enabled
@@ -1524,7 +1373,7 @@ export class PageletOrchestrator {
                 this.host.discardDeepDiscoverResult?.(result);
                 return;
             }
-            this.acceptDeepDiscoverResult(result, { path, proactive: true });
+            this.acceptDeepDiscoverResult(result, { path });
         } catch (error) {
             this.host.log("Pagelet Deep Discover background run failed", {
                 triggerReason,
@@ -1533,10 +1382,66 @@ export class PageletOrchestrator {
         }
     }
 
-    private async runExplicitDeepDiscover(readingAnchorPath?: string, surface: "panel" | "detail" = "panel"): Promise<void> {
+    private isAutomaticDeliveryCurrent(
+        path: string,
+        automaticEpoch: number,
+        result: PageletDeepDiscoverControllerResult,
+    ): boolean {
+        return Boolean(
+            !this.destroyed
+            && this.host.settings.pagelet.enabled
+            && this.host.settings.pagelet.backgroundDiscoveryEnabled
+            && automaticEpoch === this.backgroundDiscoveryEpoch
+            && this.host.isPathAllowedForPagelet(path)
+            && this.deliveryBelongsToActiveRequest(path, result)
+        );
+    }
+
+    private isExplicitDeliveryCurrent(
+        path: string,
+        result: PageletDeepDiscoverControllerResult,
+    ): boolean {
+        return Boolean(
+            !this.destroyed
+            && this.host.settings.pagelet.enabled
+            && this.host.isPathAllowedForPagelet(path)
+            && this.deliveryBelongsToActiveRequest(path, result)
+        );
+    }
+
+    private deliveryBelongsToActiveRequest(
+        path: string,
+        result: PageletDeepDiscoverControllerResult,
+    ): boolean {
+        if (result.status !== "verified") return false;
+        if (result.insight.anchor.path !== path) return false;
+        if (!result.requestId) return true;
+        const activity = this.host.getDeepDiscoverActivity?.(path);
+        return Boolean(
+            activity
+            && activity.phase !== "idle"
+            && activity.requestId === result.requestId
+        );
+    }
+
+    private bindWaitingDetailReading(path: string): void {
+        const activity = this.host.getDeepDiscoverActivity?.(path);
+        const requestId = activity && activity.phase !== "idle" ? activity.requestId : null;
+        const reading = this.recentReadings.get(path);
+        if (reading && requestId) {
+            reading.stopped = false;
+        }
+        if (!requestId || !reading || reading.candidates.length > 0 || reading.waitingRequestId === requestId) return;
+        for (const session of [...this.detailReadingSessions.get(path) ?? []]) {
+            session.setWaiting("checking", requestId);
+        }
+    }
+
+    private async runExplicitDeepDiscover(readingAnchorPath?: string): Promise<void> {
         const activeFile = this.host.app.workspace.getActiveFile?.();
         const path = readingAnchorPath ?? activeFile?.path;
         if (!path?.endsWith(".md")) return;
+        if (this.deepDiscoverBusy(path)) return;
         if (!this.host.settings.pagelet.enabled || !this.host.runDeepDiscover) {
             new Notice(this.t("pagelet.deepDiscover.unavailable"), 5000);
             return;
@@ -1546,57 +1451,45 @@ export class PageletOrchestrator {
             return;
         }
 
-        this.invalidateAgentInsightIfPolicyChanged();
-        if (surface === "panel" && !this.panelReading && !this.openAgentInsightCandidate) {
-            const reading = this.recentReadings.get(path) ?? this.createReading(path);
-            this.panelReading = reading;
-            this.readingIntent += 1;
-            this.renderReadingShell(reading);
-        }
-        const openingIntent = this.readingIntent;
-        const waitingReading = surface === "panel" && this.panelReading?.anchorPath === path && !this.openAgentInsightCandidate
-            ? this.panelReading : null;
+        this.invalidateReadingIfBoundaryChanged();
         const routeToken = ++this.foregroundRouteToken;
         const modelPolicyIdentity = this.host.getDeepDiscoverPolicyIdentity?.();
-        this.transitionPet("analysis-start", "connection");
         let result: PageletDeepDiscoverControllerResult | undefined;
         try {
+            this.bindWaitingDetailReading(path);
             const pending = this.host.runDeepDiscover({
                 path,
                 triggerReason: "explicit",
                 force: true,
+                onDelivery: (delivered) => {
+                    if (!this.isExplicitDeliveryCurrent(path, delivered)) return;
+                    this.acceptDeepDiscoverResult(delivered, { path });
+                },
             });
-            if (waitingReading) waitingReading.waitingRequestId = this.host.getDeepDiscoverActivity?.(path).requestId ?? null;
+            this.bindWaitingDetailReading(path);
             result = await pending;
-            if (!this.isCurrentForegroundRoute(routeToken)) {
+            // A newer foreground action owns notices, but not another note's delivery.
+            const activity = this.host.getDeepDiscoverActivity?.(path);
+            const belongsToNote = result.requestId && activity?.requestId === result.requestId;
+            if (this.destroyed || !this.host.settings.pagelet.enabled
+                || (!belongsToNote && !this.isCurrentForegroundRoute(routeToken))
+                || (result.requestId && activity && !belongsToNote)) {
                 this.host.discardDeepDiscoverResult?.(result);
                 return;
             }
             let acceptedCandidates: readonly PageletAgentDeliveryCandidate[] = [];
             const accepted = this.acceptDeepDiscoverResult(
                 result,
-                { path, proactive: false },
+                { path },
                 (candidates) => { acceptedCandidates = candidates; },
             );
-            if (!this.isCurrentForegroundRoute(routeToken)) {
-                this.host.discardDeepDiscoverResult?.(result);
-                return;
-            }
+            if (!this.isCurrentForegroundRoute(routeToken)) return;
             if (
                 !accepted
                 && (result.status === "verified" || result.status === "cache-hit")
             ) return;
             this.host.acknowledgeDeepDiscoverResult?.(result, acceptedCandidates);
-            if (accepted) {
-                if (waitingReading && this.readingIntentIsCurrent(waitingReading, openingIntent) && !this.openAgentInsightCandidate
-                    && (!waitingReading.waitingRequestId || result.requestId === waitingReading.waitingRequestId)) {
-                    waitingReading.candidates = [...acceptedCandidates];
-                    this.openAgentInsightPanel(accepted, waitingReading);
-                } else {
-                    this.handleReadingActivity(path);
-                }
-                return;
-            }
+            if (accepted) return;
             if (result.status === "limit") {
                 new Notice(this.t(
                     result.reason === "limit"
@@ -1626,9 +1519,13 @@ export class PageletOrchestrator {
                     ? "pagelet.deepDiscover.functionCallingUnsupported"
                     : "pagelet.deepDiscover.noToolCalls"), 5000);
             } else if (result.status === "quiet") {
+                if (result.reason === "stopped") {
+                    this.handleReadingActivity(path);
+                    return;
+                }
                 const key = result.reason === "no-insight"
                     ? "pagelet.deepDiscover.noInsight"
-                    : result.reason === "duplicate" || result.reason === "seen"
+                    : result.reason === "duplicate"
                         ? "pagelet.deepDiscover.noNewResults"
                         : result.reason === "aborted"
                             ? "pagelet.deepDiscover.cancelled"
@@ -1645,17 +1542,19 @@ export class PageletOrchestrator {
             });
             this.petView?.flashError();
             new Notice(this.t("pagelet.deepDiscover.failed"), 5000);
-        } finally {
-            this.settleForForegroundOwner(routeToken);
         }
     }
 
     private acceptDeepDiscoverResult(
         result: PageletDeepDiscoverControllerResult,
-        options: { path: string; proactive: boolean },
+        options: { path: string },
         onAccepted?: (candidates: readonly PageletAgentDeliveryCandidate[]) => void,
     ): PageletAgentDeliveryCandidate | null {
         if (result.status !== "verified" && result.status !== "cache-hit") return null;
+        if (!this.host.isPathAllowedForPagelet(options.path)) {
+            this.host.discardDeepDiscoverResult?.(result);
+            return null;
+        }
         if (
             result.insight.anchor.path !== options.path
             || this.host.isDeepDiscoverCommitSealCurrent?.(
@@ -1666,17 +1565,7 @@ export class PageletOrchestrator {
             this.host.discardDeepDiscoverResult?.(result);
             return null;
         }
-        const policyIdentity = this.host.getDeepDiscoverPolicyIdentity?.() ?? null;
-        if (
-            (
-                this.agentInsightCandidate
-                || this.pendingAgentInsightCandidates.length > 0
-                || this.openAgentInsightCandidate
-            )
-            && this.agentInsightPolicyIdentity !== policyIdentity
-        ) {
-            this.clearAgentInsight({ closePanel: true });
-        }
+        this.invalidateReadingIfBoundaryChanged();
         const candidates = pageletAgentCollectionToDeliveryCandidates(
             result.collection,
             getPageletUiLanguage(),
@@ -1688,7 +1577,9 @@ export class PageletOrchestrator {
                     && result.runtimeCompletion !== undefined
                     && result.runtimeCompletion.loopStatus !== "completed",
             },
-        }));
+        })).filter((candidate, index, all) => (
+            all.findIndex(item => item.id === candidate.id) === index
+        ));
         const candidate = candidates[0];
         if (!candidate) return null;
         const previousAvailable = this.availableAgentInsights.get(options.path) ?? [];
@@ -1696,277 +1587,68 @@ export class PageletOrchestrator {
             value.map(item => [item.id, item.preparedAt]),
         );
         const isSameCollection = collectionIdentity(previousAvailable) === collectionIdentity(candidates);
-        this.availableAgentInsights.set(options.path, candidates);
-        const actionCandidateId = "candidateId" in this.agentInsightHandoffState
-            ? this.agentInsightHandoffState.candidateId
-            : null;
-        if (
-            !this.openAgentInsightCandidate
-            && !candidates.some((next) => next.id === this.agentInsightCandidate?.id)
-            && !candidates.some((next) => next.id === this.openAgentInsightCandidate?.id)
-            && !candidates.some((next) => next.id === actionCandidateId)
-        ) {
-            this.cancelAgentInsightHandoff();
-        }
-        this.agentInsightCandidate = candidate;
-        this.pendingAgentInsightCandidates = candidates.slice(1);
-        this.agentInsightAnchorPath = result.insight.anchor.path;
-        this.agentInsightPolicyIdentity = policyIdentity;
-        this.agentInsightNudgeKeys.clear();
-
-        const canAdmitAtCompletion = (
-            this.currentMarkdownAnchorPath === null
-            || this.currentMarkdownAnchorPath === options.path
-        ) && this.host.getPageletDetailPathState?.(options.path) !== "live";
-        const admissionCandidates = options.proactive
-            && this.host.settings.pagelet.petVisible
-            && !this.host.settings.focusMode
-            && canAdmitAtCompletion
-            ? candidates.filter((next) => !this.deliveryCandidateIsSeen(next))
-            : [];
-        for (const next of admissionCandidates) {
-            if (this.proactiveHints.onInsightsReady()) {
-                this.agentInsightNudgeKeys.add(this.agentInsightTicketKey(next));
+        const acceptedCandidates = isSameCollection && previousAvailable.length > 0
+            ? previousAvailable
+            : candidates;
+        if (!isSameCollection) {
+            this.availableAgentInsights.set(options.path, candidates);
+            this.readingBoundaryIdentity = this.host.getDeepDiscoverReadingBoundary?.() ?? null;
+            const reading = this.recentReadings.get(options.path);
+            if (result.status === "cache-hit") {
+                this.applyColdReadingState(reading ?? this.createReading(options.path), result, acceptedCandidates);
+            } else {
+                if (reading) reading.stopped = false;
+                const run = result.requestId ?? candidate.deliveryReceipt?.fingerprint ?? candidate.id;
+                if (this.discoveryReminders.get(options.path)?.run !== run) {
+                    this.discoveryReminders.set(options.path, { run, played: false });
+                }
             }
         }
-        if (this.agentInsightNudgeKeys.size > 0) {
-            this.transitionPet("insights-ready");
-        } else {
-            this.reconcilePetNudge();
-        }
-        onAccepted?.(candidates);
+        onAccepted?.(acceptedCandidates);
         if (result.requestId) {
             const currentActivityRequestId = this.host.getDeepDiscoverActivity?.(options.path)?.requestId;
             if (currentActivityRequestId === result.requestId) {
                 for (const session of [...this.detailReadingSessions.get(options.path) ?? []]) {
-                    session.acceptWaitingResult(result.requestId, candidates);
+                    session.acceptWaitingResult(result.requestId, acceptedCandidates);
                 }
             }
         }
-        if (
-            !isSameCollection
-            && this.host.getPageletDetailPathState?.(options.path) === "live"
-        ) {
-            this.host.markPageletDetailNewResults?.(options.path, true);
-        }
-        const reading = this.panelReading;
-        if (reading?.anchorPath === options.path && reading.candidates.length === 0
-            && reading.waitingRequestId && this.panelView?.isOpen
-            && result.requestId === reading.waitingRequestId
-            && this.host.getDeepDiscoverActivity?.(options.path).requestId === reading.waitingRequestId) {
-            reading.candidates = candidates;
-            this.openAgentInsightPanel(candidate, reading);
+        if (this.host.getPageletDetailPathState?.(options.path) === "live") {
+            this.markDetailNewResults(
+                options.path,
+                this.unreadCandidateIds(options.path).length > 0,
+                !isSameCollection,
+            );
         }
         this.handleReadingActivity(options.path);
-        return candidate;
+        if (options.path === this.currentMarkdownAnchorPath) this.reconcilePetNudge();
+        return acceptedCandidates[0] ?? null;
     }
 
-    private openAgentInsightPanel(
-        candidate: PageletAgentDeliveryCandidate,
-        reading?: PageletRecentReading,
-    ): void {
-        this.readingRevalidationAbortController?.abort();
-        if (!reading) {
-            this.readingIntent += 1;
-            this.readingAbortController?.abort();
-            this.readingAbortController = null;
-        }
-        this.bubbleView?.close();
-        this.rememberPanelReadingPosition();
-        const path = candidate.pageletAgent.handoff.anchor.path;
-        const previous = this.recentReadings.get(path);
-        const record = reading ?? (previous?.candidates.some(item => item.id === candidate.id)
-            ? previous : this.createReading(path));
-        if (!record.candidates.some(item => item.id === candidate.id)) {
-            const latest = this.availableAgentInsights.get(path) ?? [];
-            record.candidates = latest.some(item => item.id === candidate.id) ? latest : [candidate];
-        }
-        record.selectedId = candidate.id;
-        record.waitingRequestId = null;
-        record.emptyReason = undefined;
-        this.panelReading = record;
-        this.recentReadings.set(path, record);
-        this.openAgentInsightCandidate = candidate;
-        this.renderAgentInsightPanel(candidate);
-        this.scheduleReadingExpiry(candidate);
-        const position = record.positions[candidate.id];
-        if (position) this.panelView?.restoreReadingPosition?.(position);
-        if (!this.panelView?.isOpen) this.openAgentInsightCandidate = null;
-        if (this.panelView?.isOpen && candidate.deliveryReceipt) {
-            this.attentionStore.markSeen(candidate.deliveryReceipt, "detail");
-        }
-        this.agentInsightNudgeKeys.delete(this.agentInsightTicketKey(candidate));
-        this.reconcilePetNudge();
+    private pageletDetailIsVisible(path: string): boolean {
+        if (this.host.isPageletDetailVisible) return this.host.isPageletDetailVisible(path);
+        if (this.host.getPageletDetailPathState?.(path) !== "live") return false;
+        if (!this.host.getPageletDetailLeafAnchorPath) return true;
+        const activeLeaf = this.host.app.workspace.activeLeaf;
+        return Boolean(
+            activeLeaf
+            && this.host.getPageletDetailLeafAnchorPath(activeLeaf) === path
+        );
     }
 
-    private renderAgentInsightPanel(candidate: PageletAgentDeliveryCandidate): void {
-        const integration = this.buildAgentInsightFindingIntegration(candidate);
-        const reading = this.panelReading;
-        const index = reading?.candidates.findIndex(item => item.id === candidate.id) ?? -1;
-        const previous = index > 0 ? reading?.candidates[index - 1] : undefined;
-        const next = index >= 0 ? reading?.candidates[index + 1] : undefined;
-        if (reading && (previous || next)) {
-            integration.actions = [
-                ...(integration.actions ?? []),
-                ...[previous, next].flatMap((target, targetIndex) => target ? [{
-                    label: this.t(targetIndex === 0 ? "pagelet.reading.previous" : "pagelet.panel.agentInsight.nextResult"),
-                    callback: () => { void this.selectReadingCandidate(reading, target); },
-                }] : []),
-            ];
-        }
-        if (candidate.pageletAgent.runIncomplete) {
-            integration.actionStatus = {
-                ...(integration.actionStatus ?? { label: this.t("pagelet.deepDiscover.incomplete") }),
-                detail: this.t("pagelet.deepDiscover.partialResults"),
-            };
-        }
-        const findings: PanelFinding[] = candidate.sourceRefs.length > 0
-            ? candidate.sourceRefs.map((source, index) => ({
-                title: index === 0 ? candidate.title : (source.title ?? source.path),
-                description: index === 0 ? candidate.body : source.path,
-                ...(index === 0 ? {
-                    insightText: candidate.body,
-                    ...integration,
-                } : {}),
-                sourceFile: source.path,
-                sourceTitle: source.title ?? source.path,
-            }))
-            : [{
-                title: candidate.title,
-                description: candidate.body,
-                insightText: candidate.body,
-                ...integration,
-        }];
-        this.currentPanelLayout = "discover";
-        this.panelView?.open("discover", findings, {
-            entityId: candidate.id,
-            sourcePath: candidate.pageletAgent.handoff.anchor.path,
-            ...(reading ? { reading: this.readingControls(reading) } : {}),
-        });
-    }
-
-    private async selectReadingCandidate(reading: PageletRecentReading, candidate: PageletAgentDeliveryCandidate): Promise<void> {
-        const intent = ++this.readingIntent;
-        this.readingAbortController?.abort();
-        this.readingRevalidationAbortController?.abort();
-        this.readingAbortController = new AbortController();
-        const signal = this.readingAbortController.signal;
-        const valid = await this.validateAgentInsight(candidate, signal).catch(() => false);
-        if (signal.aborted || !this.readingIntentIsCurrent(reading, intent)) return;
-        if (!valid && candidate.staleStatus !== "stale") {
-            reading.candidates = reading.candidates.filter(item => item.id !== candidate.id);
-            const latest = this.availableAgentInsights.get(reading.anchorPath);
-            if (latest) this.availableAgentInsights.set(reading.anchorPath, latest.filter(item => item.id !== candidate.id));
-            new Notice(this.t("pagelet.deepDiscover.stale"), 4000);
-            this.refreshOpenAgentInsightPanel();
-            return;
-        }
-        this.cancelAgentInsightHandoff();
-        this.openAgentInsightPanel(candidate, reading);
-    }
-
-    private refreshOpenAgentInsightPanel(): void {
-        const candidate = this.openAgentInsightCandidate;
-        if (!candidate || !this.panelView?.isOpen) return;
-        this.renderAgentInsightPanel(candidate);
-    }
-
-    private buildAgentInsightFindingIntegration(
-        candidate: PageletAgentDeliveryCandidate,
-    ): Pick<PanelFinding, "actionStatus" | "actions"> {
-        if (candidate.staleStatus === "stale") {
-            return {
-                actionStatus: { label: this.t("pagelet.reading.stale"), tone: "neutral" },
-                actions: [{
-                    label: this.t("pagelet.panel.agentInsight.discuss"),
-                    disabled: true,
-                    callback: () => undefined,
-                }],
-            };
-        }
-        const state = "candidateId" in this.agentInsightHandoffState
-            && this.agentInsightHandoffState.candidateId === candidate.id
-            ? this.agentInsightHandoffState
-            : ({ kind: "idle" } as const);
-        const discussAction = {
-            label: this.t("pagelet.panel.agentInsight.discuss"),
-            callback: () => { void this.openAgentInsightInChat(candidate); },
-        };
-
-        switch (state.kind) {
-            case "idle":
-                return { actions: [discussAction] };
-            case "handoff-opening":
-                return {
-                    actionStatus: {
-                        label: this.t("pagelet.panel.agentInsight.handoffOpening"),
-                        busy: true,
-                    },
-                    actions: [{ ...discussAction, busy: true }],
-                };
-            case "error":
-                return {
-                    actionStatus: {
-                        label: this.t(agentInsightHandoffErrorLocaleKey(state.error)),
-                        tone: "error",
-                    },
-                    actions: state.error === "stale" ? [] : [discussAction],
-                };
-        }
-    }
-
-    private async openAgentInsightInChat(candidate: PageletAgentDeliveryCandidate): Promise<void> {
-        if (!this.isOpenAgentInsight(candidate) || candidate.staleStatus === "stale"
-            || candidate.staleStatus === "boundary-changed" || !this.host.openPageletChatHandoff) return;
-        const active = this.agentInsightHandoffState;
-        if (
-            "candidateId" in active
-            && active.candidateId === candidate.id
-            && active.kind === "handoff-opening"
-        ) return;
-        const { token, signal } = this.beginAgentInsightHandoff(candidate);
-        try {
-            if (!await this.validateAgentInsight(candidate, signal)) {
-                this.finishAgentInsightHandoffError(candidate, token, "stale");
-                return;
-            }
-            const result = await this.host.openPageletChatHandoff(
-                candidate.pageletAgent.handoff,
-                signal,
-            );
-            if (!this.agentInsightHandoffIsCurrent(candidate, token)) return;
-            if (result.status === "prepared") {
-                this.panelView?.close();
-                return;
-            }
-            const error: PageletInsightHandoffErrorKind = result.status === "busy"
-                ? "handoff-busy"
-                : result.status === "draft-conflict"
-                    ? "handoff-draft"
-                    : "handoff-unavailable";
-            this.finishAgentInsightHandoffError(candidate, token, error);
-        } catch {
-            this.finishAgentInsightHandoffError(candidate, token, "handoff-unavailable");
-        } finally {
-            if (this.agentInsightHandoffToken === token) this.agentInsightHandoffAbortController = null;
-        }
-    }
-
-    private beginAgentInsightHandoff(
-        candidate: PageletAgentDeliveryCandidate,
-    ): { token: number; signal: AbortSignal } {
-        this.agentInsightHandoffAbortController?.abort();
-        const controller = new AbortController();
-        this.agentInsightHandoffAbortController = controller;
-        const token = ++this.agentInsightHandoffToken;
-        this.agentInsightHandoffState = { kind: "handoff-opening", candidateId: candidate.id };
-        this.refreshOpenAgentInsightPanel();
-        return { token, signal: controller.signal };
+    private syncPetDiscoveryState(): void {
+        if (this.destroyed) return;
+        const path = this.currentMarkdownAnchorPath;
+        const visible = path && !this.pageletDetailIsVisible(path) && this.host.isPathAllowedForPagelet(path);
+        const activity = visible ? this.host.getDeepDiscoverActivity?.(path) : undefined;
+        const unread = Boolean(visible && this.unreadCandidateIds(path).length);
+        this.petView?.setDiscoveryState?.(Boolean(activity && activity.phase !== "idle"), unread);
     }
 
     private async validateAgentInsight(
         candidate: PageletAgentDeliveryCandidate,
         signal: AbortSignal,
+        purpose: "reading" | "action" = "action",
     ): Promise<boolean> {
         if (!this.readingBoundaryIsCurrent(candidate)) {
             candidate.staleStatus = "boundary-changed";
@@ -1975,97 +1657,25 @@ export class PageletOrchestrator {
         const valid = await this.host.validateDeepDiscoverInsight?.(
             candidate.pageletAgent.validationIdentity,
             signal,
+            purpose,
         ) === true;
         if (signal.aborted) return false;
-        candidate.staleStatus = !this.readingBoundaryIsCurrent(candidate) ? "boundary-changed" : valid ? "fresh" : "stale";
-        return valid && candidate.staleStatus === "fresh";
-    }
-
-    private readingSourcePaths(candidate: PageletAgentDeliveryCandidate): string[] {
-        const identity = candidate.pageletAgent.validationIdentity;
-        const evidence = identity.inputEvidence;
-        return [...new Set([
-            identity.cacheIdentity.anchor.path,
-            ...identity.cacheIdentity.sources.map(source => source.path),
-            ...(evidence?.sourceSnapshots.map(source => source.path) ?? []),
-            ...(evidence?.lineage.dependencies.flatMap(dependency => dependency.kind === "vault" ? [dependency.path] : []) ?? []),
-            ...(evidence?.vaultObservations.flatMap(observation => observation.items.map(item => item.path)) ?? []),
-        ])];
+        if (!this.readingBoundaryIsCurrent(candidate)) {
+            candidate.staleStatus = "boundary-changed";
+            return false;
+        }
+        if (purpose === "reading") candidate.staleStatus = valid ? "fresh" : "stale";
+        return valid;
     }
 
     private readingBoundaryIsCurrent(candidate: PageletAgentDeliveryCandidate): boolean {
         if (this.destroyed || candidate.staleStatus === "boundary-changed"
-            || (this.host.getDeepDiscoverPolicyIdentity?.() ?? null) !== this.agentInsightPolicyIdentity) return false;
-        return this.readingSourcePaths(candidate).every(path => {
+            || (this.host.getDeepDiscoverReadingBoundary?.() ?? null) !== this.readingBoundaryIdentity) return false;
+        return pageletReadingSourcePaths(candidate.pageletAgent.validationIdentity).every(path => {
             // A removed source makes the reading out of date; an existing source
             // excluded by current permissions must no longer be displayed.
             return !this.host.app.vault.getAbstractFileByPath(path) || this.host.isPathAllowedForPagelet(path);
         });
-    }
-
-    private async revalidateOpenReading(): Promise<void> {
-        const candidate = this.openAgentInsightCandidate;
-        if (!candidate || !this.panelView?.isOpen) return;
-        this.readingRevalidationAbortController?.abort();
-        const controller = new AbortController();
-        this.readingRevalidationAbortController = controller;
-        const intent = this.readingIntent;
-        const valid = await this.validateAgentInsight(candidate, controller.signal).catch(() => false);
-        if (controller.signal.aborted || intent !== this.readingIntent || this.openAgentInsightCandidate !== candidate) return;
-        if (candidate.staleStatus === "boundary-changed") {
-            this.panelView?.close();
-            return;
-        }
-        if (!valid) {
-            candidate.staleStatus = "stale";
-            this.cancelAgentInsightHandoff();
-        }
-        this.refreshOpenAgentInsightPanel();
-    }
-
-    private clearReadingExpiry(): void {
-        if (this.readingExpiryTimer !== null) clearPlatformTimeout(this.readingExpiryTimer);
-        this.readingExpiryTimer = null;
-    }
-
-    private scheduleReadingExpiry(candidate: PageletAgentDeliveryCandidate): void {
-        this.clearReadingExpiry();
-        const identity = candidate.pageletAgent.validationIdentity;
-        if (candidate.staleStatus !== "fresh" || (!identity.webObservations.length
-            && !identity.inputEvidence?.lineage.dependencies.some(dependency => dependency.kind === "web"))) return;
-        const expiresAt = identity.preparedAt + PAGELET_DEEP_DISCOVER_WEB_CACHE_TTL_MS;
-        this.readingExpiryTimer = setPlatformTimeout(() => {
-            this.readingExpiryTimer = null;
-            if (this.openAgentInsightCandidate === candidate) void this.revalidateOpenReading();
-        }, Math.max(0, expiresAt - Date.now()));
-    }
-
-    private finishAgentInsightHandoffError(
-        candidate: PageletAgentDeliveryCandidate,
-        token: number,
-        error: PageletInsightHandoffErrorKind,
-    ): void {
-        if (!this.agentInsightHandoffIsCurrent(candidate, token)) return;
-        this.agentInsightHandoffState = { kind: "error", candidateId: candidate.id, error };
-        this.refreshOpenAgentInsightPanel();
-    }
-
-    private agentInsightHandoffIsCurrent(
-        candidate: PageletAgentDeliveryCandidate,
-        token: number,
-    ): boolean {
-        return this.agentInsightHandoffToken === token && this.isOpenAgentInsight(candidate);
-    }
-
-    private isOpenAgentInsight(candidate: PageletAgentDeliveryCandidate): boolean {
-        return this.openAgentInsightCandidate?.id === candidate.id && this.panelView?.isOpen === true;
-    }
-
-    private cancelAgentInsightHandoff(): void {
-        this.agentInsightHandoffAbortController?.abort();
-        this.agentInsightHandoffAbortController = null;
-        this.agentInsightHandoffToken += 1;
-        this.agentInsightHandoffState = { kind: "idle" };
     }
 
     // ======================================================================
@@ -2085,13 +1695,13 @@ export class PageletOrchestrator {
             void this.runAutomaticDeepDiscover(previousPath, "leave-note");
         }
         this.currentMarkdownAnchorPath = nextPath;
+        this.syncPetDiscoveryState();
         if (nextPath && !sameNoteReadingTransition) {
             void this.runAutomaticDeepDiscover(nextPath, "open-changed-note");
         }
 
         // Always unmount from previous location
         this.petView?.unmount();
-        this.bubbleView?.close();
 
         // Only mount on markdown views (D029/R1)
         if (!leaf || leaf.view?.getViewType() !== "markdown") return;
@@ -2108,14 +1718,10 @@ export class PageletOrchestrator {
                 corner: this.host.settings.pagelet.petCorner,
                 getLocale: getPageletUiLanguage,
                 callbacks: {
-                    onToggleBubble: () => this.handlePetClick(),
+                    onOpenDetail: () => this.handlePetClick(),
                     onQuickCaptureOpen: () => this.host.openQuickCapture(),
-                    onReviewCurrentNote: () => { void this.runExplicitDeepDiscover(); },
-                    onDiscoverConnections: () => { void this.runExplicitDeepDiscover(); },
+                    onDiscover: () => { void this.runExplicitDeepDiscoverInDetail(); },
                     onShareCard: () => this.shareActiveNoteOrSelectionAsCard(),
-                    onActionRingWillOpen: () => {
-                        this.bubbleView?.close({ restoreFocus: false });
-                    },
                     onActionRingClosed: () => this.handleActionRingClosed(),
                     onNudgeVisible: () => this.reconcilePetNudge(),
                 },
@@ -2127,6 +1733,7 @@ export class PageletOrchestrator {
 
         this.petView.mount(containerEl);
         this.reconcilePetNudge();
+        this.syncPetDiscoveryState();
     }
 
     private handleFileOpen(): void {
@@ -2137,7 +1744,8 @@ export class PageletOrchestrator {
     /** Handle a click/tap on the Pet element. Suppressed by Focus Mode. */
     private handlePetClick(): void {
         if (this.host.settings.focusMode) return;
-        this.bubbleCoordinator.handlePetClick(this.bubbleView, this.petView);
+        this.petView?.stateMachine.transition("user-interact");
+        void this.openReadingDetail();
     }
 
     private handleActionRingClosed(): void {
@@ -2187,7 +1795,6 @@ export class PageletOrchestrator {
             if (this.petView?.actionRingOpen) {
                 this.petView.closeActionRing(false, "passive");
             }
-            this.bubbleView?.close();
             return;
         }
         this.handleLeafChange(activeLeaf);
@@ -2219,12 +1826,6 @@ export class PageletOrchestrator {
         }, PageletOrchestrator.ACTIVITY_DEBOUNCE_MS);
         this.activityDebounceTimers.set(debounceKey, timer);
     }
-
-
-
-
-
-
 
     /** (Re)start the idle timer. When it fires, Pet enters resting. */
     private resetIdleTimer(): void {
@@ -2274,7 +1875,6 @@ export class PageletOrchestrator {
         );
         const nextCorner = corners[(currentIdx + 1) % corners.length];
         this.petView?.setCorner(nextCorner);
-        this.bubbleView?.close();
         this.host.updatePageletSetting("petCorner", nextCorner);
     }
 
@@ -2285,7 +1885,7 @@ export class PageletOrchestrator {
             this.petView.stateMachine.proactiveHintsEnabled = newState;
         }
         this.host.updatePageletSetting("proactiveHints", newState);
-        this.reconcilePetNudge();
+        this.refreshHintControls();
     }
 
     /** Toggle Pet visibility (persisted). */
@@ -2304,123 +1904,28 @@ export class PageletOrchestrator {
         }
     }
 
-    // ======================================================================
-    // Bubble / Panel callbacks
-    // ======================================================================
-
-    private handleNudgePresented(ticket: NudgeTicket): void {
-        switch (ticket.owner) {
-            case NudgeOwner.AgentInsight:
-                this.agentInsightNudgeKeys.delete(ticket.key);
-                return;
-            case NudgeOwner.Pattern:
-                if (this.patternDetectionNudgeAdmissionKey === ticket.key) {
-                    this.patternDetectionNudgeAdmissionKey = null;
-                    if (this.patternDetectionNudge?.generatedAt === ticket.result.generatedAt) {
-                        this.patternDetectionNudge = null;
-                    }
-                }
-                return;
-            case NudgeOwner.Onboarding:
-                if (this.onboardingNudgeAdmissionKey === ticket.key) {
-                    this.onboardingNudgeAdmissionKey = null;
-                    if (this.onboardingNudge?.generatedAt === ticket.nudge.generatedAt) {
-                        this.onboardingNudge = null;
-                    }
-                }
-                if (
-                    ticket.nudge.kind === "maintenance_scan"
-                    && !this.host.settings.pagelet.maintenanceScanSuggested
-                ) {
-                    this.host.updatePageletSetting("maintenanceScanSuggested", true);
-                }
-                if (
-                    ticket.nudge.kind === "quick_capture"
-                    && !this.host.settings.pagelet.quickCaptureExplained
-                ) {
-                    this.host.updatePageletSetting("quickCaptureExplained", true);
-                }
-        }
-    }
-
-    /** Expand Bubble -> Panel. */
-    private handleExpandPanel(type?: string): void {
-        const requestedType = type === "writing" ? "current" : type;
-
-        this.bubbleView?.close();
-        const isKnownLayout = requestedType === "review"
-            || requestedType === "current"
-            || requestedType === "discover"
-            || requestedType === "summary";
-        let layoutType: PanelLayoutType = "review";
-        if (isKnownLayout) {
-            layoutType = requestedType;
-        }
-        this.currentPanelLayout = layoutType;
-        this.panelView?.open(
-            layoutType,
-            [],
-            this.panelExtraForLayout(layoutType),
-        );
-    }
-
-    /** Expand Panel -> Tab. */
-    private async expandPanelToTab(): Promise<void> {
-        this.rememberPanelReadingPosition();
-        const reading = this.panelReading;
-        const intent = this.readingIntent;
-        const layoutType = this.panelView?.currentLayoutType ?? this.currentPanelLayout ?? "review";
-        const panelFindings = this.panelView?.currentVisibleFindings ?? [];
-        const panelExtra = this.panelView?.currentPanelExtra;
-        const sourcePath = panelExtra?.sourcePath;
-        const tabExtra = this.withGlobalLedgerExtra(
-            this.withGlobalReviewQueueExtra(panelExtra ?? this.panelExtraForLayout(layoutType)),
-        );
+    private async openOverviewDetail(anchorPath: string): Promise<void> {
+        const sourcePath = anchorPath.endsWith(".md") ? anchorPath : undefined;
+        const current = this.withReviewQueueExtra(this.withContextPagerExtra({ sourcePath }, "review"));
+        const extra = this.withGlobalLedgerExtra(this.withGlobalReviewQueueExtra(current));
         const locale = getPageletUiLanguage();
-        const title = pageletT("pagelet.tab.title", locale);
-        const hasPanelContent = panelFindings.length > 0
-            || Boolean(tabExtra?.connections && tabExtra.connections.length > 0)
-            || Boolean(tabExtra?.markdown)
-            || Boolean(tabExtra?.contextPager)
-            || Boolean(tabExtra?.savedInsights && tabExtra.savedInsights.items.length > 0)
-            || Boolean(tabExtra?.memoryGovernance && (tabExtra.memoryGovernance.records.length > 0 || (tabExtra.memoryGovernance.candidates?.length ?? 0) > 0 || (tabExtra.memoryGovernance.routedItems?.length ?? 0) > 0))
-            || Boolean(tabExtra?.maintenanceReview)
-            || Boolean(tabExtra?.graphDiscovery);
-        const findings = hasPanelContent ? panelFindings : [];
-        const detailExtra = this.detailExtraForTab(tabExtra);
-        const payload: PageletDetailPayload = {
-            title,
-            content: findings,
-            locale,
-            layoutType,
-            entryReason: "panel-expand",
-            ...(reading ? { reading: this.detailReadingPayload(reading) } : {}),
-        };
-        if (detailExtra) {
-            payload.extra = detailExtra;
-        }
-        if (sourcePath) {
-            payload.sourcePath = sourcePath;
-        }
         try {
-            const opened = this.host.openPageletDetailView(payload);
-            if (opened) await opened;
-            if (this.readingIntent !== intent) return;
-            this.preservePanelSessionOnClose = true;
-            try { this.panelView?.close(); } finally { this.preservePanelSessionOnClose = false; }
-            this.cancelAgentInsightHandoff();
-            this.panelReading = null;
-            this.openAgentInsightCandidate = null;
-            this.readingRevalidationAbortController?.abort();
-            this.clearReadingExpiry();
-            this.readingIntent += 1;
+            // The overview owns a separate unanchored leaf. Opening it must not replace the note reading.
+            await this.host.openPageletDetailView({
+                title: pageletT("pagelet.tab.title", locale),
+                content: [],
+                locale,
+                layoutType: "review",
+                entryReason: "default",
+                extra: this.detailExtraForTab(extra, sourcePath),
+            });
         } catch (error: unknown) {
             this.host.log("Failed to open Pagelet detail view", error);
-            new Notice(this.t("pagelet.panel.status.error"), 4000);
+            new Notice(this.t("pagelet.detail.status.error"), 4000);
         }
     }
 
-    private withGlobalReviewQueueExtra(extra: PanelOpenExtra | undefined): PanelOpenExtra | undefined {
+    private withGlobalReviewQueueExtra(extra: PageletOpenExtra | undefined): PageletOpenExtra | undefined {
         const items = this.host.listReviewQueueItems({
             statuses: ["suggested", "accepted", "edited", "snoozed", "applied", "dismissed", "expired", "failed", "undone"],
         });
@@ -2434,14 +1939,14 @@ export class PageletOrchestrator {
         };
     }
 
-    private withGlobalLedgerExtra(extra: PanelOpenExtra | undefined): PanelOpenExtra | undefined {
+    private withGlobalLedgerExtra(extra: PageletOpenExtra | undefined): PageletOpenExtra | undefined {
         const savedInsights = this.host.listSavedInsights();
-        const rawMemoryState: PanelMemoryGovernanceState = this.host.getMemoryGovernancePanelState?.()
+        const rawMemoryState: PageletMemoryGovernanceState = this.host.getPageletMemoryGovernanceState?.()
             ?? (() => {
                 const records = this.host.listConfirmedMemories();
                 return { records, totalCount: records.length };
             })();
-        const memoryState: PanelMemoryGovernanceState = rawMemoryState.governanceMode === "effect_based"
+        const memoryState: PageletMemoryGovernanceState = rawMemoryState.governanceMode === "effect_based"
             ? buildContextualGovernedMemoryState(
                 rawMemoryState,
                 extra?.usedGovernedMemoryClaimIds,
@@ -2490,9 +1995,123 @@ export class PageletOrchestrator {
         };
     }
 
-    private detailExtraForTab(extra: PanelOpenExtra | undefined): PageletDetailPayload["extra"] | undefined {
-        if (!extra) return undefined;
-        const detailExtra: PageletDetailPayload["extra"] = {};
+    private detailActionsFor(
+        sourcePath: string | undefined,
+        layout: PageletLayoutType,
+    ): PageletDetailActions {
+        return {
+            onSaveAsReviewNote: async findings => {
+                if (sourcePath && !this.detailSourceIsAllowed(sourcePath)) {
+                    new Notice(this.t("pagelet.deepDiscover.boundaryDenied"), 4000);
+                    return;
+                }
+                const allowed = this.detailFindingsForAction(findings, sourcePath);
+                if (allowed.length === 0) {
+                    new Notice(this.t("pagelet.notice.noFindingsToSave"), 3000);
+                    return;
+                }
+                await this.saveFindingsAsReviewNote(allowed, layout);
+            },
+            ...(sourcePath ? {
+                onRunDiscovery: () => this.runExplicitDeepDiscoverInDetail(sourcePath),
+            } : {}),
+            onResearchFinding: finding => {
+                const source = finding.sourceFile ?? sourcePath;
+                if (source && !this.detailSourceIsAllowed(source)) {
+                    new Notice(this.t("pagelet.deepDiscover.boundaryDenied"), 4000);
+                    return;
+                }
+                return this.handleResearchFinding(finding);
+            },
+            onToggleHints: () => this.toggleProactiveHints(),
+            onReviewQueueItemDismiss: id => this.dismissReviewQueueItem(id),
+            onShareAsCard: request => {
+                this.shareDetailAsCard(request.findings, sourcePath);
+            },
+        };
+    }
+
+    private readingDetailActions(payload: PageletDetailReadingPayload): PageletDetailActions {
+        const selectedFinding = (findings: readonly PageletFinding[]) => {
+            const candidate = payload.candidates.find(item => item.id === payload.selectedId);
+            const finding = findings[0];
+            if (findings.length !== 1 || !candidate || candidate.staleStatus !== "fresh"
+                || finding?.title !== candidate.title || finding.description !== candidate.body
+                || finding.sourceFile !== payload.anchorPath || !this.detailSourceIsAllowed(payload.anchorPath)
+                || !this.readingBoundaryIsCurrent(candidate)) {
+                new Notice(this.t("pagelet.reading.stale"), 4000);
+                return null;
+            }
+            return candidate;
+        };
+        return {
+            onSaveAsReviewNote: findings => {
+                const candidate = selectedFinding(findings);
+                if (candidate) return this.saveFlow.saveFindingsAsReviewNote(findings, "discover", {
+                    candidate,
+                    validate: signal => this.validateAgentInsight(candidate, signal, "action"),
+                });
+            },
+            onShareAsCard: ({ findings }) => {
+                const candidate = selectedFinding(findings);
+                if (candidate) this.openShareCard(candidate.body, payload.anchorPath);
+            },
+            onToggleHints: () => this.toggleProactiveHints(),
+        };
+    }
+
+    private detailSourceIsAllowed(sourcePath: string | undefined): boolean {
+        return Boolean(sourcePath?.endsWith(".md") && this.host.isPathAllowedForPagelet(sourcePath));
+    }
+
+    private detailFindingsForAction(
+        findings: readonly PageletFinding[],
+        sourcePath: string | undefined,
+    ): PageletFinding[] {
+        const allowed = findings.filter(finding => this.detailSourceIsAllowed(finding.sourceFile ?? sourcePath));
+        if (sourcePath && !allowed.some(finding => (finding.sourceFile ?? sourcePath) === sourcePath)) return [];
+        return allowed;
+    }
+
+    private shareDetailAsCard(
+        findings: readonly PageletFinding[],
+        sourcePath: string | undefined,
+    ): void {
+        if (sourcePath && !this.detailSourceIsAllowed(sourcePath)) {
+            new Notice(this.t("pagelet.deepDiscover.boundaryDenied"), 4000);
+            return;
+        }
+        const allowed = this.detailFindingsForAction(findings, sourcePath);
+        if (allowed.length === 0) {
+            new Notice(this.t("pagelet.notice.noFindingsToSave"), 3000);
+            return;
+        }
+        this.openShareCard(serializePageletFindings(allowed), sourcePath);
+    }
+
+    private openShareCard(content: string, sourcePath?: string): void {
+        if (content.trim().length === 0) {
+            new Notice(this.t("pagelet.notice.noFindingsToSave"), 3000);
+            return;
+        }
+        new ShareCardModal(this.host.app, {
+            content,
+            source: "pagelet",
+            sourceLabel: "PA Pagelet",
+            ...(sourcePath ? { resourceContext: { basePath: sourcePath } } : {}),
+        }).open();
+    }
+
+    private detailExtraForTab(
+        extra: PageletOpenExtra | undefined,
+        sourcePath?: string,
+        layout: PageletLayoutType = "review",
+    ): PageletDetailPayload["extra"] {
+        const detailExtra: NonNullable<PageletDetailPayload["extra"]> = {};
+        if (!extra) {
+            detailExtra.actions = this.detailActionsFor(sourcePath, layout);
+            return detailExtra;
+        }
         if (extra.connections && extra.connections.length > 0) {
             detailExtra.connections = extra.connections;
         }
@@ -2533,76 +2152,19 @@ export class PageletOrchestrator {
         if (extra.patternDetection) {
             detailExtra.patternDetection = extra.patternDetection;
         }
-        return detailExtra.connections || detailExtra.markdown !== undefined || detailExtra.contextPager || detailExtra.savedInsights || detailExtra.memoryGovernance || detailExtra.maintenanceReview || detailExtra.graphDiscovery || detailExtra.patternDetection
-            ? detailExtra
-            : undefined;
+        detailExtra.actions = this.detailActionsFor(sourcePath, layout);
+        return detailExtra;
     }
 
-    /** Share only the Panel findings that are still visible. */
-    private sharePanelAsCard(request: PanelShareCardRequest): void {
-        const panelView = this.panelView;
-        if (!panelView) return;
-
-        const visibleFindings = new Set(panelView.currentShareCardFindings);
-        const findings = request.findings.filter((finding) => visibleFindings.has(finding));
-        if (findings.length === 0) return;
-
-        const content = serializePageletFindings(findings);
-        if (content.trim().length === 0) return;
-
-        new ShareCardModal(this.host.app, {
-            content,
-            source: "pagelet",
-            sourceLabel: "PA Pagelet",
-            ...(panelView.currentPanelExtra?.sourcePath
-                ? { resourceContext: { basePath: panelView.currentPanelExtra.sourcePath } }
-                : {}),
-        }).open();
-    }
-
-    /** Save Panel findings as review note. */
-    private async saveFindingsAsReviewNote(findings: PanelFinding[]): Promise<void> {
-        await this.saveFlow.saveFindingsAsReviewNote(findings, this.currentPanelLayout);
-    }
-
-    private clearPanelSession(): void {
-        if (this.preservePanelSessionOnClose) return;
-        if (this.saveFlow.isSaveInProgress) return;
-        this.rememberPanelReadingPosition();
-        this.cancelAgentInsightHandoff();
-        this.readingIntent += 1;
-        this.readingAbortController?.abort();
-        this.readingAbortController = null;
-        this.readingRevalidationAbortController?.abort();
-        this.readingRevalidationAbortController = null;
-        this.clearReadingExpiry();
-        this.panelReading = null;
-        this.openAgentInsightCandidate = null;
-        this.currentPanelLayout = null;
+    private async saveFindingsAsReviewNote(
+        findings: PageletFinding[],
+        layout: PageletLayoutType,
+    ): Promise<void> {
+        await this.saveFlow.saveFindingsAsReviewNote(findings, layout);
     }
 
     /** Navigate to a source note by vault path. */
-    private handleSourceClick(link: string): void {
-        const file = this.host.app.vault.getAbstractFileByPath(link);
-        if (!file) return;
-        const leaf = this.host.app.workspace.getMostRecentLeaf();
-        if (leaf) void leaf.openFile(file as Parameters<WorkspaceLeaf["openFile"]>[0]);
-    }
-
-    private handleRelatedNoteClick(noteName: string, sourcePath?: string): void {
-        const file = resolveRelatedMarkdownNote(this.host.app, noteName, sourcePath);
-        if (!file) {
-            new Notice(this.t("pagelet.panel.status.relatedMissing"), 3000);
-            return;
-        }
-        const leaf = this.host.app.workspace.getMostRecentLeaf();
-        if (!leaf) return;
-        void leaf.openFile(file).then(() => {
-            new Notice(this.t("pagelet.panel.status.relatedOpened"), 2500);
-        });
-    }
-
-    private async handleResearchFinding(finding: PanelFinding): Promise<void> {
+    private async handleResearchFinding(finding: PageletFinding): Promise<void> {
         const suggestion = finding.suggestion;
         const findingText = suggestion
             ? `${suggestion.rationale}\n${suggestion.proposed_action}`
@@ -2614,48 +2176,19 @@ export class PageletOrchestrator {
         });
     }
 
-    private async handlePatternDetectionBubbleView(result: PatternDetectionResult): Promise<void> {
-        this.patternDetectionNudge = null;
-        this.patternDetectionNudgeAdmissionKey = null;
+    private async openPatternDetail(result: PatternDetectionResult): Promise<void> {
+        if (this.patternDetectionNudge !== result || !this.canShowPattern(result)) return;
+        this.setPatternDetectionNudge(null);
         const locale = getPageletUiLanguage();
         const payload: PageletDetailPayload = {
             title: pageletT("pagelet.tab.patterns.title", locale),
             content: [],
             locale,
             layoutType: "review",
-            extra: { patternDetection: result },
+            extra: this.detailExtraForTab({ patternDetection: result }),
             entryReason: "pattern-detection",
         };
         await Promise.resolve(this.host.openPageletDetailView(payload));
     }
 
-    private handlePatternDetectionBubbleDismiss(result: PatternDetectionResult): void {
-        if (!this.patternDetectionNudge || this.patternDetectionNudge.generatedAt === result.generatedAt) {
-            this.patternDetectionNudge = null;
-            this.patternDetectionNudgeAdmissionKey = null;
-        }
-    }
-
-    private handleOnboardingNudgeDismiss(nudge: OnboardingNudge): void {
-        if (!this.onboardingNudge || this.onboardingNudge.generatedAt === nudge.generatedAt) {
-            this.onboardingNudge = null;
-            this.onboardingNudgeAdmissionKey = null;
-        }
-    }
-
-    /** Handle Bubble dismiss. Hook exists for future telemetry. */
-    private handleBubbleDismiss(): void { /* no-op */ }
-}
-
-function agentInsightHandoffErrorLocaleKey(error: PageletInsightHandoffErrorKind): string {
-    switch (error) {
-        case "stale":
-            return "pagelet.panel.agentInsight.stale";
-        case "handoff-busy":
-            return "pagelet.panel.agentInsight.handoffBusy";
-        case "handoff-draft":
-            return "pagelet.panel.agentInsight.handoffDraft";
-        case "handoff-unavailable":
-            return "pagelet.panel.agentInsight.handoffUnavailable";
-    }
 }

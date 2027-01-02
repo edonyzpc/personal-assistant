@@ -1,7 +1,7 @@
 import type {
-    PanelMemoryGovernanceRecord,
-    PanelMemoryGovernanceState,
-} from "./panel/types";
+    PageletMemoryGovernanceRecord,
+    PageletMemoryGovernanceState,
+} from "./tab/detail-types";
 
 /**
  * Build the narrow Pagelet projection for claims proven to have participated
@@ -9,10 +9,10 @@ import type {
  * duplicate, malformed, or unknown IDs expose no durable Memory details.
  */
 export function buildContextualGovernedMemoryState(
-    state: PanelMemoryGovernanceState,
+    state: PageletMemoryGovernanceState,
     rawClaimIds: unknown,
-): PanelMemoryGovernanceState {
-    const empty: PanelMemoryGovernanceState = {
+): PageletMemoryGovernanceState {
+    const empty: PageletMemoryGovernanceState = {
         governanceMode: "effect_based",
         contextual: true,
         records: [],
@@ -22,14 +22,14 @@ export function buildContextualGovernedMemoryState(
     const claimIds = readExactGovernedMemoryClaimIds(rawClaimIds);
     if (!claimIds || claimIds.length === 0) return empty;
 
-    const recordsById = new Map<string, PanelMemoryGovernanceRecord | null>();
+    const recordsById = new Map<string, PageletMemoryGovernanceRecord | null>();
     for (const record of state.records) {
         const id = typeof record?.id === "string" ? record.id : "";
         if (!id || id !== id.trim()) continue;
         recordsById.set(id, recordsById.has(id) ? null : record);
     }
 
-    const records: PanelMemoryGovernanceRecord[] = [];
+    const records: PageletMemoryGovernanceRecord[] = [];
     for (const claimId of claimIds) {
         const record = recordsById.get(claimId);
         if (!record

@@ -14,14 +14,14 @@
  *
  * Why "first card" not "latest":
  *  - The SDD §9.1 command name is "Pagelet: focus latest suggestion",
- *    but the suggestion panel renders cards in DOM order with the
+ *    but the suggestion detail view renders cards in DOM order with the
  *    newest at the TOP (typical review queue). "First in DOM" ==
  *    "latest produced" — the two read the same.
- *  - If the panel is ever reordered, we can keep the command intent
+ *  - If the detail view is ever reordered, we can keep the command intent
  *    by overriding `findFirstCard` in tests / config.
  *
  * Why not directly call `view.containerEl.focus()`:
- *  - That would dump focus onto the panel itself, not into a card.
+ *  - That would dump focus onto the detail view itself, not into a card.
  *  - Screen readers would announce "Pagelet suggestions, region" and
  *    nothing more. Landing inside a button (Accept / Dismiss / source
  *    chip) immediately exposes the actionable content.
@@ -217,7 +217,7 @@ function defaultGetSearchRoot(): PageletQueryRoot | null {
 
 function defaultFocus(el: PageletFocusableElement): void {
     // `preventScroll: true` keeps the editor from jumping when focus
-    // lands inside the panel — minor a11y comfort that mirrors the
+    // lands inside the detail view — minor a11y comfort that mirrors the
     // SDD §9.1 "默认不抢焦点" intent (we DO take focus, but quietly).
     try {
         el.focus({ preventScroll: true });

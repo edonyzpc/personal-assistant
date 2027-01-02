@@ -187,12 +187,10 @@ type Fixture = {
     doc: FakeDocument;
     root: FakeElement;
     view: PetView;
-    onToggleBubble: jest.Mock;
+    onOpenDetail: jest.Mock;
     onCapture: jest.Mock;
-    onReview: jest.Mock;
     onDiscover: jest.Mock;
     onShare: jest.Mock;
-    onWillOpen: jest.Mock;
     onClosed: jest.Mock;
 };
 
@@ -209,21 +207,17 @@ function withFixture(
         value: doc as unknown as Document,
     });
     const root = doc.createElement();
-    const onToggleBubble = jest.fn();
+    const onOpenDetail = jest.fn();
     const onCapture = jest.fn();
-    const onReview = jest.fn();
     const onDiscover = jest.fn();
     const onShare = jest.fn();
-    const onWillOpen = jest.fn();
     const onClosed = jest.fn();
     const view = new PetView({
         callbacks: {
-            onToggleBubble,
+            onOpenDetail,
             onQuickCaptureOpen: onCapture,
-            onReviewCurrentNote: onReview,
-            onDiscoverConnections: onDiscover,
+            onDiscover,
             onShareCard: onShare,
-            onActionRingWillOpen: onWillOpen,
             onActionRingClosed: onClosed,
         },
         getLocale: () => "zh",
@@ -260,12 +254,10 @@ function withFixture(
             doc,
             root,
             view,
-            onToggleBubble,
+            onOpenDetail,
             onCapture,
-            onReview,
             onDiscover,
             onShare,
-            onWillOpen,
             onClosed,
         });
     } finally {
@@ -325,7 +317,7 @@ describe("Pet Action Ring public lifecycle", () => {
     });
 
     it("uses a stable accessible group, fixed action order, and first-item focus", () => {
-        withFixture(({ doc, root, view, onWillOpen, onClosed }) => {
+        withFixture(({ doc, root, view, onClosed }) => {
             view.openActionRing();
             const ring = ringOf(root);
             const firstId = ring.id;
@@ -334,15 +326,14 @@ describe("Pet Action Ring public lifecycle", () => {
             expect(ring.getAttribute("role")).toBe("group");
             expect(ring.getAttribute("aria-label")).toBe("拾页操作");
             expect(ring.children.map((item) => item.getAttribute("aria-label"))).toEqual([
-                "随手记下",
-                "审阅",
-                "发现关联",
-                "分享为卡片",
+                "速记",
+                "发现",
+                "分享",
             ]);
             expect(ring.children.map((item) => (
                 item.children.find((child) => child.className === "pa-pagelet-action-ring-label")
                     ?.textContent
-            ))).toEqual(["随手记下", "审阅", "发现关联", "分享为卡片"]);
+            ))).toEqual(["速记", "发现", "分享"]);
             const icons = ring.children.map((item) =>
                 item.children.find((child) => child.getAttribute("class") === "svg-icon")
             );
@@ -351,18 +342,15 @@ describe("Pet Action Ring public lifecycle", () => {
                 return path?.getAttribute("d") ?? "";
             });
             expect(paths.every((path) => path.length > 0)).toBe(true);
-            expect(new Set(paths).size).toBe(4);
+            expect(new Set(paths).size).toBe(3);
             expect(icons.map((icon) => icon?.getAttribute("aria-hidden"))).toEqual([
                 "true",
                 "true",
                 "true",
-                "true",
             ]);
-            expect(ring.children).toHaveLength(4);
+            expect(ring.children).toHaveLength(3);
             expect(doc.activeElement).toBe(ring.children[0]);
             expect(root.getAttribute("aria-expanded")).toBe("true");
-            expect(onWillOpen).toHaveBeenCalledTimes(1);
-
             view.closeActionRing(true);
             expect(view.actionRingOpen).toBe(false);
             expect(root.getAttribute("aria-expanded")).toBe("false");
@@ -375,7 +363,7 @@ describe("Pet Action Ring public lifecycle", () => {
     });
 
     it("closes before each action, executes exactly once, and leaves focus to the target", () => {
-        withFixture(({ doc, root, view, onCapture, onToggleBubble, onClosed }) => {
+        withFixture(({ doc, root, view, onCapture, onOpenDetail, onClosed }) => {
             onCapture.mockImplementation(() => {
                 expect(view.actionRingOpen).toBe(false);
                 expect(onClosed).toHaveBeenCalledWith("action");
@@ -387,7 +375,7 @@ describe("Pet Action Ring public lifecycle", () => {
 
             expect(view.actionRingOpen).toBe(false);
             expect(onCapture).toHaveBeenCalledTimes(1);
-            expect(onToggleBubble).not.toHaveBeenCalled();
+            expect(onOpenDetail).not.toHaveBeenCalled();
             expect(onClosed).toHaveBeenCalledWith("action");
             expect(doc.activeElement).toBe(capture);
             expect(root.focusCount).toBe(0);
@@ -395,7 +383,7 @@ describe("Pet Action Ring public lifecycle", () => {
     });
 
     it("refreshes the inactivity timer when a long press repeats while open", () => {
-        withFixture(({ doc, root, view, onWillOpen, onClosed }) => {
+        withFixture(({ doc, root, view, onClosed }) => {
             view.openActionRing();
             jest.advanceTimersByTime(2000);
             root.dispatch("pointerdown", {
@@ -415,7 +403,6 @@ describe("Pet Action Ring public lifecycle", () => {
             });
             root.dispatch("click");
 
-            expect(onWillOpen).toHaveBeenCalledTimes(1);
             doc.createElement().focus();
             jest.advanceTimersByTime(2999);
             expect(view.actionRingOpen).toBe(true);
@@ -445,7 +432,7 @@ describe("Pet Action Ring public lifecycle", () => {
     });
 
     it("supports unconditional context keys and passive Escape/outside close", () => {
-        withFixture(({ doc, root, view, onToggleBubble, onWillOpen }) => {
+        withFixture(({ doc, root, view, onOpenDetail }) => {
             root.dispatch("keydown", { key: "F10", shiftKey: true });
             expect(view.actionRingOpen).toBe(true);
             ringOf(root).children[0].dispatch("keydown", { key: "Escape" });
@@ -461,8 +448,7 @@ describe("Pet Action Ring public lifecycle", () => {
             expect(doc.activeElement).not.toBe(root);
             jest.advanceTimersByTime(0);
             expect(doc.activeElement).toBe(root);
-            expect(onWillOpen).toHaveBeenCalledTimes(2);
-            expect(onToggleBubble).not.toHaveBeenCalled();
+            expect(onOpenDetail).not.toHaveBeenCalled();
             expect(doc.listenerCount("pointerdown")).toBe(0);
         });
     });
@@ -484,7 +470,7 @@ describe("Pet Action Ring public lifecycle", () => {
 
 describe("Pet root gesture ownership", () => {
     it("runs a short pointer activation once and permanently cancels a crossed trajectory", () => {
-        withFixture(({ root, onToggleBubble }) => {
+        withFixture(({ root, onOpenDetail }) => {
             root.dispatch("pointerdown", {
                 button: 0,
                 pointerId: 1,
@@ -500,7 +486,7 @@ describe("Pet root gesture ownership", () => {
                 clientY: 8,
             });
             root.dispatch("click");
-            expect(onToggleBubble).toHaveBeenCalledTimes(1);
+            expect(onOpenDetail).toHaveBeenCalledTimes(1);
 
             root.dispatch("pointerdown", {
                 button: 0,
@@ -529,23 +515,23 @@ describe("Pet root gesture ownership", () => {
                 clientY: 0,
             });
             root.dispatch("click");
-            expect(onToggleBubble).toHaveBeenCalledTimes(1);
+            expect(onOpenDetail).toHaveBeenCalledTimes(1);
         });
     });
 
     it("runs single-touch once while suppressing its synthetic click", () => {
-        withFixture(({ root, onToggleBubble }) => {
+        withFixture(({ root, onOpenDetail }) => {
             const touch = { identifier: 7, clientX: 20, clientY: 20 };
             root.dispatch("touchstart", { touches: [touch] });
             root.dispatch("touchend", { touches: [], changedTouches: [touch] });
             root.dispatch("click");
 
-            expect(onToggleBubble).toHaveBeenCalledTimes(1);
+            expect(onOpenDetail).toHaveBeenCalledTimes(1);
         });
     });
 
     it("cancels hold on a second touch, pointer leave, and unmount", () => {
-        withFixture(({ root, view, onToggleBubble }) => {
+        withFixture(({ root, view, onOpenDetail }) => {
             const first = { identifier: 1, clientX: 0, clientY: 0 };
             const second = { identifier: 2, clientX: 2, clientY: 0 };
             root.dispatch("touchstart", { touches: [first] });
@@ -563,7 +549,7 @@ describe("Pet root gesture ownership", () => {
             });
             root.dispatch("pointerleave", { pointerId: 3 });
             root.dispatch("click");
-            expect(onToggleBubble).not.toHaveBeenCalled();
+            expect(onOpenDetail).not.toHaveBeenCalled();
 
             root.dispatch("pointerdown", {
                 button: 0,
@@ -582,7 +568,7 @@ describe("Pet root gesture ownership", () => {
     });
 
     it("permanently cancels pointer/touch gestures after a second pointer or cancel event", () => {
-        withFixture(({ root, view, onToggleBubble, onWillOpen }) => {
+        withFixture(({ root, view, onOpenDetail }) => {
             root.dispatch("pointerdown", {
                 button: 0,
                 pointerId: 1,
@@ -632,8 +618,7 @@ describe("Pet root gesture ownership", () => {
             root.dispatch("touchend", { touches: [], changedTouches: [touch] });
             root.dispatch("click");
 
-            expect(onToggleBubble).not.toHaveBeenCalled();
-            expect(onWillOpen).not.toHaveBeenCalled();
+            expect(onOpenDetail).not.toHaveBeenCalled();
             expect(view.actionRingOpen).toBe(false);
         });
     });
@@ -643,7 +628,7 @@ describe("Pet root gesture ownership", () => {
         "pointercancel",
         "pointerleave",
     ] as const)("rolls back a newly opened Ring when %s cancels the hold before release", (eventType) => {
-        withFixture(({ doc, root, view, onToggleBubble, onWillOpen, onClosed }) => {
+        withFixture(({ doc, root, view, onOpenDetail, onClosed }) => {
             root.dispatch("pointerdown", {
                 button: 0,
                 pointerId: 1,
@@ -673,9 +658,8 @@ describe("Pet root gesture ownership", () => {
             jest.advanceTimersByTime(0);
 
             expect(view.actionRingOpen).toBe(false);
-            expect(onWillOpen).toHaveBeenCalledTimes(1);
             expect(onClosed).toHaveBeenCalledTimes(1);
-            expect(onToggleBubble).not.toHaveBeenCalled();
+            expect(onOpenDetail).not.toHaveBeenCalled();
             expect(doc.activeElement).toBe(root);
             expect(doc.listenerCount("pointerdown")).toBe(0);
         });
@@ -685,7 +669,7 @@ describe("Pet root gesture ownership", () => {
         "touchmove",
         "touchcancel",
     ] as const)("rolls back a newly opened Ring when %s cancels the touch hold before release", (eventType) => {
-        withFixture(({ doc, root, view, onToggleBubble, onWillOpen, onClosed }) => {
+        withFixture(({ doc, root, view, onOpenDetail, onClosed }) => {
             const touch = { identifier: 1, clientX: 0, clientY: 0 };
             root.dispatch("touchstart", { touches: [touch] });
             jest.advanceTimersByTime(520);
@@ -709,9 +693,8 @@ describe("Pet root gesture ownership", () => {
             jest.advanceTimersByTime(0);
 
             expect(view.actionRingOpen).toBe(false);
-            expect(onWillOpen).toHaveBeenCalledTimes(1);
             expect(onClosed).toHaveBeenCalledTimes(1);
-            expect(onToggleBubble).not.toHaveBeenCalled();
+            expect(onOpenDetail).not.toHaveBeenCalled();
             expect(doc.activeElement).toBe(root);
             expect(doc.listenerCount("pointerdown")).toBe(0);
             expect(doc.listenerCount("touchstart")).toBe(0);
@@ -719,7 +702,7 @@ describe("Pet root gesture ownership", () => {
     });
 
     it("cancels the root hold when a second pointer or touch starts outside the Pet", () => {
-        withFixture(({ doc, root, view, onToggleBubble, onWillOpen }) => {
+        withFixture(({ doc, root, view, onOpenDetail }) => {
             root.dispatch("pointerdown", {
                 button: 0,
                 pointerId: 1,
@@ -755,8 +738,7 @@ describe("Pet root gesture ownership", () => {
             root.dispatch("touchend", { touches: [], changedTouches: [first] });
             root.dispatch("click");
 
-            expect(onToggleBubble).not.toHaveBeenCalled();
-            expect(onWillOpen).not.toHaveBeenCalled();
+            expect(onOpenDetail).not.toHaveBeenCalled();
             expect(view.actionRingOpen).toBe(false);
             expect(doc.listenerCount("pointerdown")).toBe(0);
             expect(doc.listenerCount("touchstart")).toBe(0);
@@ -764,7 +746,7 @@ describe("Pet root gesture ownership", () => {
     });
 
     it("closes a Ring if a second pointer lands before the opening hold is released", () => {
-        withFixture(({ doc, root, view, onToggleBubble, onWillOpen, onClosed }) => {
+        withFixture(({ doc, root, view, onOpenDetail, onClosed }) => {
             root.dispatch("pointerdown", {
                 button: 0,
                 pointerId: 1,
@@ -796,16 +778,15 @@ describe("Pet root gesture ownership", () => {
             jest.advanceTimersByTime(0);
 
             expect(view.actionRingOpen).toBe(false);
-            expect(onWillOpen).toHaveBeenCalledTimes(1);
             expect(onClosed).toHaveBeenCalledTimes(1);
-            expect(onToggleBubble).not.toHaveBeenCalled();
+            expect(onOpenDetail).not.toHaveBeenCalled();
             expect(doc.listenerCount("pointerdown")).toBe(0);
             expect(doc.activeElement).toBe(root);
         });
     });
 
     it("keeps an existing Ring open when a repeated hold is cancelled by a second pointer", () => {
-        withFixture(({ doc, root, view, onToggleBubble, onWillOpen, onClosed }) => {
+        withFixture(({ doc, root, view, onOpenDetail, onClosed }) => {
             view.openActionRing();
             root.dispatch("pointerdown", {
                 button: 0,
@@ -837,9 +818,8 @@ describe("Pet root gesture ownership", () => {
             root.dispatch("click");
 
             expect(view.actionRingOpen).toBe(true);
-            expect(onWillOpen).toHaveBeenCalledTimes(1);
             expect(onClosed).not.toHaveBeenCalled();
-            expect(onToggleBubble).not.toHaveBeenCalled();
+            expect(onOpenDetail).not.toHaveBeenCalled();
             expect(doc.listenerCount("pointerdown")).toBe(1);
         });
     });
@@ -850,9 +830,8 @@ describe("Pet Action Ring localization and layout contracts", () => {
         expect(getPetActionRingLabels("en")).toEqual({
             ariaLabel: "Pagelet actions",
             capture: "Capture",
-            review: "Review",
-            discover: "Discover",
-            shareCard: "Share as card",
+            discover: "Discovery",
+            shareCard: "Share",
         });
         expect(getPetActionRingLabels("zh").ariaLabel).toBe("拾页操作");
     });
@@ -895,13 +874,12 @@ describe("Pet Action Ring localization and layout contracts", () => {
     });
 
     it("places a bottom-corner iPhone fallback column above the Pet", () => {
-        const viewport = { left: 0, top: 0, width: 390, height: 844 };
-        const anchor = { left: 338, top: 792, width: 44, height: 44 };
+        const viewport = { left: 0, top: 0, width: 260, height: 844 };
+        const anchor = { left: 208, top: 792, width: 44, height: 44 };
         const sizes = [
             { width: 82, height: 44 },
             { width: 78, height: 44 },
             { width: 94, height: 44 },
-            { width: 136, height: 44 },
         ];
 
         const positions = computeActionRingLayout({
@@ -913,12 +891,12 @@ describe("Pet Action Ring localization and layout contracts", () => {
             mobileToolbarMounted: false,
         });
 
-        expect(positions).toHaveLength(4);
+        expect(positions).toHaveLength(3);
         positions.forEach((position, index) => {
             const size = sizes[index]!;
             expect(position.top + size.height).toBeLessThanOrEqual(anchor.top - 8);
             expect(position.left).toBeGreaterThanOrEqual(8);
-            expect(position.left + size.width).toBeLessThanOrEqual(382);
+            expect(position.left + size.width).toBeLessThanOrEqual(252);
         });
     });
 
@@ -1026,7 +1004,7 @@ describe("Pet Action Ring localization and layout contracts", () => {
         "top-right",
         "bottom-right",
         "bottom-left",
-    ] as const)("keeps four labelled desktop actions on the inward %s arc", (corner) => {
+    ] as const)("keeps three labelled desktop actions on the inward %s arc", (corner) => {
         const viewport = { left: 0, top: 0, width: 1024, height: 768 };
         const anchor = {
             left: corner.endsWith("right") ? 944 : 24,
@@ -1038,7 +1016,6 @@ describe("Pet Action Ring localization and layout contracts", () => {
             { width: 96, height: 44 },
             { width: 88, height: 44 },
             { width: 104, height: 44 },
-            { width: 136, height: 44 },
         ];
         const positions = computeActionRingLayout({
             viewport,
@@ -1064,8 +1041,8 @@ describe("Pet Action Ring localization and layout contracts", () => {
         const uniqueLefts = new Set(positions.map((position) => position.left)).size;
         const uniqueTops = new Set(positions.map((position) => position.top)).size;
         // A row or column still fits the viewport, but loses the inward arc.
-        expect(uniqueLefts).toBeGreaterThan(2);
-        expect(uniqueTops).toBeGreaterThan(2);
+        expect(uniqueLefts).toBeGreaterThan(1);
+        expect(uniqueTops).toBeGreaterThan(1);
     });
 
     it("uses available inward space for enlarged desktop labels", () => {
@@ -1073,7 +1050,6 @@ describe("Pet Action Ring localization and layout contracts", () => {
             { width: 190, height: 72 },
             { width: 180, height: 72 },
             { width: 200, height: 72 },
-            { width: 250, height: 72 },
         ];
         const viewport = { left: 0, top: 0, width: 1400, height: 1000 };
         const positions = computeActionRingLayout({
@@ -1085,8 +1061,8 @@ describe("Pet Action Ring localization and layout contracts", () => {
         });
 
         expectActionRingInsideViewport(positions, items, viewport);
-        expect(new Set(positions.map((position) => position.left)).size).toBeGreaterThan(2);
-        expect(new Set(positions.map((position) => position.top)).size).toBeGreaterThan(2);
+        expect(new Set(positions.map((position) => position.left)).size).toBeGreaterThan(1);
+        expect(new Set(positions.map((position) => position.top)).size).toBeGreaterThan(1);
     });
 
     it.each([
@@ -1102,7 +1078,7 @@ describe("Pet Action Ring localization and layout contracts", () => {
             width: 56,
             height: 56,
         };
-        const items = Array.from({ length: 4 }, () => ({ width: 44, height: 44 }));
+        const items = Array.from({ length: 3 }, () => ({ width: 44, height: 44 }));
         const positions = computeActionRingLayout({
             viewport,
             anchor,
@@ -1112,26 +1088,25 @@ describe("Pet Action Ring localization and layout contracts", () => {
         });
 
         expectActionRingInsideViewport(positions, items, viewport);
-        expect(new Set(positions.map((position) => position.left)).size).toBeGreaterThan(2);
-        expect(new Set(positions.map((position) => position.top)).size).toBeGreaterThan(2);
+        expect(new Set(positions.map((position) => position.left)).size).toBeGreaterThan(1);
+        expect(new Set(positions.map((position) => position.top)).size).toBeGreaterThan(1);
         const anchorCenterX = anchor.left + anchor.width / 2;
         const anchorCenterY = anchor.top + anchor.height / 2;
         positions.forEach((position) => {
-            // Four 44px targets on a 90° arc need about 128px to clear the middle pair.
+            // Three 44px targets stay on a compact inward arc.
             expect(Math.hypot(
                 position.left + 22 - anchorCenterX,
                 position.top + 22 - anchorCenterY,
-            )).toBeLessThanOrEqual(136);
+            )).toBeLessThanOrEqual(72);
         });
     });
 
-    it("keeps four full phone labels in one row when they fit", () => {
+    it("keeps three full phone labels in one row when they fit", () => {
         const viewport = { left: 0, top: 0, width: 430, height: 932 };
         const items = [
             { width: 82, height: 44 },
             { width: 78, height: 44 },
             { width: 94, height: 44 },
-            { width: 136, height: 44 },
         ];
         const positions = computeActionRingLayout({
             viewport,
@@ -1145,13 +1120,12 @@ describe("Pet Action Ring localization and layout contracts", () => {
         expectActionRingInsideViewport(positions, items, viewport);
     });
 
-    it("stacks four full phone labels vertically when a row cannot fit", () => {
-        const viewport = { left: 0, top: 0, width: 390, height: 844 };
+    it("stacks three full phone labels vertically when a row cannot fit", () => {
+        const viewport = { left: 0, top: 0, width: 260, height: 844 };
         const items = [
             { width: 82, height: 44 },
             { width: 78, height: 44 },
             { width: 94, height: 44 },
-            { width: 136, height: 44 },
         ];
         const positions = computeActionRingLayout({
             viewport,
@@ -1162,7 +1136,7 @@ describe("Pet Action Ring localization and layout contracts", () => {
         });
 
         expect(new Set(positions.map((position) => position.left)).size).toBe(1);
-        expect(new Set(positions.map((position) => position.top)).size).toBe(4);
+        expect(new Set(positions.map((position) => position.top)).size).toBe(3);
         expectActionRingInsideViewport(positions, items, viewport);
     });
 

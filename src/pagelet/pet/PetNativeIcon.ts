@@ -22,11 +22,12 @@ const NUDGE_BADGES = {
 const iconCache = new Map<string, string>();
 
 export function getNativePetIconKey(visual: PetNativeNavbarVisualState): string {
-    return visual.isError
+    const key = visual.isError
         ? "error"
         : visual.state === "working"
             ? `working:${visual.taskKind}`
             : visual.state;
+    return visual.unread ? `${key}:unread` : key;
 }
 
 export function getNativePetIcon(
@@ -53,7 +54,9 @@ export function getNativePetIcon(
         ctx.fill();
     };
     const state = visual.isError ? "error" : visual.state;
-    const nudgeBadge = frame === "dip" || frame === "rise" || frame === "rebound"
+    // Only the nudge reminder animates the badge; unread stays at the static spot.
+    const nudgeBadge = state === "nudge"
+        && (frame === "dip" || frame === "rise" || frame === "rebound")
         ? NUDGE_BADGES[frame]
         : NUDGE_BADGES.static;
     const [nudgeY, nudgeRadius] = nudgeBadge;
@@ -80,7 +83,7 @@ export function getNativePetIcon(
             ? "M7.1 12.3q1.25 1.05 2.5 0 M12.4 12.3q1.25 1.05 2.5 0"
             : FACES[state]);
     }
-    if (state === "nudge") {
+    if (state === "nudge" || visual.unread === true) {
         ctx.globalCompositeOperation = "destination-out";
         dot(18.85, nudgeY, nudgeRadius + 1.22);
         ctx.globalCompositeOperation = "source-over";

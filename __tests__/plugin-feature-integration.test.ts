@@ -30,7 +30,6 @@ const createDependencies = () => {
         createOrchestrator: () => orchestrator as never,
         stopDeepDiscover: () => order.push("stop-deep"),
         disposeDeepDiscoverFeatureResources: () => order.push("dispose-deep"),
-        invalidateRetainedReviewLimiter: () => order.push("invalidate-review"),
         createRuntime: () => runtime as never,
         log: jest.fn(),
     };
@@ -77,7 +76,6 @@ describe("PageletFeatureIntegration", () => {
             "stop-deep",
             "destroy-orchestrator",
             "dispose-runtime",
-            "invalidate-review",
             "dispose-deep",
         ]);
     });
@@ -97,7 +95,6 @@ describe("PageletFeatureIntegration", () => {
         expect(harness.order.slice(3)).toEqual([
             "destroy-orchestrator",
             "dispose-runtime",
-            "invalidate-review",
             "dispose-deep",
         ]);
     });

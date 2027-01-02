@@ -91,13 +91,72 @@ describe("pageletT lookup", () => {
         expect(zh).toContain("另行删除对应消息或对话");
     });
 
-    it("localizes the visible Share Card action and its local feedback", () => {
-        expect(pageletT("pagelet.pet.actionRing.shareCard", "en")).toBe("Share as card");
-        expect(pageletT("pagelet.pet.actionRing.shareCard", "zh")).toBe("分享为卡片");
+    it("localizes the visible Capture / Discovery / Share actions and their local feedback", () => {
+        expect(pageletT("pagelet.pet.actionRing.capture", "en")).toBe("Capture");
+        expect(pageletT("pagelet.pet.actionRing.discover", "en")).toBe("Discovery");
+        expect(pageletT("pagelet.pet.actionRing.shareCard", "en")).toBe("Share");
+        expect(pageletT("pagelet.pet.actionRing.capture", "zh")).toBe("速记");
+        expect(pageletT("pagelet.pet.actionRing.discover", "zh")).toBe("发现");
+        expect(pageletT("pagelet.pet.actionRing.shareCard", "zh")).toBe("分享");
+        expect(pageletT("pagelet.pet.hold.discover", "en")).toBe("Discovery");
+        expect(pageletT("pagelet.pet.hold.discover", "zh")).toBe("发现");
         expect(pageletT("pagelet.notice.shareCardNoMarkdown", "en")).toContain("Markdown");
         expect(pageletT("pagelet.notice.shareCardNoMarkdown", "zh")).toContain("Markdown");
         expect(pageletT("pagelet.notice.shareCardEmpty", "en")).toContain("select text");
         expect(pageletT("pagelet.notice.shareCardEmpty", "zh")).toContain("选择文字");
+    });
+
+    it("uses one Discovery action across the command, detail and save copy", () => {
+        expect(pageletT("pagelet.command.startDiscovery", "en")).toBe("Pagelet: Start discovery");
+        expect(pageletT("pagelet.command.startDiscovery", "zh")).toBe("拾页：开始发现");
+        expect(pageletT("pagelet.reading.discover", "en")).toBe("Start discovery");
+        expect(pageletT("pagelet.reading.discover", "zh")).toBe("开始发现");
+        expect(pageletT("pagelet.detail.needsSetup", "en")).toContain("start discovery");
+        expect(pageletT("pagelet.detail.needsSetup", "zh")).toContain("开始发现");
+        expect(pageletT("pagelet.detail.readyEmptyTeaching", "en")).toBe("Press and hold Pagelet for Capture, Discovery or Share.");
+        expect(pageletT("pagelet.detail.readyEmptyTeaching", "zh")).toBe("长按拾页，选择速记、发现或分享。");
+        expect(pageletT("pagelet.detail.save", "en")).toBe("Save discovery");
+        expect(pageletT("pagelet.detail.save", "zh")).toBe("保存发现");
+        expect(pageletT("pagelet.preview.confirm", "en")).toBe("Save discovery");
+        expect(pageletT("pagelet.preview.confirm", "zh")).toBe("保存发现");
+        expect(pageletT("pagelet.detail.status.reviewingCurrent", "en")).toBe("Discovering insights and connections...");
+        expect(pageletT("pagelet.detail.status.reviewingCurrent", "zh")).toBe("正在发现洞察与关联…");
+        expect(pageletT("pagelet.pet.task.discovery", "en")).toContain("insights and connections");
+        expect(pageletT("pagelet.pet.task.discovery", "zh")).toContain("洞察与关联");
+    });
+
+    it("localizes the approved reading delivery, stop and retention copy", () => {
+        expect(pageletT("pagelet.reading.showNew", "en")).toBe("View new insights");
+        expect(pageletT("pagelet.reading.showNew", "zh")).toBe("查看新洞察");
+        expect(pageletT("pagelet.reading.unread", "en", { count: 2 })).toBe("New insights: 2");
+        expect(pageletT("pagelet.reading.unread", "zh", { count: 2 })).toBe("2 条新洞察");
+        expect(pageletT("pagelet.reading.unreadShort", "en", { count: 2 })).toBe("New 2");
+        expect(pageletT("pagelet.reading.unreadShort", "zh", { count: 2 })).toBe("新 2");
+        expect(pageletT("pagelet.reading.exploring", "en")).toBe("Exploring");
+        expect(pageletT("pagelet.reading.exploring", "zh")).toBe("正在探索");
+        expect(pageletT("pagelet.reading.stop", "en")).toBe("Stop");
+        expect(pageletT("pagelet.reading.stop", "zh")).toBe("停止");
+        expect(pageletT("pagelet.reading.stoppedRetained", "en", { count: 3 }))
+            .toBe("Stopped. Kept 3 on this device.");
+        expect(pageletT("pagelet.reading.stoppedRetained", "zh", { count: 3 }))
+            .toBe("已停止，已保留 3 条洞察。");
+        expect(pageletT("pagelet.reading.retentionFailed", "en")).toContain("couldn't be kept");
+        expect(pageletT("pagelet.reading.retentionFailed", "zh")).toContain("未能保留");
+    });
+
+    it("keeps the retained review task and drops the retired entry keys", () => {
+        expect(pageletT("pagelet.pet.task.review", "en")).not.toBe("pagelet.pet.task.review");
+        expect(pageletT("pagelet.pet.task.review", "zh")).not.toBe("pagelet.pet.task.review");
+        for (const key of [
+            "pagelet.pet.task.connection",
+            "pagelet.pet.actionRing.review",
+            "pagelet.pet.hold.review",
+            "pagelet.command.discoverConnections",
+            "pagelet.detail.action.reviewCurrent",
+        ]) {
+            expect(pageletT(key, "en")).toBe(key);
+            expect(pageletT(key, "zh")).toBe(key);
+        }
     });
 
     it("fully discloses Pagelet provider first use in English and Chinese", () => {

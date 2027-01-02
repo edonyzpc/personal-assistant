@@ -86,7 +86,7 @@ export interface SuggestionCardProps {
     onDismiss?: (suggestion: PageletSuggestion) => void;
     /**
      * Related-note click handler. The card forwards the raw model string
-     * (often a wikilink-looking value); the Pagelet panel decides how to
+     * (often a wikilink-looking value); the Pagelet detail view decides how to
      * resolve it against Obsidian metadata.
      */
     onRelatedNoteClick?: (noteName: string, suggestion: PageletSuggestion) => void;

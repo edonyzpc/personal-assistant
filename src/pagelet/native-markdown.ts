@@ -7,6 +7,8 @@ import { el } from './dom-utils';
 export class PageletNativeMarkdown {
     readonly controls: HTMLElement;
     private readonly bridge: NativeMarkdownBridge;
+    private readonly decorate: ((host: HTMLElement) => void) | undefined;
+    private publishedBuffer: HTMLElement | null = null;
     private disposed = false;
 
     constructor(readonly host: HTMLElement, options: {
@@ -15,6 +17,8 @@ export class PageletNativeMarkdown {
         visible: boolean;
         fallback(host: HTMLElement, markdown: string): void;
         onLayout(): void;
+        /** Display-only DOM adjustment after each published render. */
+        decorate?: (host: HTMLElement) => void;
     }) {
         this.controls = el('div', 'pa-pagelet-native-update');
         this.controls.hidden = true;
@@ -39,12 +43,17 @@ export class PageletNativeMarkdown {
             renderError: (prepared, buffer) => { buffer.textContent = prepared.markdown; },
             shouldFallback: () => true,
             canPublish: () => !this.disposed,
-            onPublish: () => options.onLayout(),
+            onPublish: (_prepared, buffer) => {
+                this.publishedBuffer = buffer;
+                options.decorate?.(buffer);
+                options.onLayout();
+            },
             onStateChange: state => {
                 this.controls.hidden = !state.updateAvailable || state.disposed;
                 if (!state.rendering && !state.disposed) options.onLayout();
             },
         });
+        this.decorate = options.decorate;
         this.setVisible(options.visible);
     }
 
@@ -53,10 +62,13 @@ export class PageletNativeMarkdown {
     }
 
     isReady(): boolean { return !this.bridge.getState().rendering; }
+    /** Reapply display-only adjustments when the source mapping changed without new Markdown. */
+    refresh(): void { if (this.publishedBuffer) this.decorate?.(this.publishedBuffer); }
     setVisible(visible: boolean): void { this.bridge.setDisplayPaused('view', !visible); }
     rebindDocument(): void { this.bridge.rebindDocument(this.host.ownerDocument); }
     dispose(): void {
         this.disposed = true;
+        this.publishedBuffer = null;
         this.bridge.dispose();
         this.controls.remove();
     }

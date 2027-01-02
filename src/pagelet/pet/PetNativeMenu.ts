@@ -65,7 +65,7 @@ function buildMenu(
     onAction: (action: PetActionItem) => void,
 ): Menu {
     const menu = new Menu() as QuickMenu;
-    const quick = actions.length === 4
+    const quick = actions.length === 3
         && actions.every((action) => Boolean(action.quickTitle))
         && menu.useNativeMenu === true
         && Array.isArray(menu.items)
@@ -80,12 +80,12 @@ function buildMenu(
     try {
         addMenuItems(menu, actions, onAction, true);
         const cells = menu.items.slice();
-        if (cells.length !== 4) {
+        if (cells.length !== 3) {
             throw new Error("Native quick menu items are unavailable.");
         }
 
         menu.addSeparator();
-        if (menu.items.length !== 5) {
+        if (menu.items.length !== 4) {
             throw new Error("Native menu separator is unavailable.");
         }
         const split = menu.items.pop();
@@ -95,7 +95,7 @@ function buildMenu(
 
         const originalSort = menu.sort;
         menu.sort = () => {
-            // The host sorts before presentation; give it only the four cells.
+            // The host sorts before presentation; give it only the three cells.
             const splitIndex = menu.items.indexOf(split);
             if (splitIndex >= 0) menu.items.splice(splitIndex, 1);
 
@@ -112,7 +112,9 @@ function buildMenu(
                 throw new QuickMenuSortError();
             }
             menu.items.splice(2, 0, split);
-            // Keep split until pick so later host sorts can regroup it again.
+            // Two cells then the separator keep a balanced 2+1 native grid for
+            // three actions. Keep split until pick so later host sorts can
+            // regroup it again.
         };
         return menu;
     } catch {

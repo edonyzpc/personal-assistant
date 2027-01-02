@@ -15,9 +15,13 @@ async function settingsPreflight(settings: Record<string, unknown>, extraCommand
                 adapter: { write: async (_path: string, content: string) => { report = JSON.parse(content); } },
             },
             commands: {
-                commands: { 'personal-assistant:pa-pagelet:discover-connections': {}, ...extraCommands },
+                commands: {
+                    'personal-assistant:pa-pagelet:open-detail': {},
+                    'personal-assistant:pa-pagelet:discover-connections': {},
+                    ...extraCommands,
+                },
                 // This test covers the executable settings preflight. Real
-                // panel and Memory behavior are covered by the App smoke gate.
+                // Detail and Memory behavior are covered by the App smoke gate.
                 executeCommandById: () => { throw new Error('End of settings preflight fixture.'); },
             },
         },
@@ -35,6 +39,12 @@ describe('Pagelet smoke settings preflight', () => {
         }));
         expect(checks).toContainEqual(expect.objectContaining({
             name: 'Command registered: pa-pagelet:discover-connections', status: 'PASS',
+        }));
+        expect(checks).toContainEqual(expect.objectContaining({
+            name: 'Command registered: pa-pagelet:open-detail', status: 'PASS',
+        }));
+        expect(checks).toContainEqual(expect.objectContaining({
+            name: 'Retired command absent: pa-pagelet:open-panel', status: 'PASS',
         }));
         expect(checks.filter((check) => check.name.startsWith('Retired setting absent:')
             || check.name.startsWith('Retired Pagelet setting absent:'))).toHaveLength(6);
@@ -55,6 +65,8 @@ describe('Pagelet smoke settings preflight', () => {
     );
 
     it.each([
+        ['pa-pagelet:open-panel', false],
+        ['pa-pagelet:open-panel', true],
         ['pa-pagelet:review-current', false],
         ['pa-pagelet:review-current', true],
         ['pa-pagelet:background-preparation-status', false],
@@ -75,6 +87,7 @@ async function runD6Fixture(options: {
     capability?: D6Capability;
     candidateError?: Error;
     saveError?: Error;
+    detail?: 'reuse' | 'background' | 'wrong-note' | 'hidden' | 'blank' | 'empty' | 'checking';
 } = {}) {
     let report: { checks: Array<{ name: string; status: string; detail?: string }> } | undefined;
     const originalSettings = {
@@ -107,41 +120,146 @@ async function runD6Fixture(options: {
             ? options.capability
             : () => options.capability;
     }
-    const panel = {
-        classList: { contains: (value: string) => value === 'pa-pagelet-panel' },
-        textContent: 'Pagelet',
-        querySelector: () => ({ textContent: 'Review current note' }),
+    const file = { path: 'notes/source.md', basename: 'source' };
+    const sourceLeaf = { view: { getViewType: () => 'markdown', file }, detach: jest.fn() };
+    const reused = options.detail === 'reuse' || options.detail === 'background';
+    let readingReady = reused;
+    let commandOpenedDetail = false;
+    const readingBody = {
+        innerText: options.detail === 'checking' ? '正在检查已有内容…'
+            : options.detail === 'blank' ? '  ' : options.detail === 'empty' ? 'No discoveries' : 'Reading body',
+        isConnected: true,
+        getClientRects: () => options.detail === 'hidden' ? [] : [{}],
     };
+    const selectorForState = options.detail === 'empty' || options.detail === 'checking'
+        ? '.pa-pagelet-reading-empty-actions:not([hidden]) .pa-pagelet-reading-status'
+        : '.pa-pagelet-reading-main .pa-pagelet-reading-content';
+    const readingTab = {
+        querySelector: (selector: string) => selector === selectorForState ? readingBody : null,
+    };
+    const openedDetailContent = {
+        querySelector: (selector: string) => {
+            if (!readingReady) return null;
+            if (selector === '.pa-pagelet-tab--reading') return readingTab;
+            return null;
+        },
+    };
+    const openedDetailLeaf = {
+        view: {
+            getViewType: () => 'pa-pagelet-detail-view',
+            getNoteAnchorPath: () => file.path,
+            contentEl: openedDetailContent,
+        },
+        detach: jest.fn(),
+    };
+    const otherLeaf = {
+        view: { ...openedDetailLeaf.view, getNoteAnchorPath: () => 'notes/other.md' },
+        detach: jest.fn(),
+    };
+    const detailLeaves = reused ? [otherLeaf, openedDetailLeaf] : [otherLeaf];
+    type Leaf = typeof sourceLeaf | typeof openedDetailLeaf;
+    const workspace = {
+        activeLeaf: sourceLeaf as Leaf,
+        setActiveLeaf: (leaf: Leaf) => { workspace.activeLeaf = leaf; },
+        getLeavesOfType: (type: string) => type === 'pa-pagelet-detail-view' ? detailLeaves.slice() : [],
+    };
+    const retiredCommandIds = new Set([
+        'personal-assistant:pa-pagelet:open-panel',
+        'personal-assistant:pa-pagelet:open-prepared-review',
+        'personal-assistant:pa-pagelet:review-current',
+        'personal-assistant:pa-pagelet:quick-review',
+        'personal-assistant:pa-pagelet:quiet-recall',
+        'personal-assistant:pa-pagelet:scope-recap',
+        'personal-assistant:pa-pagelet:preload-status',
+        'personal-assistant:pa-pagelet:background-preparation-status',
+        'personal-assistant:pa-pagelet:clear-scope-recap-cache',
+        'personal-assistant:pa-pagelet:weekly-review',
+        'personal-assistant:pa-pagelet:periodic-summary',
+    ]);
     const commands = new Proxy<Record<string, unknown>>({}, {
-        get: (_target, key) => String(key).endsWith('pa-pagelet:weekly-review')
-            || String(key).endsWith('pa-pagelet:periodic-summary') ? undefined : {},
+        get: (_target, key) => (retiredCommandIds.has(String(key)) ? undefined : {}),
     });
+    const executeCommandById = jest.fn(async (commandId: string) => {
+        if (commandId === 'personal-assistant:pa-pagelet:open-detail') {
+            commandOpenedDetail = true;
+            if (!reused) detailLeaves.push(openedDetailLeaf);
+            if (options.detail === 'background') return;
+            workspace.activeLeaf = options.detail === 'wrong-note' ? otherLeaf : openedDetailLeaf;
+        }
+    });
+    let now = 0;
     const context = {
         app: {
             plugins: { plugins: { 'personal-assistant': plugin } },
             vault: {
-                getMarkdownFiles: () => [{ path: 'notes/source.md', basename: 'source' }],
+                getMarkdownFiles: () => [file],
                 adapter: { write: async (_path: string, content: string) => { report = JSON.parse(content); } },
             },
-            workspace: {
-                getLeaf: () => ({ openFile: async () => undefined }),
-                activeLeaf: { view: { getViewType: () => 'markdown' } },
-            },
+            workspace,
             commands: {
                 commands,
-                executeCommandById: async () => undefined,
+                executeCommandById,
             },
         },
-        document: {
-            querySelector: (selector: string) => selector === '.pa-pagelet-panel' ? panel : null,
+        document: { querySelector: () => null },
+        Date: class extends Date { static now() { return now; } },
+        setTimeout: (callback: () => void, ms: number) => {
+            now += ms;
+            if (commandOpenedDetail && !readingReady) readingReady = true;
+            callback();
+            return 0;
         },
-        setTimeout: (callback: () => void) => { callback(); return 0; },
         clearTimeout: () => undefined,
         console: { log: () => undefined, warn: () => undefined },
     };
     await runInNewContext(runner, context);
-    return { report: report!, settings, originalSettings, createReviewQueueItem, saveSettings };
+    return {
+        report: report!,
+        settings,
+        originalSettings,
+        createReviewQueueItem,
+        saveSettings,
+        executeCommandById,
+        sourceLeaf,
+        otherLeaf,
+        openedDetailLeaf,
+        workspace,
+    };
 }
+
+describe('Pagelet smoke native Detail command', () => {
+    it.each([undefined, 'empty', 'reuse'] as const)('checks the active note and preserves existing leaves (%s)', async (detail) => {
+        const result = await runD6Fixture({ detail });
+        expect(result.report.checks).toEqual(expect.arrayContaining([
+            expect.objectContaining({
+                name: "Open Detail activates the source note's native Detail", status: 'PASS',
+                detail: detail === 'reuse' ? 'reused' : 'new',
+            }),
+            expect.objectContaining({
+                name: 'Active Detail shows reading content or an empty state', status: 'PASS',
+            }),
+        ]));
+        expect(result.report.checks.filter(check => check.status === 'FAIL')).toEqual([]);
+        expect(result.openedDetailLeaf.detach).toHaveBeenCalledTimes(detail === 'reuse' ? 0 : 1);
+        expect(result.sourceLeaf.detach).not.toHaveBeenCalled();
+        expect(result.otherLeaf.detach).not.toHaveBeenCalled();
+        expect(result.workspace.activeLeaf).toBe(result.sourceLeaf);
+        expect(result.executeCommandById).toHaveBeenCalledTimes(1);
+        expect(result.executeCommandById).toHaveBeenCalledWith('personal-assistant:pa-pagelet:open-detail');
+        expect(result.createReviewQueueItem).not.toHaveBeenCalled();
+        expect(result.saveSettings).not.toHaveBeenCalled();
+    });
+
+    it.each(['background', 'wrong-note', 'hidden', 'blank', 'checking'] as const)('rejects %s Detail evidence', async (detail) => {
+        const result = await runD6Fixture({ detail });
+        const name = detail === 'background' || detail === 'wrong-note'
+            ? "Open Detail activates the source note's native Detail"
+            : 'Active Detail shows reading content or an empty state';
+        expect(result.report.checks).toContainEqual(expect.objectContaining({ name, status: 'FAIL' }));
+        expect(result.otherLeaf.detach).not.toHaveBeenCalled();
+        if (detail === 'background') expect(result.openedDetailLeaf.detach).not.toHaveBeenCalled();
+    });
+});
 
 describe('Pagelet smoke D6 Memory safety capability', () => {
     it.each([

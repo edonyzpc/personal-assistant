@@ -18,21 +18,6 @@ import type { FeaturedImageDefaultsPatch } from '../src/settings/featured-image-
 import type { FeaturedImageOptionsModalHost } from '../src/settings/featured-image-options-modal';
 
 jest.mock("obsidian-callout-manager", () => ({ getApi: jest.fn() }));
-jest.mock("../src/pagelet/bubble/BubbleView", () => ({
-    BubbleView: class {
-        mount() {}
-        close() {}
-        destroy() {}
-    },
-}));
-jest.mock("../src/pagelet/panel/PanelView", () => ({
-    PanelView: class {
-        isOpen = false;
-        mount() {}
-        close() {}
-        destroy() {}
-    },
-}));
 jest.mock("../src/chat/chat-view", () => ({ VIEW_TYPE_LLM: "llm-view", LLMView: class {} }));
 jest.mock("../src/share-card/share-card-modal", () => ({
     ShareCardModal: class {},
@@ -378,7 +363,6 @@ describe("B-106 settings lifecycle", () => {
             captureAnchorSnapshot(): Promise<unknown>;
             getOrCreateScheduler(): Promise<unknown>;
         };
-        retainedReviewIntegration: { rateLimiter: unknown };
         isBackgroundDiscoveryEnabled(): boolean;
     };
 
@@ -1964,7 +1948,6 @@ describe("inline AI setup coordinator", () => {
         internals.reviewQueueStore = null;
         internals.savedInsightStore = null;
         internals.memoryGovernanceStore = null;
-        (internals.retainedReviewIntegration as { rateLimiter: unknown }).rateLimiter = null;
 
         (plugin as unknown as { destroyPageletRuntime(): void }).destroyPageletRuntime();
         (plugin as unknown as { destroyPageletRuntime(): void }).destroyPageletRuntime();
@@ -2015,7 +1998,6 @@ describe("inline AI setup coordinator", () => {
         internals.registerPageletCommandsOnce = jest.fn();
         internals.registerPageletFocusCommandOnce = jest.fn();
         internals.pageletOrchestrator = null;
-        (internals.retainedReviewIntegration as { rateLimiter: unknown }).rateLimiter = null;
         const addedChildren: unknown[] = [];
         const order: string[] = [];
         plugin.addChild = jest.fn((child: unknown) => {
@@ -2045,7 +2027,8 @@ describe("inline AI setup coordinator", () => {
             expect(addedChildren).toHaveLength(1);
             expect(order).toEqual(["release-scope", "destroy-orchestrator"]);
             expect(destroy).toHaveBeenCalledTimes(1);
-            expect(removeEventListener.mock.calls.filter(([type]) => type === "keydown")).toHaveLength(1);
+            expect(addEventListener.mock.calls.some(([type]) => type === "keydown")).toBe(false);
+            expect(removeEventListener.mock.calls.some(([type]) => type === "keydown")).toBe(false);
             expect(plugin.log).toHaveBeenCalledWith(
                 "Failed to initialize Pagelet",
                 expect.objectContaining({ message: "partial initialization failed" }),
@@ -2106,7 +2089,6 @@ describe("inline AI setup coordinator", () => {
         internals.registerPageletCommandsOnce = jest.fn();
         internals.registerPageletFocusCommandOnce = jest.fn();
         internals.pageletOrchestrator = null;
-        (internals.retainedReviewIntegration as { rateLimiter: unknown }).rateLimiter = null;
         const addedChildren: unknown[] = [];
         const removedChildren: unknown[] = [];
         plugin.addChild = jest.fn((child: unknown) => {

@@ -9,13 +9,13 @@
  *      `eval(await app.vault.adapter.read("pagelet-smoke-runner.js"))`
  *
  * This runner intentionally avoids provider calls. It verifies the deployed
- * Pagelet shell, command registrations, current Panel mount contract, and
+ * Pagelet shell, command registrations, the native Detail mount contract, and
  * provider-free Pagelet/Memory runtime contracts.
  */
 (async () => {
   const PLUGIN_ID = "personal-assistant";
   const COMMAND_IDS = [
-    "pa-pagelet:open-panel",
+    "pa-pagelet:open-detail",
     "pa-pagelet:discover-connections",
     "pa-pagelet:maintenance-review",
     "pa-pagelet:graph-discovery",
@@ -24,6 +24,7 @@
     "pa-pagelet:toggle-pet-visibility",
   ];
   const RETIRED_COMMAND_IDS = [
+    "pa-pagelet:open-panel",
     "pa-pagelet:open-prepared-review",
     "pa-pagelet:review-current",
     "pa-pagelet:quick-review",
@@ -45,9 +46,21 @@
   };
 
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-  const textOf = (el) => (el?.innerText || el?.textContent || "").replace(/\s+/g, " ").trim();
-  const panelRoot = () => document.querySelector(".pa-pagelet-panel");
+  const nativeDetailLeaves = () => app.workspace.getLeavesOfType?.("pa-pagelet-detail-view") ?? [];
   const petRoot = () => document.querySelector(".pa-pagelet-pet");
+  const activeDetailFor = (file) => {
+    const leaf = app.workspace.activeLeaf;
+    return leaf?.view?.getViewType?.() === "pa-pagelet-detail-view"
+      && leaf.view.getNoteAnchorPath?.() === file.path ? leaf : null;
+  };
+  const hasVisibleReading = (leaf) => {
+    const tab = leaf.view.contentEl?.querySelector(".pa-pagelet-tab--reading");
+    const body = tab?.querySelector(".pa-pagelet-reading-main .pa-pagelet-reading-content");
+    const content = body ?? tab?.querySelector(".pa-pagelet-reading-empty-actions:not([hidden]) .pa-pagelet-reading-status");
+    if (!content?.isConnected || !content.getClientRects().length) return false;
+    const text = content.innerText.trim();
+    return Boolean(text) && (Boolean(body) || !["Checking available content…", "正在检查已有内容…"].includes(text));
+  };
 
   const record = (name, status, detail = "") => {
     const entry = { name, status, detail };
@@ -72,12 +85,39 @@
     return null;
   };
 
-  const openFirstMarkdownFile = async () => {
-    const file = app.vault.getMarkdownFiles().find((candidate) => !candidate.path.startsWith("."));
-    if (!file) return null;
-    await app.workspace.getLeaf(false).openFile(file);
-    await sleep(300);
-    return file;
+  const checkDetailCommand = async (file) => {
+    const workspace = app.workspace;
+    const initial = workspace.activeLeaf;
+    const existing = new Set(nativeDetailLeaves());
+    const activationCheck = "Open Detail activates the source note's native Detail";
+    const readingCheck = "Active Detail shows reading content or an empty state";
+    let source;
+    let detail;
+    try {
+      if (initial?.view?.getViewType() !== "markdown" || initial.view.file?.path !== file.path) {
+        source = workspace.getLeaf("tab");
+        await source.openFile(file, { active: true });
+        if (workspace.activeLeaf !== source || source.view.file?.path !== file.path) {
+          record(activationCheck, "FAIL", "source note did not become active");
+          return;
+        }
+      }
+      await app.commands.executeCommandById(`${PLUGIN_ID}:pa-pagelet:open-detail`);
+      detail = await waitFor(activationCheck, () => activeDetailFor(file));
+      if (!detail) return;
+      record(activationCheck, "PASS", existing.has(detail) ? "reused" : "new");
+      const visible = await waitFor(
+        readingCheck,
+        () => activeDetailFor(file) === detail && hasVisibleReading(detail),
+        3000,
+      );
+      if (visible) record(readingCheck, "PASS");
+    } finally {
+      const restore = workspace.activeLeaf === detail || workspace.activeLeaf === source;
+      if (detail && detail !== initial && !existing.has(detail) && detail.view.getNoteAnchorPath?.() === file.path) detail.detach();
+      if (source?.view.file?.path === file.path) source.detach();
+      if (restore && initial) workspace.setActiveLeaf(initial, { focus: true });
+    }
   };
 
   const cloneJson = (value) => JSON.parse(JSON.stringify(value));
@@ -229,25 +269,14 @@
       assert(`Retired command absent: ${id}`, !app.commands.commands[`${PLUGIN_ID}:${id}`]);
     }
 
-    const sourceFile = await openFirstMarkdownFile();
-    assert("Opened a markdown note for Pagelet shell smoke", Boolean(sourceFile), sourceFile?.path || "");
+    const activeView = app.workspace?.activeLeaf?.view;
+    const sourceFile = (activeView?.getViewType() === "markdown" ? activeView.file : null)
+      ?? app.vault.getMarkdownFiles().find((file) => !file.path.startsWith("."));
+    assert("Markdown note available for Pagelet shell smoke", Boolean(sourceFile), sourceFile?.path || "");
+    if (!sourceFile) return;
+    await checkDetailCommand(sourceFile);
 
-    await app.commands.executeCommandById(`${PLUGIN_ID}:pa-pagelet:open-panel`);
-    const panel = await waitFor("Open Panel command mounts Pagelet panel", () => panelRoot());
-    assert("Panel uses current shell selector", Boolean(panel?.classList?.contains("pa-pagelet-panel")));
-    const panelTextPattern = /Pagelet|拾页|Run Pagelet|运行拾页/i;
-    const panelWithText = await waitFor(
-      "Panel shows a localized Pagelet title or empty state",
-      () => panelTextPattern.test(textOf(panelRoot())),
-      3000,
-    );
-    assert("Panel shows a localized Pagelet title or empty state", Boolean(panelWithText), textOf(panelRoot()));
-    const primaryButton = panelRoot()?.querySelector(".pa-pagelet-panel-save-btn");
-    assert("Panel empty state exposes an explicit review action",
-      /Review current note|审阅当前笔记|Review selected \(\d+\)|审阅已选（\d+）/i.test(textOf(primaryButton)),
-      textOf(primaryButton));
-
-    const activeLeafType = app.workspace.activeLeaf?.view?.getViewType?.() || "unknown";
+    const activeLeafType = app.workspace?.activeLeaf?.view?.getViewType?.() || "unknown";
     const petShouldMount = plugin?.settings?.pagelet?.petVisible === true && activeLeafType === "markdown";
     assert(
       "Pet mount state observed",

@@ -1168,8 +1168,8 @@ describe("Pagelet settings renderers", () => {
         expect(names).toEqual([
             "Enable Pagelet",
             "Show Pet", "Pet corner", "Proactive hints", "Enable quiet hours", "Start time", "End time",
-            "Discover connections in the background", "Today's automatic discoveries",
-            "Output language", "Reviews folder",
+            "Discover in the background", "Today's automatic discoveries",
+            "Output language", "Discoveries folder",
         ]);
         expect(names.some((name) => /temperature|token|cap$|cooldown|preparation/i.test(name ?? ""))).toBe(false);
         expect(host.settings.pagelet).toMatchObject(internalBefore);
@@ -1185,7 +1185,7 @@ describe("Pagelet settings renderers", () => {
         }, host, factory, "en");
         const privacyRows = rows.slice(preferencesCount);
         expect(privacyRows.map((row) => row.name)).toEqual([
-            "Reviews folder", "Excluded folders", "Excluded tags", "Paths containing these text fragments",
+            "Discoveries folder", "Excluded folders", "Excluded tags", "Paths containing these text fragments",
         ]);
         expect(privacyRows[0].parent).toBe(saveLocation);
         expect(privacyRows.filter((row) => row.name?.startsWith("Excluded"))
@@ -1200,7 +1200,7 @@ describe("Pagelet settings renderers", () => {
         renderPageletPreferences(parent as unknown as HTMLElement, host, factory, "zh");
 
         expect(rows.find((row) => row.name === "启用拾页")?.toggleValue).toBe(false);
-        expect(rows.find((row) => row.name === "审阅笔记目录")?.textValue).toBe("custom/path");
+        expect(rows.find((row) => row.name === "发现保存目录")?.textValue).toBe("custom/path");
         expect(rows.find((row) => row.dropdownOptions.some((option) => option.value === "auto"))?.dropdownValue).toBe("zh");
         const headings = findAllDescendants(parent, (node) => node.tagName === "h2").map((node) => node.text);
         expect(headings).toEqual(["角色与提醒", "后台发现", "内容与保存"]);
@@ -1320,7 +1320,7 @@ describe("Pagelet settings renderers", () => {
             backgroundDiscoveryEnabled: true,
         });
         renderPageletPreferences(parent as unknown as HTMLElement, host, factory, "en");
-        const background = rows.find((row) => row.name === "Discover connections in the background")!;
+        const background = rows.find((row) => row.name === "Discover in the background")!;
         expect(background.parent?.hidden).not.toBe(true);
         expect(background.toggleValue).toBe(true);
 
@@ -1337,7 +1337,7 @@ describe("Pagelet settings renderers", () => {
         const { host } = makeHost({ backgroundDiscoveryEnabled: false });
         host.setBackgroundDiscoveryEnabled = jest.fn(() => Promise.reject(new Error("disk unavailable")));
         const refresh = renderPageletPreferences(parent as unknown as HTMLElement, host, factory, "en");
-        const row = rows.find((entry) => entry.name === "Discover connections in the background")!;
+        const row = rows.find((entry) => entry.name === "Discover in the background")!;
 
         await row.toggleOnChange!(true);
 
@@ -1357,7 +1357,7 @@ describe("Pagelet settings renderers", () => {
         };
         const onChanged = jest.fn();
         const refresh = renderPageletPreferences(makeStubNode("div") as unknown as HTMLElement, host, factory, "en", { onChanged });
-        const row = rows.find(item => item.name === "Discover connections in the background")!;
+        const row = rows.find(item => item.name === "Discover in the background")!;
         await row.toggleOnChange!(false);
         refresh();
         expect(row.toggleValue).toBe(true);
@@ -1393,7 +1393,7 @@ describe("Pagelet settings renderers", () => {
         const { host } = makeHost();
         const renderScopeLink = jest.fn();
         renderPageletPreferences(parent as unknown as HTMLElement, host, factory, "en", { renderScopeLink });
-        const background = rows.find((row) => row.name === "Discover connections in the background")!;
+        const background = rows.find((row) => row.name === "Discover in the background")!;
         expect(renderScopeLink).toHaveBeenCalledTimes(1);
         expect(renderScopeLink.mock.calls[0][0]).toBe(background.parent);
     });
@@ -1407,7 +1407,7 @@ describe("Pagelet settings renderers", () => {
             proactiveHints: true,
         });
         const refresh = renderPageletPreferences(parent as unknown as HTMLElement, host, factory, "en");
-        const folder = rows.find((row) => row.name === "Reviews folder")!;
+        const folder = rows.find((row) => row.name === "Discoveries folder")!;
         const pet = rows.find((row) => row.name === "Show Pet")!;
         const hints = rows.find((row) => row.name === "Proactive hints")!;
         const corner = rows.find((row) => row.name === "Pet corner")!;
@@ -1450,7 +1450,7 @@ describe("Pagelet settings renderers", () => {
             saveLocation: saveLocation as unknown as HTMLElement,
             sourceExclusions: makeStubNode("div") as unknown as HTMLElement,
         }, host, factory, "en");
-        const folder = rows.find((row) => row.name === "Reviews folder")!;
+        const folder = rows.find((row) => row.name === "Discoveries folder")!;
         folder.textValue = "new/reviews";
         save.mockRejectedValueOnce(new Error("disk unavailable"));
         await folder.textOnChange!("new/reviews");
@@ -1520,7 +1520,7 @@ describe("Pagelet settings renderers", () => {
             saveLocation: parent as unknown as HTMLElement,
             sourceExclusions: makeStubNode("div") as unknown as HTMLElement,
         }, host, factory, "en");
-        await rows.find((row) => row.name === "Reviews folder")!.textOnChange!("./notes/reviews/");
+        await rows.find((row) => row.name === "Discoveries folder")!.textOnChange!("./notes/reviews/");
 
         expect(host.settings.pagelet.reviewsFolder).toBe("notes/reviews");
         expect(save).toHaveBeenCalledTimes(1);
@@ -1534,7 +1534,7 @@ describe("Pagelet settings renderers", () => {
             saveLocation: parent as unknown as HTMLElement,
             sourceExclusions: makeStubNode("div") as unknown as HTMLElement,
         }, host, factory, "en");
-        const folder = rows.find((row) => row.name === "Reviews folder")!;
+        const folder = rows.find((row) => row.name === "Discoveries folder")!;
 
         for (const value of ["notes/", "notes/r", "notes/reviews/"]) {
             folder.textValue = value;
@@ -1565,7 +1565,7 @@ describe("Pagelet settings renderers", () => {
             sourceExclusions: makeStubNode("div") as unknown as HTMLElement,
         }, host, factory, "en");
         // Seeded value rendered into the input.
-        expect(rows.find((row) => row.name === "Reviews folder")!.textValue).toBe("notes/reviews");
+        expect(rows.find((row) => row.name === "Discoveries folder")!.textValue).toBe("notes/reviews");
 
         // Read the error element. The stub does not track `textContent`
         // (the renderer writes to a raw DOM property), so we read it back
@@ -1582,10 +1582,10 @@ describe("Pagelet settings renderers", () => {
         //   3. The error sibling shows the localised message for the
         //      rejected category.
         //   4. No save is needed for the rejected input.
-        await rows.find((row) => row.name === "Reviews folder")!.textOnChange!(".obsidian/plugins/personal-assistant");
+        await rows.find((row) => row.name === "Discoveries folder")!.textOnChange!(".obsidian/plugins/personal-assistant");
 
         expect(host.settings.pagelet.reviewsFolder).toBe("notes/reviews");
-        expect(rows.find((row) => row.name === "Reviews folder")!.textValue).toBe("notes/reviews");
+        expect(rows.find((row) => row.name === "Discoveries folder")!.textValue).toBe("notes/reviews");
         // Compare to the resolved EN translation rather than a literal
         // substring so the assertion stays correct if/when the message copy
         // changes. The point is "the obsidian_config category surfaced",
@@ -1597,7 +1597,7 @@ describe("Pagelet settings renderers", () => {
 
         // After a clean edit the error must clear so a previous rejection
         // is not stuck on screen forever.
-        await rows.find((row) => row.name === "Reviews folder")!.textOnChange!("clean/folder");
+        await rows.find((row) => row.name === "Discoveries folder")!.textOnChange!("clean/folder");
         expect(host.settings.pagelet.reviewsFolder).toBe("clean/folder");
         expect(errorEl?.textContent).toBe("");
     });
@@ -1623,15 +1623,15 @@ describe("Pagelet settings renderers", () => {
         ) as unknown as { textContent?: string } | undefined;
         expect(errorEl).toBeDefined();
 
-        await rows.find((row) => row.name === "Reviews folder")!.textOnChange!(".git/pagelet");
+        await rows.find((row) => row.name === "Discoveries folder")!.textOnChange!(".git/pagelet");
         expect(host.settings.pagelet.reviewsFolder).toBe("notes/reviews");
-        expect(rows.find((row) => row.name === "Reviews folder")!.textValue).toBe("notes/reviews");
+        expect(rows.find((row) => row.name === "Discoveries folder")!.textValue).toBe("notes/reviews");
         expect(errorEl?.textContent).toBe(
             makePageletTranslator("en")("pagelet.settings.reviewsFolder.error.forbidden_dotfolder"),
         );
 
         // too_long path through the same renderer surface.
-        await rows.find((row) => row.name === "Reviews folder")!.textOnChange!("x".repeat(4097));
+        await rows.find((row) => row.name === "Discoveries folder")!.textOnChange!("x".repeat(4097));
         expect(host.settings.pagelet.reviewsFolder).toBe("notes/reviews");
         expect(errorEl?.textContent).toBe(
             makePageletTranslator("en")("pagelet.settings.reviewsFolder.error.too_long"),
@@ -1646,8 +1646,8 @@ describe("Pagelet settings renderers", () => {
         renderPageletPreferences(parent as unknown as HTMLElement, host, factory, "en");
 
         expect(rows.map((row) => row.name)).not.toContain("Prepare reviews in the background");
-        expect(rows.find((row) => row.name === "Discover connections in the background")!.name).toBe("Discover connections in the background");
-        await rows.find((row) => row.name === "Discover connections in the background")!.toggleOnChange!(false);
+        expect(rows.find((row) => row.name === "Discover in the background")!.name).toBe("Discover in the background");
+        await rows.find((row) => row.name === "Discover in the background")!.toggleOnChange!(false);
         expect(host.settings.pagelet.backgroundDiscoveryEnabled).toBe(false);
     });
 
@@ -1674,7 +1674,7 @@ describe("Pagelet settings renderers", () => {
             };
         }));
         renderPageletPreferences(parent as unknown as HTMLElement, host, factory, "en");
-        const row = rows.find((entry) => entry.name === "Discover connections in the background")!;
+        const row = rows.find((entry) => entry.name === "Discover in the background")!;
         // Obsidian changes its own value before firing the registered handler.
         row.toggleValue = true;
         const saving = row.toggleOnChange!(true);
@@ -1701,7 +1701,7 @@ describe("Pagelet settings renderers", () => {
         let reject!: (error: Error) => void;
         host.setBackgroundDiscoveryEnabled = jest.fn(() => new Promise<void>((_resolve, fail) => { reject = fail; }));
         renderPageletPreferences(parent as unknown as HTMLElement, host, factory, "en");
-        const row = rows.find((entry) => entry.name === "Discover connections in the background")!;
+        const row = rows.find((entry) => entry.name === "Discover in the background")!;
         const saving = row.toggleOnChange!(true);
         expect(row.toggleValue).toBe(false);
         await row.toggleOnChange!(true);

@@ -1,4 +1,4 @@
-import { getPageletProviderAuthorizationContextId, getPageletProviderInfo } from "../src/pagelet/provider-context";
+import { getPageletProviderInfo } from "../src/pagelet/provider-context";
 
 const settings = {
     provider: "openai",
@@ -6,12 +6,6 @@ const settings = {
     embeddingModel: "configured-embedding",
     providerPreset: null,
     endpoint: "https://user:secret@example.test/v1?key=private#fragment",
-};
-const scope = {
-    excludedFolders: ["Private", "Archive"],
-    excludedTags: ["private"],
-    excludedPatterns: [],
-    reviewsFolder: ".pagelet",
 };
 
 describe("current Pagelet provider context", () => {
@@ -21,15 +15,5 @@ describe("current Pagelet provider context", () => {
         });
         expect(getPageletProviderInfo({ ...settings, endpoint: "invalid endpoint" }).endpoint)
             .toBe("Custom endpoint");
-    });
-
-    it("keeps equivalent scope order stable and invalidates changed provider or boundary identities", () => {
-        const identity = getPageletProviderAuthorizationContextId(settings, scope, "boundary-a");
-        expect(getPageletProviderAuthorizationContextId(settings, {
-            ...scope, excludedFolders: [...scope.excludedFolders].reverse(),
-        }, "boundary-a")).toBe(identity);
-        expect(getPageletProviderAuthorizationContextId({ ...settings, model: "changed-model" }, scope, "boundary-a"))
-            .not.toBe(identity);
-        expect(getPageletProviderAuthorizationContextId(settings, scope, "boundary-b")).not.toBe(identity);
     });
 });

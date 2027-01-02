@@ -998,7 +998,7 @@
     "plugin.memory.legacy.cleanup.deleted": "Deleted {count} old Memory cache files.",
 
     "plugin.settings.dataBoundary.title": "Data & Privacy Boundaries",
-    "plugin.settings.dataBoundary.desc": "Choose which notes PA can use for Memory, Pagelet review, and provider-backed suggestions.",
+    "plugin.settings.dataBoundary.desc": "Choose which notes PA can use for Memory, Pagelet discovery, and provider-backed suggestions.",
     "plugin.settings.dataBoundary.excludedFolders.name": "Excluded folders",
     "plugin.settings.dataBoundary.excludedFolders.desc": "Comma-separated vault folders PA should skip unless a run is explicitly adjusted.",
     "plugin.settings.dataBoundary.excludedTags.name": "Excluded tags",

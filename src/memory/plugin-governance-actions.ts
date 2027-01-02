@@ -14,7 +14,7 @@ import {
     MemoryProfileProjectionWorker,
     type MemoryProfileProjectionWorkerOptions,
 } from "../pa/memory-profile-projection-worker";
-import type { PanelMemoryGovernanceRecord } from "../pagelet/panel/types";
+import type { PageletMemoryGovernanceRecord } from "../pagelet/tab/detail-types";
 import type { PageletLookupKey } from "../locales/pagelet";
 import type { PluginMessageKey } from "../locales/plugin";
 import {
@@ -47,7 +47,7 @@ interface PluginGovernanceActionsOptions {
     notifySettingsChanged: () => Promise<void>;
     readActionBoundary: (claimId: string) => Promise<boolean | null>;
     readCommittedState: () => Promise<DeviceMemoryGovernanceStateV1 | undefined>;
-    getPanelRecord: (claimId: string) => PanelMemoryGovernanceRecord | undefined;
+    getPageletRecord: (claimId: string) => PageletMemoryGovernanceRecord | undefined;
     pageletMessage: (key: PageletLookupKey) => string;
     pluginMessage: (key: PluginMessageKey) => string;
     log: (message: string, detail?: unknown) => void;
@@ -235,9 +235,9 @@ export class PluginGovernanceActions {
                     error,
                 });
             }
-            let nextRecord: PanelMemoryGovernanceRecord | undefined;
+            let nextRecord: PageletMemoryGovernanceRecord | undefined;
             try {
-                nextRecord = this.options.getPanelRecord(claimId);
+                nextRecord = this.options.getPageletRecord(claimId);
             } catch {
                 nextRecord = undefined;
             }

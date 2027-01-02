@@ -13,7 +13,6 @@ export interface PageletFeatureIntegrationDependencies {
     createOrchestrator(featureScope: Component): PageletOrchestrator;
     stopDeepDiscover(): void;
     disposeDeepDiscoverFeatureResources(): void;
-    invalidateRetainedReviewLimiter(): void;
     createRuntime(): PaReviewRuntime | null;
     log(message: string, detail?: unknown): void;
 }
@@ -55,7 +54,6 @@ export class PageletFeatureIntegration {
         this.dependencies.registerFocusCommandOnce();
 
         if (this.orchestrator) {
-            this.dependencies.invalidateRetainedReviewLimiter();
             this.orchestrator.syncSettings();
             return;
         }
@@ -93,13 +91,11 @@ export class PageletFeatureIntegration {
         this.dependencies.releaseFeatureScope();
         this.dependencies.stopDeepDiscover();
         this.destroyOrchestratorAndRuntime();
-        this.dependencies.invalidateRetainedReviewLimiter();
         this.dependencies.disposeDeepDiscoverFeatureResources();
     }
 
     destroyAfterUnloadDrains(): void {
         this.destroyUnloadedRuntime();
-        this.dependencies.invalidateRetainedReviewLimiter();
         this.dependencies.disposeDeepDiscoverFeatureResources();
     }
 
@@ -108,7 +104,6 @@ export class PageletFeatureIntegration {
     }
 
     finishUnloadAfterSharedService(): void {
-        this.dependencies.invalidateRetainedReviewLimiter();
         this.dependencies.disposeDeepDiscoverFeatureResources();
     }
 

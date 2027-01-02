@@ -50,14 +50,12 @@ export function getPetAriaLabel(locale: PageletLocale, state?: PetState, taskKin
 export function getPetActionRingLabels(locale: PageletLocale): {
     ariaLabel: string;
     capture: string;
-    review: string;
     discover: string;
     shareCard: string;
 } {
     return {
         ariaLabel: pageletT("pagelet.pet.actionRing.ariaLabel", locale),
         capture: pageletT("pagelet.pet.actionRing.capture", locale),
-        review: pageletT("pagelet.pet.actionRing.review", locale),
         discover: pageletT("pagelet.pet.actionRing.discover", locale),
         shareCard: pageletT("pagelet.pet.actionRing.shareCard", locale),
     };
@@ -263,7 +261,7 @@ export function computeActionRingLayout(input: {
         });
     }
 
-    // Four full labels need a wider arc than the old icon-sized 108px cap.
+    // Three full labels need a wider arc than the old icon-sized 108px cap.
     // Search only the space that opens inward from the Pet's current corner;
     // the overlap check below still falls back as a whole on narrow surfaces.
     const inwardWidth = input.corner.endsWith("left")
@@ -625,6 +623,8 @@ export class PetView implements PetRenderer {
     private _themeObserver: MutationObserver | null = null;
     private _nudgeKey: string | null = null;
     private _nudgeOnStart: (() => void) | null = null;
+    private _discoveryWorking = false;
+    private _discoveryUnread = false;
     private _cueDocument: Document | null = null;
     private _cueWindowMigrationCleanup: (() => void) | null = null;
     private readonly _getLocale: () => PageletLocale;
@@ -856,8 +856,8 @@ export class PetView implements PetRenderer {
         // Build DOM structure
         const root = createHtmlElement("div");
         root.className = "pa-pagelet-pet";
-        root.setAttribute("data-state", this._state);
-        root.setAttribute("data-task", this._taskKind);
+        root.setAttribute("data-state", this.displayState);
+        root.setAttribute("data-task", this.displayTaskKind);
         root.setAttribute("data-corner", this._corner);
         if (mountTarget.mobileToolbar) {
             root.classList.add("pa-pagelet-pet--mobile-toolbar");
@@ -881,13 +881,13 @@ export class PetView implements PetRenderer {
         svgWrap.setAttribute("role", "img");
         svgWrap.setAttribute(
             "aria-label",
-            getPetAriaLabel(this._getLocale(), this._state, this._taskKind),
+            getPetAriaLabel(this._getLocale(), this.displayState, this.displayTaskKind),
         );
 
         let isLight = this.detectLightTheme();
         const svgEl = createPetSvgElement(
-            this._state,
-            this._taskKind,
+            this.displayState,
+            this.displayTaskKind,
             isLight,
             this._phoneArtwork,
         );
@@ -916,16 +916,14 @@ export class PetView implements PetRenderer {
         root.addEventListener("touchmove", this._handleTouchmove, { passive: true });
         root.addEventListener("touchend", this._handleTouchend, { passive: false });
         root.addEventListener("touchcancel", this._handleTouchcancel);
-        if (!continuousPetArtwork) {
-            root.addEventListener("animationstart", this._handleCueAnimationStart);
-            root.addEventListener("animationend", this._handleCueAnimationEnd);
-            this.setCueDocument(doc);
-            this._cueWindowMigrationCleanup = root.onWindowMigrated?.((win) => {
-                this.clearPetCue();
-                this.setCueDocument(win.document);
-                this._handleDocumentVisibilityChange();
-            }) ?? null;
-        }
+        root.addEventListener("animationstart", this._handleCueAnimationStart);
+        root.addEventListener("animationend", this._handleCueAnimationEnd);
+        this.setCueDocument(doc);
+        this._cueWindowMigrationCleanup = root.onWindowMigrated?.((win) => {
+            this.clearPetCue();
+            this.setCueDocument(win.document);
+            this._handleDocumentVisibilityChange();
+        }) ?? null;
 
         if (mountTarget.insertAfterEl) {
             mountEl.insertBefore(root, mountTarget.insertAfterEl.nextSibling);
@@ -938,6 +936,7 @@ export class PetView implements PetRenderer {
         this._notificationEl = notification;
         this._svgWrapEl = svgWrap;
         this._svgEl = svgEl;
+        this.applyDiscoveryState();
         this.mountNativeNavbar(root);
 
         const body = getPlatformDocument().body;
@@ -1024,7 +1023,7 @@ export class PetView implements PetRenderer {
     }
 
     get taskKind(): PetTaskKind {
-        return this._taskKind;
+        return this.displayTaskKind;
     }
 
     /** Set state (delegates to state machine, which triggers applyState). */
@@ -1032,6 +1031,26 @@ export class PetView implements PetRenderer {
         if (this._destroyed) return;
         if (state === this._state) return;
         this._stateMachine.forceState(state);
+    }
+
+    /**
+     * Render externally supplied discovery work and unread insights.
+     *
+     * This is display-only: it never starts/stops a run, schedules work, or
+     * marks results read. The unread badge is independent of the Pet state so
+     * it can coexist with working and survive a stop.
+     */
+    setDiscoveryState(working: boolean, unread: boolean): void {
+        if (this._destroyed) return;
+        if (working === this._discoveryWorking && unread === this._discoveryUnread) return;
+        const workingChanged = working !== this._discoveryWorking;
+        this._discoveryWorking = working;
+        this._discoveryUnread = unread;
+        if (workingChanged) {
+            this.applyState();
+            if (working) this.playPetCue("working");
+        }
+        this.applyDiscoveryState();
     }
 
     /** Expose the state machine for event-driven transitions. */
@@ -1044,12 +1063,12 @@ export class PetView implements PetRenderer {
         if (this._destroyed) return;
         if (taskKind === this._taskKind) return;
         this._taskKind = taskKind;
-        this._rootEl?.setAttribute("data-task", taskKind);
-        if (this._state === "working") {
+        this._rootEl?.setAttribute("data-task", this.displayTaskKind);
+        if (this.displayState === "working") {
             this._nativeNavbarAdapter?.refreshIcon();
             this._svgWrapEl?.setAttribute(
                 "aria-label",
-                getPetAriaLabel(this._getLocale(), this._state, this._taskKind),
+                getPetAriaLabel(this._getLocale(), this.displayState, this.displayTaskKind),
             );
             this.applyThemeColors();
         }
@@ -1095,7 +1114,6 @@ export class PetView implements PetRenderer {
 
         this._actionRingOpening = true;
         this.interactionElement()?.setAttribute("aria-expanded", "true");
-        this._callbacks.onActionRingWillOpen?.();
         if (this._destroyed || !this._rootEl || !this._actionRingOpening) return;
 
         const ring = this.createActionRing();
@@ -1178,13 +1196,40 @@ export class PetView implements PetRenderer {
 
     private applyState(): void {
         if (!this._rootEl || !this._svgEl) return;
-        this._rootEl.setAttribute("data-state", this._state);
-        this._rootEl.setAttribute("data-task", this._taskKind);
+        this._rootEl.setAttribute("data-state", this.displayState);
+        this._rootEl.setAttribute("data-task", this.displayTaskKind);
         this._svgWrapEl?.setAttribute(
             "aria-label",
-            getPetAriaLabel(this._getLocale(), this._state, this._taskKind),
+            getPetAriaLabel(this._getLocale(), this.displayState, this.displayTaskKind),
         );
         this.applyThemeColors();
+        this._nativeNavbarAdapter?.refreshIcon();
+    }
+
+    /** Artwork state: discovery work can be shown without owning the state machine. */
+    private get displayState(): PetState {
+        return this._discoveryWorking ? "working" : this._state;
+    }
+
+    /** Artwork task: current-note discovery work replaces the configured task. */
+    private get displayTaskKind(): PetTaskKind {
+        return this._discoveryWorking ? "discovery" : this._taskKind;
+    }
+
+    private applyDiscoveryState(): void {
+        const root = this._rootEl;
+        if (root) {
+            if (this._discoveryWorking) {
+                root.setAttribute("data-discovery-working", "true");
+            } else {
+                root.removeAttribute("data-discovery-working");
+            }
+            if (this._discoveryUnread) {
+                root.setAttribute("data-discovery-unread", "true");
+            } else {
+                root.removeAttribute("data-discovery-unread");
+            }
+        }
         this._nativeNavbarAdapter?.refreshIcon();
     }
 
@@ -1200,6 +1245,8 @@ export class PetView implements PetRenderer {
 
     private playPetCue(cue: "wake" | "rest" | "working" | "nudge"): boolean {
         const root = this._rootEl;
+        // Phone artwork loops independently. Only the reminder is a one-shot cue.
+        if (cue !== "nudge" && root?.classList.contains("pa-pagelet-pet--continuous")) return false;
         if (
             !root
             || !root.isConnected
@@ -1213,13 +1260,26 @@ export class PetView implements PetRenderer {
         return true;
     }
 
-    /** Trigger the one-shot visible notification cue from the Bubble coordinator. */
+    /** Report the first visible frame of a one-shot reminder. */
     playNudgeCue(key: string, onStart: () => void): void {
-        if (this._state !== "nudge" || this._nudgeKey === key) return;
+        if (this.displayState !== "nudge" || this._nudgeKey === key) return;
         const root = this._rootEl;
         const trigger = this._triggerEl;
         const oldNotification = this._notificationEl;
         if (!root || !trigger) return;
+        if (this._nativeNavbarAdapter) {
+            // The native navbar hides this root, so CSS animationstart cannot
+            // report the cue. Drive the existing frame animation instead and
+            // let the adapter fire onStart on the first displayed frame.
+            this._nudgeKey = key;
+            this._nudgeOnStart = onStart;
+            this._nativeNavbarAdapter.playNudgeCue(() => {
+                const start = this._nudgeOnStart;
+                this._nudgeOnStart = null;
+                start?.();
+            });
+            return;
+        }
         const overlap = this._nudgeKey !== null;
         if (!this.playPetCue("nudge")) return;
         this._nudgeKey = key;
@@ -1242,6 +1302,7 @@ export class PetView implements PetRenderer {
         this._rootEl?.removeAttribute("data-pet-cue");
         this._nudgeKey = null;
         this._nudgeOnStart = null;
+        this._nativeNavbarAdapter?.cancelNudgeCue();
     }
 
     private setCueDocument(doc: Document | null): void {
@@ -1269,15 +1330,19 @@ export class PetView implements PetRenderer {
             app: this._app,
             root,
             isCurrent: () => this._rootEl === root && !this._destroyed,
-            getTitle: () => getPetAriaLabel(this._getLocale(), this._state, this._taskKind),
+            getTitle: () => getPetAriaLabel(this._getLocale(), this.displayState, this.displayTaskKind),
             getVisualState: () => ({
-                state: this._state,
-                taskKind: this._taskKind,
+                state: this.displayState,
+                taskKind: this.displayTaskKind,
                 isError: this._rootEl === root
                     && root.classList.contains("pa-pagelet-pet--error"),
+                unread: this._discoveryUnread,
             }),
             getActions: () => this.getPetActions(),
             onShortActivation: () => this.handleShortActivation(),
+            onNudgeCueInterrupted: () => {
+                if (this._nudgeOnStart !== null) this.clearPetCue();
+            },
         });
     }
 
@@ -1311,7 +1376,7 @@ export class PetView implements PetRenderer {
             this.closeActionRing(true, "passive");
             return;
         }
-        this._callbacks.onToggleBubble();
+        this._callbacks.onOpenDetail();
     }
 
     private interactionElement(): HTMLElement | null {
@@ -1640,18 +1705,11 @@ export class PetView implements PetRenderer {
                 callback: this._callbacks.onQuickCaptureOpen,
             },
             {
-                action: "review",
-                icon: "sparkles",
-                label: labels.review,
-                quickTitle: pageletT("pagelet.pet.hold.review", locale),
-                callback: this._callbacks.onReviewCurrentNote,
-            },
-            {
                 action: "discover",
-                icon: "git-branch",
+                icon: "compass",
                 label: labels.discover,
                 quickTitle: pageletT("pagelet.pet.hold.discover", locale),
-                callback: this._callbacks.onDiscoverConnections,
+                callback: this._callbacks.onDiscover,
             },
             {
                 action: "shareCard",
@@ -1872,12 +1930,12 @@ export class PetView implements PetRenderer {
             !this._phoneArtwork &&
             this._rootEl?.getAttribute("data-state") === "error"
                 ? "error"
-                : this._state;
+                : this.displayState;
         updatePetSvgState(
             this._svgEl,
             state,
             isLight ?? this.detectLightTheme(),
-            this._taskKind,
+            this.displayTaskKind,
             this._phoneArtwork,
         );
     }
